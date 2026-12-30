@@ -51,6 +51,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::Incinerator => "element-incinerator",
         ElementKind::Turret => "element-turret",
         ElementKind::RocketTurret => "element-rocket-turret",
+        ElementKind::SecurityCamera => "element-security-camera",
     }
 }
 
@@ -71,6 +72,7 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Panel => "fit-panel",
         ElementKind::Goo => "fit-goo",
         ElementKind::Incinerator => "fit-incinerator",
+        ElementKind::SecurityCamera => "fit-wall",
         _ => "fit-floor",
     }
 }

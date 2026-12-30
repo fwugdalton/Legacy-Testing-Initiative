@@ -150,6 +150,8 @@ pub struct Viewport {
     lights: BTreeMap<Connection, Line>,
     /// Element waiting for a click on another one to connect to.
     connecting: Option<Face>,
+    /// Element whose ring is on screen, after a double click on it.
+    turning: Option<Face>,
 }
 
 impl Viewport {
@@ -172,6 +174,7 @@ impl Viewport {
             landing: None,
             lights: BTreeMap::new(),
             connecting: None,
+            turning: None,
         }
     }
 
@@ -195,6 +198,12 @@ impl Viewport {
         self.selection = faces;
     }
 
+    /// Element whose ring is on screen.
+    #[cfg(test)]
+    pub const fn turning(&self) -> Option<Face> {
+        self.turning
+    }
+
     /// Element waiting to be connected.
     pub const fn connecting(&self) -> Option<Face> {
         self.connecting
@@ -212,6 +221,9 @@ impl Viewport {
         self.connecting = self
             .connecting
             .filter(|face| level.element(*face).is_some());
+        self.turning = self
+            .turning
+            .filter(|face| level.element(*face).is_some_and(|e| e.kind.turns_freely()));
         self.upload(level);
     }
 
@@ -287,7 +299,10 @@ impl Viewport {
             }
             Some(Gesture::Turn { .. }) => self.upload(level),
             Some(_) => {}
-            None => self.selection.clear(),
+            None => {
+                self.selection.clear();
+                self.turning = None;
+            }
         }
     }
 
@@ -443,8 +458,14 @@ impl Viewport {
                     level.toggle_connection(from, to);
                 });
             }
+            // A click somewhere else just before makes it count as three.
+            let double = response.double_clicked() || response.triple_clicked();
+            let level = document.level();
+            self.turning = face.filter(|face| {
+                double && level.element(*face).is_some_and(|e| e.kind.turns_freely())
+            });
             match face {
-                Some(face) if response.double_clicked() => {
+                Some(face) if double && self.turning.is_none() => {
                     self.selection = document.level().wall(face);
                 }
                 Some(face) if extend => {
@@ -628,13 +649,13 @@ impl Viewport {
         Some((origin, axis, [from, to]))
     }
 
-    /// The ring that turns the selected element, if it can look at any direction: its
+    /// The ring that turns the selected element, if a double click asked for it: its
     /// face, the element and points of the ring in the window. The first one is where
     /// the element looks.
     fn ring(&self, rect: egui::Rect, level: &Level) -> Option<(Face, Element, Vec<Pos2>)> {
         let face = *self.selection.first()?;
         let element = level.element(face)?;
-        if self.selection.len() > 1 || !element.kind.turns_freely() {
+        if self.selection.len() > 1 || self.turning != Some(face) {
             return None;
         }
         let points = (0..=RING_PIECES).map(|index| {

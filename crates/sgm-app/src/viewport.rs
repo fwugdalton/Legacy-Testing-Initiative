@@ -28,6 +28,9 @@ const PLAYER_COLOR: [f32; 4] = [0.95, 0.42, 0.08, 1.0];
 /// Colors of the blue and the orange portals.
 const PORTAL_COLORS: [[f32; 3]; 2] = [[0.2, 0.55, 1.0], [1.0, 0.5, 0.05]];
 
+/// Color of the toxic goo.
+const GOO_COLOR: [f32; 4] = [0.12, 0.11, 0.02, 1.0];
+
 /// Color of the elements while the models of the game are not available.
 const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
 
@@ -769,6 +772,11 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             let half = (Vec3::ONE - out.abs()) * 0.125;
             let pillar = [foot.min(end) - half, foot.max(end) + half];
             vertices.extend(sgm_render::solid_box(pillar, PILLAR_COLOR));
+        }
+        if element.kind == ElementKind::Goo {
+            let corners = sgm_render::element_box(face, element);
+            vertices.extend(sgm_render::solid_box(corners, GOO_COLOR));
+            continue;
         }
         let is_player = element.kind == ElementKind::Start;
         if has_models && !is_player {

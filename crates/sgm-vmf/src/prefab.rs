@@ -14,7 +14,7 @@
 //! element looks. For elements on walls, X goes into the wall and zero is the
 //! height of the floor.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sgm_level::{
     BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, MAX_BUTTONS, Side, StartingGun,
@@ -126,6 +126,8 @@ pub struct Model {
 pub struct Parts {
     /// Boxes to dig out of the solid blocks, by their two corners.
     pub holes: Vec<[[i32; 3]; 2]>,
+    /// Solids of the world that people can enter.
+    pub liquids: Vec<Brush>,
     /// Entities.
     pub entities: Vec<Node>,
     /// What can be seen of those entities.
@@ -169,6 +171,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
         }
         .element(element, level.starting_gun, &buttons);
     }
+    goo(level, &mut parts, ids);
     if level.elements().any(|(_, e)| needs_filter(e.kind)) {
         parts.entities.push(
             entity("filter_activator_name", [0; 3], ids)
@@ -234,7 +237,99 @@ fn reach(level: &Level, face: Face) -> i32 {
 
 /// Tells whether the element reacts to cubes only.
 const fn needs_filter(kind: ElementKind) -> bool {
-    matches!(kind, ElementKind::FloorButton | ElementKind::CubeDropper)
+    matches!(
+        kind,
+        ElementKind::FloorButton | ElementKind::CubeDropper | ElementKind::Goo
+    )
+}
+
+/// Fills the pools of toxic goo, which kills people and destroys cubes.
+fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
+    // How far below the floor the surface and the bottom are, and how deep a cube
+    // sinks before it is destroyed.
+    let (top, bottom, sunk) = (16, 112, 48);
+    let is_goo = |cell: Cell| {
+        let side = Side::Down;
+        level
+            .element(Face { cell, side })
+            .map(|element| element.kind)
+            == Some(ElementKind::Goo)
+    };
+    let (mut deadly, mut destroying) = (Vec::new(), Vec::new());
+    let mut misty = BTreeSet::new();
+    for (face, _) in level.elements().filter(|(_, e)| e.kind == ElementKind::Goo) {
+        let [x, y, z] = origin(face);
+        let half = BLOCK_SIZE / 2;
+        // A thin wall around the pool closes it even if there is another pit or a
+        // room beside it.
+        let edge = |side| {
+            if is_goo(face.cell.neighbor(side)) {
+                half
+            } else {
+                half - 2
+            }
+        };
+        let min = [x - edge(Side::West), y - edge(Side::South), z - bottom];
+        let [east, north] = [x + edge(Side::East), y + edge(Side::North)];
+        parts.holes.push([min, [east, north, z]]);
+        let mut liquid = Brush::plain(min, [east, north, z - top], material::NODRAW);
+        liquid.sides[4] = material::GOO;
+        parts.liquids.push(liquid);
+        for (depth, solids) in [(top, &mut deadly), (top + sunk, &mut destroying)] {
+            let area = Brush::plain(min, [east, north, z - depth], material::TRIGGER);
+            solids.push(solid(&area, ids));
+        }
+        // Mist over two by two blocks, which is its size.
+        let Cell {
+            x: column,
+            y: row,
+            z: floor,
+        } = face.cell;
+        let square = [(0, 0), (1, 0), (0, 1), (1, 1)]
+            .map(|(dx, dy)| Cell::new(column + dx, row + dy, floor));
+        if square
+            .iter()
+            .all(|cell| is_goo(*cell) && !misty.contains(cell))
+        {
+            misty.extend(square);
+            let at = [x + half, y + half, z - top];
+            let mist = entity("info_particle_system", at, ids)
+                .with("angles", "0 0 0")
+                .with("effect_name", "water_mist_256")
+                .with("start_active", 1);
+            parts.entities.push(mist);
+        }
+    }
+    if deadly.is_empty() {
+        return;
+    }
+    let hurt = entity("trigger_hurt", [0; 3], ids)
+        .with("spawnflags", 1)
+        .with("StartDisabled", 0)
+        .with("damage", 100)
+        .with("damagecap", 20)
+        .with("damagemodel", 0)
+        // Radiation, as in the original maps.
+        .with("damagetype", 1_048_576)
+        .with("nodmgforce", 1)
+        .with_children(deadly);
+    let destroy = entity("trigger_multiple", [0; 3], ids)
+        .with("spawnflags", 8)
+        .with("StartDisabled", 0)
+        .with("wait", 1)
+        .with("filtername", CUBE_FILTER)
+        .with_children(destroying);
+    let outputs = [
+        // The ones from a dropper ask for another one.
+        output("OnStartTouch", "!activator", "FireUser1", 0),
+        ("OnStartTouch", "!activator,Kill,,0.1,-1".to_owned()),
+    ];
+    let quality = entity("water_lod_control", [0; 3], ids)
+        .with("cheapwaterstartdistance", 1000)
+        .with("cheapwaterenddistance", 2000);
+    parts
+        .entities
+        .extend([hurt, connect(destroy, outputs), quality]);
 }
 
 /// Middle of a face in Source units. For walls, at the height of the floor.
@@ -392,8 +487,8 @@ impl Builder<'_> {
             }
             ElementKind::FloorButton => self.button(),
             ElementKind::PedestalButton => self.pedestal_button(element.seconds),
-            ElementKind::Cube => self.cube([0, 0, 21], 0),
-            ElementKind::CompanionCube => self.cube([0, 0, 21], 1),
+            ElementKind::Cube => self.cube([0, 0, 21], 0, Vec::new()),
+            ElementKind::CompanionCube => self.cube([0, 0, 21], 1, Vec::new()),
             ElementKind::CubeDropper => self.dropper(),
             ElementKind::BlueGunPedestal => self.pedestal(false),
             ElementKind::FullGunPedestal => self.pedestal(true),
@@ -406,6 +501,8 @@ impl Builder<'_> {
             ElementKind::Platform => self.platform(),
             ElementKind::Lift => self.lift(element, buttons.is_empty()),
             ElementKind::Panel => self.panel(element.height),
+            // The ones side by side are built together.
+            ElementKind::Goo => {}
         }
     }
 
@@ -1037,7 +1134,7 @@ impl Builder<'_> {
     }
 
     /// A cube that can be carried. Skin 1 is the companion cube.
-    fn cube(&mut self, at: [i32; 3], skin: usize) {
+    fn cube(&mut self, at: [i32; 3], skin: usize, outputs: Vec<(&'static str, String)>) {
         let path = "models/props/metal_box.mdl";
         let name = self.cube_name();
         let node = self
@@ -1046,7 +1143,7 @@ impl Builder<'_> {
             .with("spawnflags", 256)
             .with("physdamagescale", "0.1")
             .with("inertiaScale", "1.0");
-        self.add(node);
+        self.add(connect(node, outputs));
     }
 
     /// Tube that drops a cube when the level starts, and prepares the next one.
@@ -1103,7 +1200,9 @@ impl Builder<'_> {
         self.trigger("trigger_multiple", area, 8, settings, outputs);
 
         let template = self.name("template");
-        self.cube([0, 0, 200], 0);
+        // Drops the next one when something destroys this one.
+        let outputs = vec![output("OnUser1", &relay, "Trigger", 0)];
+        self.cube([0, 0, 200], 0, outputs);
         // Hidden above the ceiling, so the editor has nothing to show.
         self.parts.look.models.pop();
         let node = self

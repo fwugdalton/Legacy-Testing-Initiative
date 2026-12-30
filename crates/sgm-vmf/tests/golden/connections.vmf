@@ -4113,6 +4113,9 @@ entity
 	"spawnflags" "256"
 	"physdamagescale" "0.1"
 	"inertiaScale" "1.0"
+	connections
+	{
+	}
 }
 entity
 {
@@ -4783,6 +4786,9 @@ entity
 	"spawnflags" "256"
 	"physdamagescale" "0.1"
 	"inertiaScale" "1.0"
+	connections
+	{
+	}
 }
 entity
 {
@@ -5453,6 +5459,9 @@ entity
 	"spawnflags" "256"
 	"physdamagescale" "0.1"
 	"inertiaScale" "1.0"
+	connections
+	{
+	}
 }
 entity
 {
@@ -5467,6 +5476,9 @@ entity
 	"spawnflags" "256"
 	"physdamagescale" "0.1"
 	"inertiaScale" "1.0"
+	connections
+	{
+	}
 }
 entity
 {
@@ -6760,6 +6772,9 @@ entity
 	"spawnflags" "256"
 	"physdamagescale" "0.1"
 	"inertiaScale" "1.0"
+	connections
+	{
+	}
 }
 entity
 {
@@ -6774,6 +6789,9 @@ entity
 	"spawnflags" "256"
 	"physdamagescale" "0.1"
 	"inertiaScale" "1.0"
+	connections
+	{
+	}
 }
 entity
 {

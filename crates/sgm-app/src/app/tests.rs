@@ -555,3 +555,19 @@ fn the_play_button_compiles_a_chamber() {
     session.button("Close");
     assert!(session.app().job.is_none());
 }
+
+#[test]
+fn an_element_goes_on_every_selected_face() {
+    let mut session = start(Language::English);
+    let floor = [face(4, 4, 0, Side::Down), face(4, 1, 0, Side::Down)];
+    session.click(session.on(floor[0]), Modifiers::NONE);
+    session.click(session.on(floor[1]), Modifiers::COMMAND);
+    session.button("Toxic goo");
+    assert_eq!(
+        floor.map(|face| session.kind(face)),
+        [Some(ElementKind::Goo); 2]
+    );
+
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(floor.map(|face| session.kind(face)), [None; 2]);
+}

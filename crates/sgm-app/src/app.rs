@@ -1,5 +1,6 @@
 //! The window: open level, menus, tools and panels.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -431,22 +432,30 @@ impl App {
         selection.first().filter(|_| selection.len() == 1).copied()
     }
 
-    /// Places an element on the selected face. Explains it if there is no room.
+    /// Places an element on each of the selected faces with room for it. Explains it
+    /// if none has.
     fn place(&mut self, kind: ElementKind) {
-        let Some(selected) = self.selected_face() else {
+        let selected = self.viewport.selection().clone();
+        if selected.is_empty() {
             self.notice = Some(self.texts.get("elements-hint"));
             return;
-        };
-        let level = self.document.level();
-        let face = level.landing(selected, kind);
-        if !level.can_place(face, kind, None) {
-            self.notice = Some(self.texts.get(messages::fit(kind)));
-            return;
         }
+        let mut placed = BTreeSet::new();
         self.edit(|level| {
-            level.place(face, level.suited(face, kind));
+            for face in selected {
+                let face = level.landing(face, kind);
+                // Looks at the ones it has just placed as well.
+                if level.can_place(face, kind, None) {
+                    level.place(face, level.suited(face, kind));
+                    placed.insert(face);
+                }
+            }
         });
-        self.viewport.select([face].into());
+        if placed.is_empty() {
+            self.notice = Some(self.texts.get(messages::fit(kind)));
+        } else {
+            self.viewport.select(placed);
+        }
     }
 
     /// Changes or removes the elements of the selected faces.

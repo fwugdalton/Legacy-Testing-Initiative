@@ -87,7 +87,7 @@ button-seconds = { $seconds ->
    *[other] { $seconds } seconds
 }
 panel-elements = Elements
-elements-hint = Drag an element into the room, or select a face and click the element.
+elements-hint = Drag an element into the room, or select one or more faces and click the element.
 element-start = Start
 element-entrance = Entrance elevator
 element-exit = Exit
@@ -108,6 +108,7 @@ element-orange-portal = Fixed portal: orange
 element-platform = Moving platform
 element-lift = Lift
 element-panel = Moving panel or pillar
+element-goo = Toxic goo
 fit-entrance = The entrance elevator needs a wall with floor in front, and solid blocks behind it: 3 wide, 3 deep and 2 high, plus the floor.
 fit-exit = The exit needs a wall with floor in front, and solid blocks behind it: 3 wide, 4 deep and 3 high, plus the floor.
 fit-door = The door needs a corridor one block wide and one block high.
@@ -120,6 +121,7 @@ fit-portal = The portal needs a free face that accepts portals.
 fit-platform = The platform needs a free wall with another one across from it, at least two blocks between them, and a free block above all the way.
 fit-lift = The lift needs a free piece of floor, free blocks above it up to where it goes and one more, and solid ground below one block deeper than it goes up.
 fit-panel = A panel needs a wall and a pillar needs a floor, with free blocks in front as far as it comes out and solid blocks behind, one more than that.
+fit-goo = Toxic goo needs a free floor face with solid ground below.
 fit-floor = This element needs a free floor face.
 starting-gun = Portal gun at the start
 gun-none = None

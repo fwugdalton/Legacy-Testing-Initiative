@@ -222,6 +222,24 @@
       "facing": "east"
     },
     {
+      "kind": "cube",
+      "cell": "2 5 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
+      "kind": "floor_button",
+      "cell": "3 0 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
+      "kind": "floor_button",
+      "cell": "3 3 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
       "kind": "companion_cube",
       "cell": "3 5 0",
       "side": "down",
@@ -230,6 +248,12 @@
     {
       "kind": "floor_button",
       "cell": "4 1 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
+      "kind": "cube",
+      "cell": "4 5 0",
       "side": "down",
       "facing": "east"
     },
@@ -258,17 +282,42 @@
       "facing": "east"
     },
     {
+      "kind": "cube",
+      "cell": "10 2 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
       "kind": "exit",
       "cell": "11 3 0",
       "side": "east",
-      "facing": "east",
-      "logic": "any"
+      "facing": "east"
     }
   ],
   "connections": [
     {
       "from": {
         "cell": "2 1 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "6 2 0",
+        "side": "down"
+      }
+    },
+    {
+      "from": {
+        "cell": "3 0 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "6 2 0",
+        "side": "down"
+      }
+    },
+    {
+      "from": {
+        "cell": "3 3 0",
         "side": "down"
       },
       "to": {

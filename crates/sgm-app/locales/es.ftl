@@ -58,9 +58,8 @@ connection-count = { $count ->
     [one] { $count } conexión
    *[other] { $count } conexiones
 }
-logic-none = Sin botones, está abierta desde el principio.
-logic-all = Se abre con todos sus botones
-logic-any = Se abre con cualquiera de sus botones
+door-open = Sin botones, está abierta desde el principio.
+door-all = Se abre mientras todos sus botones están pulsados.
 connect-hint = Haz clic en uno de los elementos verdes para conectarlo o desconectarlo. Esc cancela.
 panel-elements = Elementos
 elements-hint = Arrastra un elemento a la sala, o selecciona una cara y haz clic en el elemento.

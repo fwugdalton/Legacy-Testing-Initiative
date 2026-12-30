@@ -56,13 +56,12 @@ Walls between the camera and the room are hidden. The interface is available in
 Portuguese (Portugal), English, Russian and Spanish, under Settings. Unsaved work
 is copied every 20 seconds and offered again after a crash.
 
-A door with several buttons opens with all of them or with any of them, as chosen
-in the panel on the right while the door is selected. A door without buttons is
-open from the start.
+A door with several buttons opens only while all of them are down. A door without
+buttons is open from the start.
 
 `examples/elements.sgm.json` is a chamber with one of each element, and
-`examples/connections.sgm.json` has a door that needs two buttons and an exit
-that accepts either of two.
+`examples/connections.sgm.json` has a door that needs four buttons and an exit
+that needs two.
 
 Installed maps always start with `sgm_`, so original maps are never replaced.
 

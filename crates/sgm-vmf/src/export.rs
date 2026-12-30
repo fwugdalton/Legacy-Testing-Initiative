@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Problem, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Connection, Face, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
@@ -73,12 +73,12 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         .with_children(solids);
     let names = prefab::names(level);
     let mut overlays = Vec::new();
-    for (button, line) in level.lights() {
-        let name = format!("{}_{}", names[&button], prefab::LIGHTS);
+    for (Connection { from, .. }, line) in level.lights() {
+        let name = format!("{}_{}", names[&from], prefab::LIGHTS);
         for light in line.lights {
             overlays.push(lights::overlay(&light, &name, &brushes, &mut ids));
         }
-        for place in line.signs {
+        if let Some(place) = line.sign {
             overlays.extend(lights::sign(&place, &name, &mut ids));
         }
     }

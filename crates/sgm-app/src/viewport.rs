@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use sgm_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, Line, MAX_COORDINATE, Side,
+    Cell, Connection, Document, Element, ElementKind, Face, Facing, Level, Line, MAX_COORDINATE,
+    Side,
 };
 use sgm_render::glam::{Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
@@ -109,8 +110,8 @@ pub struct Viewport {
     library: Option<Library>,
     /// Where the element being dragged would land, and whether it fits there.
     landing: Option<(Face, bool)>,
-    /// Lines of lights of the level on screen, by the button they start at.
-    lights: BTreeMap<Face, Line>,
+    /// Lines of lights of the level on screen, one for each connection.
+    lights: BTreeMap<Connection, Line>,
     /// Element waiting for a click on another one to connect to.
     connecting: Option<Face>,
 }
@@ -195,7 +196,7 @@ impl Viewport {
                 for (face, element) in level.elements() {
                     vertices.extend(library.element(level, face, element));
                 }
-                for sign in self.lights.values().flat_map(|line| &line.signs) {
+                for sign in self.lights.values().filter_map(|line| line.sign.as_ref()) {
                     vertices.extend(library.sign(sign));
                 }
             }
@@ -532,16 +533,13 @@ impl Viewport {
     }
 
     /// Lines of lights, with the ones of the selected elements in another color.
-    fn lines(&self, level: &Level) -> Vec<ColorVertex> {
+    fn lines(&self) -> Vec<ColorVertex> {
         let mut vertices = Vec::new();
-        for (button, line) in &self.lights {
-            let selected = self.selection.contains(button)
-                || level
-                    .connected(*button)
-                    .any(|to| self.selection.contains(&to));
+        for (Connection { from, to }, line) in &self.lights {
+            let selected = self.selection.contains(from) || self.selection.contains(to);
             let color = LIGHT_COLORS[usize::from(selected)];
             // Without the game, the signs are plain squares.
-            let signs = line.signs.iter().filter(|_| self.library.is_none());
+            let signs = line.sign.iter().filter(|_| self.library.is_none());
             for light in line.lights.iter().chain(signs) {
                 vertices.extend(sgm_render::light_strip(light, color));
             }
@@ -559,7 +557,7 @@ impl Viewport {
             })) => level,
             _ => document.level(),
         };
-        let lines = self.lines(level);
+        let lines = self.lines();
         if let Some(screen) = &mut self.screen {
             let mut overlay = markers(level, self.library.is_some());
             overlay.extend(lines);

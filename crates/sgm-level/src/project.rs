@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::element::{Element, ElementKind, StartingGun};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
-use crate::link::{Connection, Logic};
+use crate::link::Connection;
 
 /// Value of the `format` field, used to recognize our own files.
 pub const FORMAT_NAME: &str = "super-glados-maker";
@@ -88,13 +88,11 @@ struct PlacedElement {
     cell: Cell,
     side: Side,
     facing: Facing,
-    #[serde(default, skip_serializing_if = "is_default")]
-    logic: Logic,
-}
-
-/// Tells whether the usual logic does not need to be written.
-fn is_default(logic: &Logic) -> bool {
-    *logic == Logic::default()
+    /// The first files of version 3 could ask for only one of the buttons of a
+    /// door. Now it always waits for all of them.
+    #[serde(default, skip_serializing)]
+    #[expect(dead_code, reason = "only accepted so that those files still open")]
+    logic: Option<serde::de::IgnoredAny>,
 }
 
 impl Level {
@@ -126,7 +124,7 @@ impl Level {
                     cell,
                     side,
                     facing: element.facing,
-                    logic: element.logic,
+                    logic: None,
                 })
                 .collect(),
             connections: self.connections().collect(),
@@ -177,14 +175,10 @@ impl Level {
             cell,
             side,
             facing,
-            logic,
+            ..
         } in project.elements
         {
-            let element = Element {
-                kind,
-                facing,
-                logic,
-            };
+            let element = Element::new(kind, facing);
             level.set_element(Face { cell, side }, Some(element));
         }
         for connection in project.connections {
@@ -195,13 +189,6 @@ impl Level {
             for (index, a) in faces.iter().enumerate() {
                 for b in &faces[index + 1..] {
                     level.toggle_connection(*a, *b);
-                }
-                // One button was enough.
-                if let Some(element) = level.element(*a) {
-                    let logic = Logic::Any;
-                    if element.kind.is_target() {
-                        level.set_element(*a, Some(Element { logic, ..element }));
-                    }
                 }
             }
         }
@@ -268,10 +255,7 @@ mod tests {
         });
         let element = Element::new(ElementKind::FloorButton, Facing::East);
         level.set_element(button, Some(element));
-        let element = Element {
-            logic: Logic::Any,
-            ..Element::new(ElementKind::Door, Facing::East)
-        };
+        let element = Element::new(ElementKind::Door, Facing::East);
         level.set_element(door, Some(element));
         assert!(level.toggle_connection(button, door));
         level
@@ -293,6 +277,17 @@ mod tests {
         }"#;
         let level = Level::from_json(old).unwrap();
         assert_eq!(level, Level::room("test", [1, 1, 1]));
+    }
+
+    #[test]
+    fn the_old_choice_of_logic_is_ignored() {
+        let json = sample().to_json().unwrap();
+        let old = json.replace(
+            "\"kind\": \"door\",",
+            "\"kind\": \"door\", \"logic\": \"any\",",
+        );
+        assert_ne!(old, json);
+        assert_eq!(Level::from_json(&old).unwrap(), sample());
     }
 
     #[test]

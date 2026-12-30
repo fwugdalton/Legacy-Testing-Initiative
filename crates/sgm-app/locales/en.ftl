@@ -59,9 +59,8 @@ connection-count = { $count ->
     [one] { $count } connection
    *[other] { $count } connections
 }
-logic-none = Without buttons, it is open from the start.
-logic-all = Opens with all its buttons
-logic-any = Opens with any of its buttons
+door-open = Without buttons, it is open from the start.
+door-all = Opens while all its buttons are down.
 connect-hint = Click one of the green elements to connect or disconnect it. Esc cancels.
 panel-elements = Elements
 elements-hint = Drag an element into the room, or select a face and click the element.

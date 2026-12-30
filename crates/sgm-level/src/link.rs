@@ -19,17 +19,6 @@ pub struct Connection {
     pub to: Face,
 }
 
-/// What an element with several connections waits for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Logic {
-    /// Every connected button at the same time.
-    #[default]
-    All,
-    /// One connected button is enough.
-    Any,
-}
-
 impl ElementKind {
     /// Tells whether the element can give orders to others.
     #[must_use]

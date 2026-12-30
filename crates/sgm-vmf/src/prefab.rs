@@ -12,8 +12,8 @@
 use std::collections::BTreeMap;
 
 use sgm_level::{
-    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Logic, MAX_BUTTONS, Side,
-    StartingGun, Surface,
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, MAX_BUTTONS, Side, StartingGun,
+    Surface,
 };
 
 use crate::brush::Brush;
@@ -225,7 +225,7 @@ impl Builder<'_> {
     /// buttons connected to it.
     fn element(&mut self, element: Element, gun: StartingGun, buttons: &[String]) {
         if element.kind.is_target() {
-            self.obey(buttons, element.logic);
+            self.obey(buttons);
         }
         match element.kind {
             ElementKind::Start => self.player([0, 0, 1], 0, gun),
@@ -623,8 +623,8 @@ impl Builder<'_> {
         }
     }
 
-    /// Opens and closes a door according to its buttons.
-    fn obey(&mut self, buttons: &[String], logic: Logic) {
+    /// Opens a door while all of its buttons are down.
+    fn obey(&mut self, buttons: &[String]) {
         let doors = LEAVES.map(|leaf| self.name(leaf));
         let send = |event, input| doors.each_ref().map(|door| output(event, door, input, 0));
         let node = if buttons.is_empty() {
@@ -632,13 +632,9 @@ impl Builder<'_> {
             let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
             connect(node, send("OnMapSpawn", "Open"))
         } else {
-            let some = match logic {
-                Logic::All => "Close",
-                Logic::Any => "Open",
-            };
             let outputs = [
                 send("OnAllTrue", "Open"),
-                send("OnMixed", some),
+                send("OnMixed", "Close"),
                 send("OnAllFalse", "Close"),
             ];
             let node = self.point("logic_branch_listener", [0, 0, 8]);

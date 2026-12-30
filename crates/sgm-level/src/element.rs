@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level};
-use crate::link::Logic;
 
 /// Everything that can be placed in a level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -55,20 +54,13 @@ pub struct Element {
     pub kind: ElementKind,
     /// Which way it looks. Ignored by the ones that go on walls.
     pub facing: Facing,
-    /// What it waits for. Ignored by the ones that obey no button.
-    #[serde(default)]
-    pub logic: Logic,
 }
 
 impl Element {
     /// Creates an element with the usual settings.
     #[must_use]
     pub const fn new(kind: ElementKind, facing: Facing) -> Self {
-        Self {
-            kind,
-            facing,
-            logic: Logic::All,
-        }
+        Self { kind, facing }
     }
 }
 

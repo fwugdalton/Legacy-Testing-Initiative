@@ -297,20 +297,13 @@ fn buttons_are_connected_with_the_mouse() {
     assert_eq!(session.app().problems, []);
     assert_eq!(session.level().connected(exit).count(), 2);
 
-    // The selection stays, so the logic of the door can be chosen.
-    session.button("Opens with any of its buttons");
-    let logic = session.level().element(exit).unwrap().logic;
-    assert_eq!(logic, Logic::Any);
-
-    // The same again disconnects, and there are two edits to undo.
+    // The same again disconnects, and can be undone.
     session.connect(first, exit);
     assert_eq!(
         session.level().connected(exit).collect::<Vec<_>>(),
         [second]
     );
     session.key(Modifiers::COMMAND, Key::Z);
-    session.key(Modifiers::COMMAND, Key::Z);
-    assert_eq!(session.level().element(exit).unwrap().logic, Logic::All);
     assert_eq!(session.level().connected(exit).count(), 2);
 }
 

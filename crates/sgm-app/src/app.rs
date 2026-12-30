@@ -7,8 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, Logic, Problem, Side, StartingGun,
-    Surface,
+    Cell, Document, Element, ElementKind, Face, Facing, Level, Problem, Side, StartingGun, Surface,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -50,8 +49,6 @@ enum Action {
     Delete,
     /// Waits for a click on what to connect to the selected element.
     Connect,
-    /// Changes what the selected element waits for.
-    Logic(Logic),
     Copy,
     Paste,
     StartingGun(StartingGun),
@@ -517,9 +514,6 @@ impl App {
                     self.viewport.connect(face);
                 }
             }
-            Action::Logic(logic) => {
-                self.change_elements(|element| Some(Element { logic, ..element }))
-            }
             Action::Copy => {
                 let selection = self.viewport.selection();
                 if let Some(text) = self.document.level().copy(selection) {
@@ -793,36 +787,31 @@ impl App {
         chosen
     }
 
-    /// What the selected element is connected to.
-    fn connections(&self, ui: &mut egui::Ui) -> Option<Action> {
+    /// Tells what the selected element is connected to.
+    fn connections(&self, ui: &mut egui::Ui) {
         let texts = &self.texts;
-        let face = self.selected_face()?;
         let level = self.document.level();
-        let element = level.element(face)?;
-        let is_target = element.kind.is_target();
-        if !is_target && !element.kind.is_activator() {
-            return None;
+        let Some(face) = self.selected_face() else {
+            return;
+        };
+        let Some(Element { kind, .. }) = level.element(face) else {
+            return;
+        };
+        if !kind.is_target() && !kind.is_activator() {
+            return;
         }
-        let mut chosen = None;
         let count = level.connected(face).count();
         ui.label(texts.with("connection-count", "count", count));
-        if is_target && count == 0 {
-            ui.label(texts.get("logic-none"));
-        } else if is_target {
-            for (text, logic) in [("logic-all", Logic::All), ("logic-any", Logic::Any)] {
-                if ui.radio(element.logic == logic, texts.get(text)).clicked() {
-                    chosen = Some(Action::Logic(logic));
-                }
-            }
+        if kind.is_target() {
+            ui.label(texts.get(if count == 0 { "door-open" } else { "door-all" }));
         }
         if self.viewport.connecting().is_some() {
             ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));
         }
-        chosen
     }
 
     /// Panel with information about the level.
-    fn side_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
         let texts = &self.texts;
         ui.add_space(6.0);
         ui.heading(texts.get("panel-level"));
@@ -839,7 +828,7 @@ impl App {
             0 => texts.get("selection-none"),
             faces => texts.with("selection-count", "faces", faces),
         });
-        let chosen = self.connections(ui);
+        self.connections(ui);
 
         ui.add_space(10.0);
         ui.heading(texts.get("panel-problems"));
@@ -892,7 +881,6 @@ impl App {
         if field.lost_focus() {
             self.commit_name();
         }
-        chosen
     }
 
     /// Question about unsaved changes.
@@ -1032,8 +1020,7 @@ impl eframe::App for App {
         egui::Panel::right("information")
             .default_size(270.0)
             .show(ui, |ui| {
-                let chosen = egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
-                action = action.or(chosen.inner);
+                egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
             });
         egui::Panel::left("elements")
             .default_size(200.0)

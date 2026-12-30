@@ -209,6 +209,10 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let [near, far] = [face.cell, face.cell.neighbor(element.facing.side())].map(corner);
         return [near.min(far), near.max(far) + Vec3::ONE];
     }
+    if element.kind == ElementKind::Ramp {
+        let base = corner(face.cell);
+        return [base, base + Vec3::ONE];
+    }
     if element.kind == ElementKind::Platform {
         // The place where it starts.
         let base = corner(face.cell);
@@ -271,7 +275,9 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Incinerator
         | ElementKind::SecurityCamera
         | ElementKind::Glass
-        | ElementKind::Grate => Vec3::ZERO,
+        | ElementKind::Grate
+        | ElementKind::Catwalk
+        | ElementKind::Ramp => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

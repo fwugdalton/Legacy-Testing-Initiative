@@ -76,6 +76,12 @@ pub enum ElementKind {
     Glass,
     /// The same, but a grate, which portals can be fired through.
     Grate,
+    /// Narrow floor made of a grate that comes out of a wall, level with the floor of
+    /// the block above. It has handrails where people could fall.
+    Catwalk,
+    /// Wedge that goes up one block the way it faces. It has the surface of the
+    /// floor it is on.
+    Ramp,
 }
 
 /// Portal gun the player has at the start.
@@ -153,6 +159,9 @@ impl Element {
     /// the first one is level with the floor of the block above.
     #[must_use]
     pub const fn edge(self, face: Face) -> Side {
+        if matches!(self.kind, ElementKind::Catwalk) {
+            return Side::Up;
+        }
         let left = match face.side {
             Side::East => Side::North,
             Side::North => Side::West,
@@ -244,7 +253,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -272,6 +281,8 @@ impl ElementKind {
         Self::SecurityCamera,
         Self::Glass,
         Self::Grate,
+        Self::Catwalk,
+        Self::Ramp,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -298,10 +309,10 @@ impl ElementKind {
         matches!(self, Self::Turret | Self::RocketTurret)
     }
 
-    /// Tells whether this is a thin wall one sees through.
+    /// Tells whether this is a thin wall or floor one sees through.
     #[must_use]
     pub const fn is_pane(self) -> bool {
-        matches!(self, Self::Glass | Self::Grate)
+        matches!(self, Self::Glass | Self::Grate | Self::Catwalk)
     }
 
     /// Tells whether placing this takes the other one away.
@@ -313,7 +324,7 @@ impl ElementKind {
     #[must_use]
     pub const fn goes_on(self, side: Side) -> bool {
         match self {
-            Self::Entrance | Self::Exit | Self::Platform | Self::SecurityCamera => {
+            Self::Entrance | Self::Exit | Self::Platform | Self::SecurityCamera | Self::Catwalk => {
                 !matches!(side, Side::Up | Side::Down)
             }
             Self::CubeDropper => matches!(side, Side::Up),
@@ -410,7 +421,45 @@ impl Level {
         if element.kind == ElementKind::Platform {
             faces.insert(self.across_from(face));
         }
+        if element.kind == ElementKind::Ramp {
+            // The walls it hides.
+            let left = element.facing.turned_left().side();
+            let sides = [element.facing.side(), left, left.opposite()];
+            faces.extend(sides.map(|side| Face { side, ..face }));
+        }
         faces
+    }
+
+    /// Tells whether people who are level with the floor above this block can come
+    /// from there to the block beside it, on the way `towards`. A catwalk has no
+    /// handrail there.
+    #[must_use]
+    pub fn leads(&self, cell: Cell, towards: Side) -> bool {
+        !self.is_open(cell)
+            || self.elements().any(|(face, element)| match element.kind {
+                ElementKind::Ramp => face.cell == cell && element.facing.side() == towards,
+                ElementKind::Stairs => {
+                    let last = element.floors(face).last().map(|floor| floor.cell);
+                    last == Some(cell) && element.facing.side() == towards
+                }
+                ElementKind::Lift => beyond(face, 1 - i32::from(element.height)) == cell,
+                ElementKind::Platform => {
+                    let ends = [face.cell, self.across_from(face).cell];
+                    let within = |part: fn(Cell) -> i32| {
+                        let [a, b] = ends.map(part);
+                        (a.min(b)..=a.max(b)).contains(&part(cell))
+                    };
+                    within(|cell| cell.x) && within(|cell| cell.y) && within(|cell| cell.z)
+                }
+                _ => false,
+            })
+    }
+
+    /// Tells whether glass, a grate or a catwalk can be in a block.
+    fn holds_pane(&self, kind: ElementKind, cell: Cell) -> bool {
+        // People walk over the last one.
+        self.is_open(cell)
+            && (kind != ElementKind::Catwalk || self.is_open(cell.neighbor(Side::Up)))
     }
 
     /// The way to a floor that is some blocks higher, right beside this one.
@@ -450,7 +499,9 @@ impl Level {
                 height: MAX_PANE,
                 ..Element::new(kind, Facing::East)
             };
-            let room = pane.blocks(face).take_while(|cell| self.is_open(*cell));
+            let room = pane
+                .blocks(face)
+                .take_while(|cell| self.holds_pane(kind, *cell));
             pane.height = room.count().max(1) as u8;
             return pane;
         }
@@ -466,6 +517,13 @@ impl Level {
                     (!fits, !useful)
                 })
                 .unwrap_or(Facing::East),
+            // Goes up to a higher floor, or at least to a wall.
+            ElementKind::Ramp => self.ledge(face, 1).unwrap_or_else(|| {
+                every
+                    .into_iter()
+                    .find(|facing| !self.is_open(face.cell.neighbor(facing.side())))
+                    .unwrap_or(Facing::East)
+            }),
             // Leans on a wall if there is one.
             ElementKind::Incinerator => every
                 .into_iter()
@@ -522,8 +580,9 @@ impl Level {
                     let last = i32::from(element.height) - 1 + people;
                     element.height > 0 && (0..=last).all(|away| self.is_open(beyond(face, -away)))
                 }
-                ElementKind::Glass | ElementKind::Grate => {
-                    element.height > 0 && element.blocks(face).all(|cell| self.is_open(cell))
+                ElementKind::Glass | ElementKind::Grate | ElementKind::Catwalk => {
+                    let mut blocks = element.blocks(face);
+                    element.height > 0 && blocks.all(|cell| self.holds_pane(kind, cell))
                 }
                 ElementKind::Platform => {
                     // One block would leave it nowhere to go.
@@ -588,7 +647,8 @@ impl Level {
             | ElementKind::Panel
             | ElementKind::SecurityCamera
             | ElementKind::Glass
-            | ElementKind::Grate => return face,
+            | ElementKind::Grate
+            | ElementKind::Catwalk => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -798,6 +858,70 @@ mod tests {
         assert_eq!(turned.edge(wall), Side::South);
         level.close_cell(Cell::new(1, 1, 1));
         assert_eq!(level.misplaced(), [(floor, ElementKind::Glass)]);
+    }
+
+    #[test]
+    fn catwalks_need_room_for_people() {
+        let mut level = Level::room("test", [5, 3, 3]);
+        let kind = ElementKind::Catwalk;
+        let wall = face(0, 1, 0, Side::West);
+        let catwalk = level.suited(wall, kind);
+        assert_eq!((catwalk.height, catwalk.edge(wall)), (5, Side::Up));
+        assert!(!level.can_place(face(0, 1, 2, Side::West), kind, None));
+        assert!(!level.can_place(face(0, 1, 0, Side::Down), kind, None));
+        assert!(level.place(wall, catwalk));
+        level.close_cell(Cell::new(3, 1, 1));
+        assert_eq!(level.misplaced(), [(wall, kind)]);
+    }
+
+    #[test]
+    fn ways_up_lead_to_the_block_above() {
+        let mut level = Level::room("test", [6, 6, 3]);
+        let ramp = Element::new(ElementKind::Ramp, Facing::North);
+        assert!(level.place(face(1, 1, 0, Side::Down), ramp));
+        assert!(level.place(
+            face(3, 0, 0, Side::Down),
+            Element::new(ElementKind::Stairs, Facing::North)
+        ));
+        let lift = Element {
+            height: 2,
+            ..element(ElementKind::Lift)
+        };
+        assert!(level.place(face(5, 5, 0, Side::Down), lift));
+        assert!(level.place(face(0, 3, 1, Side::West), element(ElementKind::Platform)));
+        for (x, y, z, towards, leads) in [
+            (1, 1, 0, Side::North, true),
+            (1, 1, 0, Side::South, false),
+            (3, 1, 0, Side::North, true),
+            (3, 0, 0, Side::North, false),
+            (5, 5, 1, Side::West, true),
+            (5, 5, 0, Side::West, false),
+            (4, 3, 1, Side::North, true),
+            (4, 3, 0, Side::North, false),
+            (2, 2, 0, Side::North, false),
+            (2, 2, -1, Side::North, true),
+        ] {
+            assert_eq!(
+                level.leads(Cell::new(x, y, z), towards),
+                leads,
+                "{x} {y} {z}"
+            );
+        }
+    }
+
+    #[test]
+    fn ramps_go_up_to_a_higher_floor() {
+        let mut level = Level::room("test", [4, 4, 2]);
+        level.close_cell(Cell::new(1, 2, 0));
+        let floor = face(1, 1, 0, Side::Down);
+        let ramp = level.suited(floor, ElementKind::Ramp);
+        assert_eq!(ramp.facing, Facing::North);
+        assert!(level.place(floor, ramp));
+        // The wall behind it is hidden.
+        assert!(!level.can_place(face(1, 1, 0, Side::North), ElementKind::BallCatcher, None));
+        // Beside a wall and nothing else.
+        let corner = face(0, 0, 0, Side::Down);
+        assert_eq!(level.suited(corner, ElementKind::Ramp).facing, Facing::West);
     }
 
     #[test]

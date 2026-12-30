@@ -138,7 +138,10 @@ impl Level {
                 signs.entry(face).or_default().push(slot);
                 line
             } else {
-                let goals = Side::ALL.map(|side| ((to, side), 0)).into();
+                let faces = self.element(to).map(|element| self.covered(to, element));
+                let faces = faces.unwrap_or_default().into_iter();
+                let goals = faces.flat_map(|face| Side::ALL.map(|side| ((face, side), 0)));
+                let goals = goals.collect();
                 let Some((_, route)) = self.route(from, &goals, &signs) else {
                     continue;
                 };
@@ -167,6 +170,8 @@ impl Level {
                     .map(|side| (to.cell.neighbor(side), side.opposite()))
                     .to_vec()
             }
+            // Nobody waits in front of stairs to see whether they open.
+            Some(element) if element.kind == ElementKind::Stairs => return BTreeMap::new(),
             _ => vec![(to.cell, to.side)],
         };
         let buttons = self.connected(to).count();
@@ -287,12 +292,15 @@ impl Level {
 
     /// Tells whether the middle of a face can hold lights.
     fn has_floor_for_lights(&self, face: Face) -> bool {
-        self.element(face)
-            .is_none_or(|element| element.kind != ElementKind::Exit)
+        let is_exit = |element: Element| element.kind == ElementKind::Exit;
+        !self.element(face).is_some_and(is_exit) && !self.is_stairs(face)
     }
 
     /// Cost of taking a line over a face, or `None` if something is in the way.
     fn light_cost(&self, face: Face) -> Option<i32> {
+        if self.is_stairs(face) {
+            return None;
+        }
         let place = match face.side {
             Side::Down => 10,
             Side::Up => 20,
@@ -591,6 +599,28 @@ mod tests {
             if light.min[2] < 0 {
                 assert!(light.min[1] >= 4 * 128 && light.max[1] <= 5 * 128);
             }
+        }
+    }
+
+    #[test]
+    fn lines_end_at_the_edge_of_the_stairs() {
+        let (mut level, button, _) = level();
+        let stairs = Face {
+            cell: Cell::new(4, 0, 0),
+            side: Side::Down,
+        };
+        let element = Element::new(ElementKind::Stairs, Facing::North);
+        assert!(level.place(stairs, element));
+        assert!(level.toggle_connection(button, stairs));
+        let Line { lights, sign } = &level.lights()[&line(button, stairs)];
+        assert_eq!(*sign, None);
+        assert!(!lights.is_empty());
+        // The floor of both blocks moves away.
+        for light in lights {
+            assert!(
+                light.max[0] <= 4 * 128 || light.min[1] >= 2 * 128,
+                "{light:?}"
+            );
         }
     }
 

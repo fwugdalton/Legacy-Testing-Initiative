@@ -43,6 +43,9 @@ pub enum ElementKind {
     BallLauncher,
     /// Machine that catches a pellet and keeps it, on any surface.
     BallCatcher,
+    /// Steps that rise out of the floor, two blocks long and one block high.
+    /// They go up the way they face.
+    Stairs,
 }
 
 /// Portal gun the player has at the start.
@@ -82,11 +85,54 @@ impl Element {
             seconds: 0,
         }
     }
+
+    /// Solid cells behind the face that the element takes for itself, and solid
+    /// cells that only have to stay solid.
+    #[must_use]
+    pub fn footprint(self, face: Face) -> (Vec<Cell>, Vec<Cell>) {
+        let (depth, height) = match self.kind {
+            ElementKind::Entrance => (3, 2),
+            ElementKind::Exit => (4, 3),
+            ElementKind::CubeDropper => {
+                let first = face.cell.neighbor(Side::Up);
+                return (vec![first, first.neighbor(Side::Up)], Vec::new());
+            }
+            ElementKind::Stairs => {
+                // The pit under both blocks, deep enough for the pillars.
+                let pit = stairs(face, self.facing).into_iter().flat_map(|floor| {
+                    let first = floor.cell.neighbor(Side::Down);
+                    [first, first.neighbor(Side::Down)]
+                });
+                return (pit.collect(), Vec::new());
+            }
+            ElementKind::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
+            _ => return (Vec::new(), Vec::new()),
+        };
+        let [dx, dy, _] = face.side.normal();
+        let cells = |heights: std::ops::Range<i32>| {
+            let mut cells = Vec::new();
+            for up in heights {
+                for away in 1..=depth {
+                    for across in -1..=1 {
+                        // Saturating, because damaged files may have any number.
+                        cells.push(Cell::new(
+                            face.cell.x.saturating_add(dx * away - dy * across),
+                            face.cell.y.saturating_add(dy * away + dx * across),
+                            face.cell.z.saturating_add(up),
+                        ));
+                    }
+                }
+            }
+            cells
+        };
+        // The floor of the shaft needs something under it.
+        (cells(0..height), cells(-1..0))
+    }
 }
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -101,6 +147,7 @@ impl ElementKind {
         Self::EmancipationGrid,
         Self::BallLauncher,
         Self::BallCatcher,
+        Self::Stairs,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -130,44 +177,39 @@ impl ElementKind {
             _ => matches!(side, Side::Down),
         }
     }
+}
 
-    /// Solid cells behind the face that the element takes for itself, and solid
-    /// cells that only have to stay solid.
-    #[must_use]
-    pub fn footprint(self, face: Face) -> (Vec<Cell>, Vec<Cell>) {
-        let (depth, height) = match self {
-            Self::Entrance => (3, 2),
-            Self::Exit => (4, 3),
-            Self::CubeDropper => {
-                let first = face.cell.neighbor(Side::Up);
-                return (vec![first, first.neighbor(Side::Up)], Vec::new());
-            }
-            Self::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
-            _ => return (Vec::new(), Vec::new()),
-        };
-        let [dx, dy, _] = face.side.normal();
-        let cells = |heights: std::ops::Range<i32>| {
-            let mut cells = Vec::new();
-            for up in heights {
-                for away in 1..=depth {
-                    for across in -1..=1 {
-                        // Saturating, because damaged files may have any number.
-                        cells.push(Cell::new(
-                            face.cell.x.saturating_add(dx * away - dy * across),
-                            face.cell.y.saturating_add(dy * away + dx * across),
-                            face.cell.z.saturating_add(up),
-                        ));
-                    }
-                }
-            }
-            cells
-        };
-        // The floor of the shaft needs something under it.
-        (cells(0..height), cells(-1..0))
-    }
+/// The two pieces of floor that become stairs.
+fn stairs(face: Face, facing: Facing) -> [Face; 2] {
+    let cell = face.cell.neighbor(facing.side());
+    [face, Face { cell, ..face }]
 }
 
 impl Level {
+    /// The face one sees by looking straight away from another one.
+    #[must_use]
+    pub fn across_from(&self, face: Face) -> Face {
+        let side = face.side.opposite();
+        let mut cell = face.cell;
+        // Damaged files may have blocks where there is no next one.
+        while cell.in_bounds() && self.is_open(cell.neighbor(side)) {
+            cell = cell.neighbor(side);
+        }
+        Face { cell, side }
+    }
+
+    /// Tells whether this piece of floor moves with stairs.
+    pub(crate) fn is_stairs(&self, face: Face) -> bool {
+        // The stairs are on the face itself or begin beside it.
+        let begins = |from: Face| {
+            self.element(from).is_some_and(|element| {
+                element.kind == ElementKind::Stairs && stairs(from, element.facing).contains(&face)
+            })
+        };
+        let beside = Side::ALL.map(|side| face.cell.neighbor(side));
+        begins(face) || beside.into_iter().any(|cell| begins(Face { cell, ..face }))
+    }
+
     /// Blocks an emancipation grid fills, or `None` if there are no walls on both
     /// sides to hold it.
     #[must_use]
@@ -201,6 +243,9 @@ impl Level {
                 faces.extend(sides.map(|side| Face { cell, side }));
             }
         }
+        if element.kind == ElementKind::Stairs {
+            faces.extend(stairs(face, element.facing));
+        }
         faces
     }
 
@@ -212,7 +257,19 @@ impl Level {
             self.grid(face, *facing)
                 .map_or(usize::MAX, |cells| cells.len())
         };
+        let every = [Facing::East, Facing::North, Facing::West, Facing::South];
         let facing = match kind {
+            // Goes up to a higher floor if there is one.
+            ElementKind::Stairs => every
+                .into_iter()
+                .min_by_key(|facing| {
+                    let [_, last] = stairs(face, *facing);
+                    let end = last.cell.neighbor(facing.side());
+                    let fits = self.has_room(face, Element::new(kind, *facing));
+                    let useful = !self.is_open(end) && self.is_open(end.neighbor(Side::Up));
+                    (!fits, !useful)
+                })
+                .unwrap_or(Facing::East),
             // Closes the way where it is narrower.
             ElementKind::EmancipationGrid => [Facing::East, Facing::North]
                 .into_iter()
@@ -225,11 +282,12 @@ impl Level {
 
     /// Tells whether an element fits on a face, without looking at the ones
     /// already there.
-    fn has_room(&self, face: Face, Element { kind, facing, .. }: Element) -> bool {
+    fn has_room(&self, face: Face, element: Element) -> bool {
+        let Element { kind, facing, .. } = element;
         let walled = |a: Side, b: Side| {
             !self.is_open(face.cell.neighbor(a)) && !self.is_open(face.cell.neighbor(b))
         };
-        let (taken, support) = kind.footprint(face);
+        let (taken, support) = element.footprint(face);
         self.has_face(face)
             && kind.goes_on(face.side)
             && taken
@@ -245,6 +303,10 @@ impl Level {
                         && (walled(Side::East, Side::West) || walled(Side::North, Side::South))
                 }
                 ElementKind::EmancipationGrid => self.grid(face, facing).is_some(),
+                ElementKind::Stairs => stairs(face, facing).into_iter().all(|floor| {
+                    // People go up to the height of the next block.
+                    self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
+                }),
                 _ => true,
             }
     }
@@ -263,14 +325,14 @@ impl Level {
     /// Does the same as [`Level::can_place`] for an element that already exists.
     fn fits(&self, face: Face, element: Element, moving: Option<Face>) -> bool {
         let kind = element.kind;
-        let (taken, support) = kind.footprint(face);
+        let (taken, support) = element.footprint(face);
         let covered = self.covered(face, element);
         self.has_room(face, element)
             && self.elements().all(|(other_face, other)| {
                 if Some(other_face) == moving || kind.excludes(other.kind) {
                     return true;
                 }
-                let (other_taken, other_support) = other.kind.footprint(other_face);
+                let (other_taken, other_support) = other.footprint(other_face);
                 self.covered(other_face, other).is_disjoint(&covered)
                     && !taken
                         .iter()
@@ -353,7 +415,7 @@ impl Level {
         let mut covered = BTreeSet::new();
         self.elements()
             .filter(|(face, element)| {
-                let (own, support) = element.kind.footprint(*face);
+                let (own, support) = element.footprint(*face);
                 let faces = self.covered(*face, *element);
                 let free = faces.is_disjoint(&covered)
                     && !own
@@ -477,6 +539,33 @@ mod tests {
         assert!(level.place(a, element(ElementKind::BallCatcher)));
         assert!(!level.place(b, element(ElementKind::BallCatcher)));
         assert!(level.place(b, element(ElementKind::BallLauncher)));
+    }
+
+    #[test]
+    fn stairs_take_two_blocks_of_floor() {
+        let mut level = Level::room("test", [5, 5, 2]);
+        // A higher floor to the north of where the stairs end.
+        for x in 0..5 {
+            level.set_element(face(x, 4, 0, Side::Down), None);
+            level.close_cell(Cell::new(x, 4, 0));
+        }
+        let place = face(2, 2, 0, Side::Down);
+        let element_there = level.suited(place, ElementKind::Stairs);
+        assert_eq!(element_there.facing, Facing::North);
+        assert!(level.place(place, element_there));
+        // Neither the floor nor the pit is free.
+        assert!(!level.place(face(2, 3, 0, Side::Down), element(ElementKind::Cube)));
+        assert!(level.is_stairs(face(2, 3, 0, Side::Down)));
+        assert!(!level.is_stairs(face(2, 1, 0, Side::Down)));
+        // Too close to the wall behind, and under a low ceiling.
+        let east = element(ElementKind::Stairs);
+        assert!(!level.place(face(4, 0, 0, Side::Down), east));
+        assert!(level.place(face(3, 0, 0, Side::Down), east));
+        level.close_cell(Cell::new(4, 0, 1));
+        assert_eq!(
+            level.misplaced(),
+            [(face(3, 0, 0, Side::Down), ElementKind::Stairs)]
+        );
     }
 
     #[test]

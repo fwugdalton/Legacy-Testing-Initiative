@@ -6,7 +6,7 @@
 //! the end of the level, `testchmb_a_07` for the pedestal, and `testchmb_a_10`
 //! and `testchmb_a_13` for the pedestal button, and `testchmb_a_10` for the
 //! emancipation grid. The launcher and the catcher of energy balls come from
-//! `testchmb_a_04` and `testchmb_a_08`.
+//! `testchmb_a_04` and `testchmb_a_08`, and the stairs from `testchmb_a_09`.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -29,9 +29,6 @@ const CUBE: &str = "box";
 
 /// Name of the filter that only lets cubes through.
 const CUBE_FILTER: &str = "filter_boxes";
-
-/// Name of every launcher of energy balls, so that they all stop together.
-const LAUNCHER: &str = "launcher";
 
 /// Name of the filter that only lets energy balls through.
 const BALL_FILTER: &str = "filter_balls";
@@ -66,6 +63,31 @@ const ARCH: [&[[i32; 2]]; 3] = [
     &[[44, 0], [64, 0], [64, 44]],
     &[[64, 44], [64, 92], [42, 92]],
     &[[42, 92], [64, 92], [64, 128], [0, 128], [0, 108]],
+];
+
+/// Number of steps of the stairs.
+const STEPS: i32 = 8;
+
+/// Length and height of a step. Together they go up one block in almost two, and
+/// a border of [`PIT_BORDER`] units stays around them.
+const STEP: [i32; 2] = [31, 16];
+
+/// How far the pit under the stairs is from the edges of its blocks.
+const PIT_BORDER: i32 = 4;
+
+/// How far below the floor the grate and the lamp in that pit are.
+const PIT_DEPTHS: [i32; 2] = [112, 240];
+
+/// Half of the outline of a pillar, which has eight sides.
+const PILLAR: [[i32; 2]; 8] = [
+    [6, 2],
+    [2, 6],
+    [-2, 6],
+    [-6, 2],
+    [-6, -2],
+    [-2, -6],
+    [2, -6],
+    [6, -2],
 ];
 
 /// A flat piece of wall that is part of an element.
@@ -134,6 +156,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             parts: &mut parts,
             origin: origin(face),
             side: face.side,
+            reach: reach(level, face),
             yaw: yaw(level, face, element),
             wall: level.surface(face),
             tiles: tiles(level, face, element),
@@ -149,42 +172,17 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
                 .with("Negated", "Allow entities that match criteria"),
         );
     }
-    stop_launchers(level, &names, &mut parts, ids);
+    let has_balls = |kind| matches!(kind, ElementKind::BallLauncher | ElementKind::BallCatcher);
+    if level.elements().any(|(_, e)| has_balls(e.kind)) {
+        parts.entities.push(
+            entity("filter_combineball_type", [0; 3], ids)
+                .with("targetname", BALL_FILTER)
+                .with("Negated", "Allow entities that match criteria")
+                // The ones from launchers.
+                .with("balltype", 3),
+        );
+    }
     parts
-}
-
-/// Adds what the catchers of a level have in common: the filter, and what stops
-/// the launchers once every catcher has its ball.
-fn stop_launchers(level: &Level, names: &BTreeMap<Face, String>, parts: &mut Parts, ids: &mut Ids) {
-    let catchers = level
-        .elements()
-        .filter(|(_, element)| element.kind == ElementKind::BallCatcher);
-    let catchers: Vec<_> = catchers
-        .map(|(face, _)| format!("{}_pressed", names[&face]))
-        .collect();
-    if catchers.is_empty() {
-        return;
-    }
-    parts.entities.push(
-        entity("filter_combineball_type", [0; 3], ids)
-            .with("targetname", BALL_FILTER)
-            .with("Negated", "Allow entities that match criteria")
-            // The ones from launchers.
-            .with("balltype", 3),
-    );
-    // shortcut: with more than 16 catchers the launchers never stop. Chain two
-    // listeners if somebody builds a level like that.
-    if catchers.len() <= MAX_BUTTONS {
-        let node = entity("logic_branch_listener", [0; 3], ids).with("targetname", "catchers");
-        let node = listen(node, &catchers);
-        let stop = output("OnAllTrue", LAUNCHER, "Disable", 0);
-        parts.entities.push(connect(node, [stop]));
-    }
-}
-
-/// Makes a listener watch the state of some buttons.
-fn listen(node: Node, buttons: &[String]) -> Node {
-    (BRANCHES.iter().zip(buttons)).fold(node, |node, (key, button)| node.with(key, button))
 }
 
 /// Returns what one element looks like.
@@ -196,6 +194,7 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         parts: &mut parts,
         origin: origin(face),
         side: face.side,
+        reach: reach(level, face),
         yaw: yaw(level, face, element),
         wall: level.surface(face),
         tiles: tiles(level, face, element),
@@ -218,6 +217,13 @@ fn tiles(level: &Level, face: Face, element: Element) -> Vec<[i32; 2]> {
         [left, z - face.cell.z].map(|blocks| blocks * BLOCK_SIZE)
     };
     cells.into_iter().map(distance).collect()
+}
+
+/// Distance from a face to the one across from it, in Source units.
+fn reach(level: &Level, face: Face) -> i32 {
+    let (from, to) = (face.cell, level.across_from(face).cell);
+    let blocks = (from.x - to.x).abs() + (from.y - to.y).abs() + (from.z - to.z).abs();
+    (blocks + 1) * BLOCK_SIZE
 }
 
 /// Tells whether the element reacts to cubes only.
@@ -249,7 +255,7 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         (_, ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube)
         | (_, ElementKind::PedestalButton)
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
-        | (_, ElementKind::EmancipationGrid) => element.facing.yaw(),
+        | (_, ElementKind::EmancipationGrid | ElementKind::Stairs) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
 }
@@ -280,6 +286,8 @@ struct Builder<'a> {
     origin: [i32; 3],
     /// Side of the open space it is on.
     side: Side,
+    /// Distance to the face across from it.
+    reach: i32,
     yaw: i32,
     /// Surface of the face the element is on.
     wall: Surface,
@@ -293,8 +301,11 @@ impl Builder<'_> {
     /// Creates everything an element needs. `buttons` are the states of the
     /// buttons connected to it.
     fn element(&mut self, element: Element, gun: StartingGun, buttons: &[String]) {
-        if element.kind.is_target() {
-            self.obey(buttons);
+        if element.kind == ElementKind::Stairs {
+            // The doors that move the steps are closed when these are up.
+            self.obey(buttons, &["step*"], ["Close", "Open"]);
+        } else if element.kind.is_target() {
+            self.obey(buttons, &LEAVES, ["Open", "Close"]);
         }
         match element.kind {
             ElementKind::Start => self.player([0, 0, 1], 0, gun),
@@ -313,6 +324,7 @@ impl Builder<'_> {
             ElementKind::EmancipationGrid => self.grid(),
             ElementKind::BallLauncher => self.launcher(),
             ElementKind::BallCatcher => self.catcher(),
+            ElementKind::Stairs => self.stairs(),
         }
     }
 
@@ -651,7 +663,8 @@ impl Builder<'_> {
             270 => Side::South,
             _ => Side::East,
         };
-        let materials = surfaces.map(|surface| material::for_surface(surface, forward));
+        let [front, back] = surfaces.map(|surface| material::for_surface(surface, forward));
+        let materials = [front, back, material::NODRAW];
         let mut solids = Vec::new();
         for (outline, mirror) in ARCH.iter().flat_map(|piece| [(piece, 1), (piece, -1)]) {
             let ends = [x - 16, x + 16].map(|x| -> Vec<[i32; 3]> {
@@ -668,7 +681,12 @@ impl Builder<'_> {
                 });
             }
         }
-        // Without an origin, because it becomes part of the world.
+        self.detail(solids);
+    }
+
+    /// Adds solids that become part of the world, which is why they have no
+    /// origin.
+    fn detail(&mut self, solids: Vec<Node>) {
         let node = Node::new("entity")
             .with("id", self.ids.next())
             .with("classname", "func_detail")
@@ -721,23 +739,29 @@ impl Builder<'_> {
         }
     }
 
-    /// Opens a door while all of its buttons are down.
-    fn obey(&mut self, buttons: &[String]) {
-        let doors = LEAVES.map(|leaf| self.name(leaf));
-        let send = |event, input| doors.each_ref().map(|door| output(event, door, input, 0));
+    /// Sends the first input to some parts while all of the buttons are down, and
+    /// the second one while they are not.
+    fn obey(&mut self, buttons: &[String], parts: &[&str], [on, off]: [&str; 2]) {
+        let parts: Vec<_> = parts.iter().map(|part| self.name(part)).collect();
+        let send = |event, input| -> Vec<_> {
+            let parts = parts.iter();
+            parts.map(|part| output(event, part, input, 0)).collect()
+        };
         let node = if buttons.is_empty() {
             // Nothing else would ever open it.
             let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
-            connect(node, send("OnMapSpawn", "Open"))
+            connect(node, send("OnMapSpawn", on))
         } else {
             let outputs = [
-                send("OnAllTrue", "Open"),
-                send("OnMixed", "Close"),
-                send("OnAllFalse", "Close"),
+                send("OnAllTrue", on),
+                send("OnMixed", off),
+                send("OnAllFalse", off),
             ];
             let node = self.point("logic_branch_listener", [0, 0, 8]);
             let node = node.with("targetname", self.name("listener"));
-            connect(listen(node, buttons), outputs.into_iter().flatten())
+            let node = (BRANCHES.iter().zip(buttons))
+                .fold(node, |node, (key, button)| node.with(key, button));
+            connect(node, outputs.into_iter().flatten())
         };
         self.add(node);
     }
@@ -1057,19 +1081,22 @@ impl Builder<'_> {
         self.add(node);
     }
 
-    /// Machine that fires an energy ball, and another one when it is gone.
+    /// Machine that fires an energy ball, and another one when it is gone. It
+    /// stops for good when a catcher takes its ball.
     fn launcher(&mut self) {
-        let housing = self.name("housing");
+        let (housing, launcher) = (self.name("housing"), self.name("launcher"));
+        let tag = self.name("tag");
         let angles = self.outwards();
         let path = "models/props/combine_ball_launcher.mdl";
         let node = self
             .model("prop_dynamic", path, 0, self.off(0, 0, 0), angles)
-            .with("targetname", &housing);
+            .with("targetname", &housing)
+            .with("disableshadows", 1);
         self.add(node);
         self.no_portals();
         let node = self
             .point("point_energy_ball_launcher", self.off(44, 0, 0))
-            .with("targetname", LAUNCHER)
+            .with("targetname", &launcher)
             .with("angles", self.angles(angles))
             .with("ballcount", 1)
             .with("minspeed", 200)
@@ -1080,8 +1107,27 @@ impl Builder<'_> {
             .with("BallLifetime", 16)
             .with("MinLifeAfterPortal", 6)
             .with("spawnflags", 0);
-        let closing = output("OnPostSpawnBall", &housing, "SetAnimation,close", 0);
-        self.add(connect(node, [closing]));
+        let fired = [
+            output("OnPostSpawnBall", &housing, "SetAnimation,close", 0),
+            output("OnPostSpawnBall", &tag, "Enable", 0),
+        ];
+        self.add(connect(node, fired));
+        // Each ball learns how to stop the launcher it came from, and the catchers
+        // tell it to do so. It works only once for each ball, so balls that come
+        // back from somewhere else are left alone.
+        let lesson = format!("AddOutput,OnUser1 {launcher}:Disable::0:-1");
+        let outputs = vec![
+            output("OnTrigger", "!activator", &lesson, 0),
+            output("OnTrigger", "!self", "Disable", 0),
+        ];
+        let settings = |node: Node| {
+            node.with("targetname", &tag)
+                .with("filtername", BALL_FILTER)
+                .with("StartDisabled", 1)
+                .with("wait", 1)
+        };
+        let area = self.block(24, 120, 24);
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
         let node = self
             .point("light", self.off(8, 0, 0))
             .with("_light", "218 76 26 200")
@@ -1124,7 +1170,9 @@ impl Builder<'_> {
         let path = "models/props/combine_ball_catcher.mdl";
         let node = self
             .model("prop_dynamic", path, 0, self.off(-1, 0, 0), angles)
-            .with("targetname", &housing);
+            .with("targetname", &housing)
+            // The shadow would be a black square on the wall.
+            .with("disableshadows", 1);
         self.add(node);
         // The ball it shows afterwards is a model, which takes the place that
         // the housing has for it when the map starts.
@@ -1134,6 +1182,7 @@ impl Builder<'_> {
             .replace("solid", 0)
             .with("targetname", &ball)
             .with("parentname", &housing)
+            .with("disableshadows", 1)
             .with("StartDisabled", 1);
         self.add(node);
         // Only seen in the game.
@@ -1164,8 +1213,26 @@ impl Builder<'_> {
         let outputs = [&ball, &glow].map(|part| output("OnMapSpawn", part, place, 0));
         self.add(connect(node, outputs));
 
+        // Shows where the ball has to come from.
+        let beam = self.name("beam");
+        let node = self
+            .point("point_spotlight", self.off(8, 0, 0))
+            .with("targetname", &beam)
+            .with("angles", self.angles(angles))
+            .with("spotlightlength", self.reach)
+            .with("spotlightwidth", 32)
+            .with("rendercolor", "218 76 26")
+            .with("renderamt", 255)
+            .with("HDRColorScale", "1.0")
+            // On from the start, and without a light that moves.
+            .with("spawnflags", 3);
+        self.add(node);
+
         let mut outputs = vec![
-            output("OnTrigger", "!activator", "Kill", 0),
+            output("OnTrigger", "!activator", "FireUser1", 0),
+            // Later, so that the ball still has time to stop its launcher.
+            ("OnTrigger", "!activator,Kill,,0.1,-1".to_owned()),
+            output("OnTrigger", &beam, "LightOff", 0),
             output("OnTrigger", &trap, "Disable", 0),
             output("OnTrigger", &ball, "Enable", 0),
             output("OnTrigger", &glow, "ShowSprite", 0),
@@ -1180,5 +1247,93 @@ impl Builder<'_> {
         };
         let area = self.block(-77, 11, 39);
         self.trigger("trigger_multiple", area, 8, settings, outputs);
+    }
+    /// Steps level with the floor, which rise over a pit with an orange lamp.
+    fn stairs(&mut self) {
+        let start = PIT_BORDER - BLOCK_SIZE / 2;
+        let [length, height] = STEP;
+        let [grate, lamp] = PIT_DEPTHS;
+        let end = start + STEPS * length;
+        self.dig([start, start, -lamp], [end, -start, 0]);
+        let thin = |depth: i32| [[start, start, -depth], [end, -start, 1 - depth]];
+        for (depth, material) in [(grate, material::GRATE), (lamp, material::ORANGE_LAMP)] {
+            let [a, b] = thin(depth);
+            let [min, max] = self.area(a, b);
+            let solid = solid(&Brush::plain(min, max, material), self.ids);
+            self.detail(vec![solid]);
+        }
+        for step in 1..=STEPS {
+            // The tools see them up, which is how the light has to be.
+            let front = start + (step - 1) * length;
+            let top = step * height;
+            let bottom = top - material::HAZARD_HEIGHT;
+            let tread = self.area([front, start, bottom], [front + length, -start, top]);
+            self.tread(tread);
+
+            // Fills what is under the step, so that nothing gets there.
+            let filling = [[front, start, 0], [front + length, -start, bottom]];
+            let mut node = self
+                .volume("func_door", material::INVISIBLE, filling)
+                .with("targetname", self.name(&format!("step{step}")))
+                // Down, starting there. The distance is the height of the whole
+                // thing without the lip.
+                .with("movedir", "90 0 0")
+                .with("spawnflags", 1)
+                .with("lip", grate)
+                .with("speed", 100)
+                .with("wait", -1)
+                .with("dmg", 0);
+            if step == STEPS {
+                // One sound is enough for all of them.
+                node = node
+                    .with("noise1", "apc_engine_start")
+                    .with("noise2", "apc_engine_stop");
+            }
+            let [min, max] = tread;
+            let mut brush = Brush::plain(min, max, material::HAZARD);
+            brush.sides[4] = material::for_surface(Surface::Portal, Side::Up);
+            brush.sides[5] = material::PLATE;
+            let mut solids = vec![solid(&brush, self.ids)];
+            // One pillar and two by turns, so that they are not all in a row.
+            let pillars: &[i32] = if step % 2 == 0 { &[-32, 32] } else { &[0] };
+            for y in pillars {
+                let ends = [-grate, bottom]
+                    .map(|z| PILLAR.map(|[dx, dy]| self.at([front + length / 2 + dx, y + dy, z])));
+                let materials = [material::NODRAW, material::NODRAW, material::PILLAR];
+                solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+            }
+            self.add(node.with_children(solids));
+        }
+    }
+
+    /// Shows a step outside the game.
+    fn tread(&mut self, [min, max]: [[i32; 3]; 2]) {
+        for side in Side::ALL.into_iter().filter(|side| *side != Side::Down) {
+            let axis = side.normal().iter().position(|part| *part != 0);
+            let axis = axis.unwrap_or_default();
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            let corner = |on_a: i32, on_b: i32| {
+                let mut corner = if side.normal()[axis] > 0 { max } else { min };
+                corner[a] = on_a;
+                corner[b] = on_b;
+                corner
+            };
+            let corners = vec![
+                corner(min[a], min[b]),
+                corner(max[a], min[b]),
+                corner(max[a], max[b]),
+                corner(min[a], max[b]),
+            ];
+            let surface = if side == Side::Up {
+                Surface::Portal
+            } else {
+                Surface::NoPortal
+            };
+            self.parts.look.panels.push(Panel {
+                corners,
+                side,
+                surface,
+            });
+        }
     }
 }

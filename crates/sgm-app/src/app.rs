@@ -826,7 +826,12 @@ impl App {
         let count = level.connected(face).count();
         ui.label(texts.with("connection-count", "count", count));
         if kind.is_target() {
-            ui.label(texts.get(if count == 0 { "door-open" } else { "door-all" }));
+            ui.label(texts.get(match (kind, count) {
+                (ElementKind::Stairs, 0) => "stairs-up",
+                (ElementKind::Stairs, _) => "stairs-all",
+                (_, 0) => "door-open",
+                _ => "door-all",
+            }));
         }
         if self.viewport.connecting().is_some() {
             ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));
@@ -877,6 +882,7 @@ impl App {
                 Problem::Empty
                 | Problem::MissingStart
                 | Problem::MissingExit
+                | Problem::TooFewLaunchers
                 | Problem::TooManyLights => {
                     ui.label(text);
                 }

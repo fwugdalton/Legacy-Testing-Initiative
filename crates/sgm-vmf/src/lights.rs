@@ -3,7 +3,7 @@
 //! They are the same overlays the original maps use. All the pieces of a line
 //! have one name, so that one entity turns them on and off together.
 
-use sgm_level::{Light, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Face, Light, Side};
 
 use crate::brush::Brush;
 use crate::export::{Ids, entity, side_node, side_points};
@@ -73,6 +73,32 @@ pub fn overlay(light: &Light, name: &str, brushes: &[(Brush, u32)], ids: &mut Id
         .with("uv3", text([half, -4, 0]))
         .with("fademindist", -1)
         .with("fademaxdist", 0)
+}
+
+/// Writes the spot of light a catcher makes on the face across from it, where a
+/// portal has to be. It has the name of the lights of the catcher, so that it
+/// goes away with the ball in place.
+pub fn spot(face: Face, name: &str, brushes: &[(Brush, u32)], ids: &mut Ids) -> Node {
+    let Cell { x, y, z } = face.cell;
+    let mut light = Light {
+        side: face.side,
+        min: [x, y, z].map(|block| block * BLOCK_SIZE),
+        max: [x, y, z].map(|block| (block + 1) * BLOCK_SIZE),
+        axis: None,
+    };
+    for axis in 0..3 {
+        match face.side.normal()[axis] {
+            1 => light.min[axis] = light.max[axis],
+            -1 => light.max[axis] = light.min[axis],
+            _ => {}
+        }
+    }
+    overlay(&light, name, brushes, ids)
+        .replace("material", "DECALS/ORANGE_SPOT")
+        .replace("uv0", "-64 -64 0")
+        .replace("uv1", "-64 64 0")
+        .replace("uv2", "64 64 0")
+        .replace("uv3", "64 -64 0")
 }
 
 /// Frame around a sign, given by the square it takes on the wall.

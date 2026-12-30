@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use sgm_level::{BLOCK_SIZE, Cell, Connection, Face, Level, Problem, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Connection, ElementKind, Face, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
@@ -80,6 +80,14 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         }
         if let Some(place) = line.sign {
             overlays.extend(lights::sign(&place, &name, &mut ids));
+        }
+    }
+
+    for (face, element) in level.elements() {
+        if element.kind == ElementKind::BallCatcher {
+            let name = format!("{}_{}", names[&face], prefab::LIGHTS);
+            let target = level.across_from(face);
+            overlays.push(lights::spot(target, &name, &brushes, &mut ids));
         }
     }
 
@@ -171,8 +179,8 @@ pub fn solid(brush: &Brush, ids: &mut Ids) -> Node {
 /// Writes a solid that has the same outline at both ends.
 ///
 /// The ends are convex and list their corners in the same order. The sides
-/// between them are not drawn.
-pub fn prism(ends: [&[[i32; 3]]; 2], materials: [&'static str; 2], ids: &mut Ids) -> Node {
+/// between them have the last material.
+pub fn prism(ends: [&[[i32; 3]]; 2], materials: [&'static str; 3], ids: &mut Ids) -> Node {
     let id = ids.next();
     let [front, back] = ends;
     let mut planes = vec![
@@ -181,7 +189,7 @@ pub fn prism(ends: [&[[i32; 3]]; 2], materials: [&'static str; 2], ids: &mut Ids
     ];
     for (index, corner) in front.iter().enumerate() {
         let next = front[(index + 1) % front.len()];
-        planes.push(([*corner, next, back[index]], material::NODRAW));
+        planes.push(([*corner, next, back[index]], materials[2]));
     }
     let corners = front.iter().chain(back);
     let count = (front.len() + back.len()) as i32;

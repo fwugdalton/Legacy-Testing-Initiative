@@ -189,6 +189,10 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let half = (Vec3::ONE - normal(face).abs()) * 0.39 + depth;
         return [middle - half, middle + half];
     }
+    if element.kind == ElementKind::Stairs {
+        let [near, far] = [face.cell, face.cell.neighbor(element.facing.side())].map(corner);
+        return [near.min(far), near.max(far) + Vec3::ONE];
+    }
     // Width, depth and height in blocks.
     let size = match element.kind {
         ElementKind::Start => Vec3::new(0.25, 0.25, 0.5625),
@@ -200,7 +204,7 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         ElementKind::CubeDropper => Vec3::new(0.85, 0.85, 0.72),
         ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => Vec3::new(0.3, 0.3, 0.45),
         ElementKind::EmancipationGrid => Vec3::new(1.0, 0.1, 1.0),
-        ElementKind::BallLauncher | ElementKind::BallCatcher => Vec3::ZERO,
+        ElementKind::BallLauncher | ElementKind::BallCatcher | ElementKind::Stairs => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

@@ -220,6 +220,12 @@
       "facing": "north"
     },
     {
+      "kind": "stairs",
+      "cell": "4 6 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
       "kind": "blue_gun_pedestal",
       "cell": "5 1 0",
       "side": "down",
@@ -256,6 +262,16 @@
       },
       "to": {
         "cell": "-1 0 0",
+        "side": "down"
+      }
+    },
+    {
+      "from": {
+        "cell": "2 2 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "4 6 0",
         "side": "down"
       }
     },

@@ -15,6 +15,24 @@ pub const TRIGGER: &str = "TOOLS/TOOLSTRIGGER";
 /// Solid that cannot be seen.
 pub const INVISIBLE: &str = "TOOLS/TOOLSINVISIBLE";
 
+/// Lamp under the grate of the stairs. The tools make it shine.
+pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
+
+/// Grate one sees through.
+pub const GRATE: &str = "METAL/METALGRATE018";
+
+/// Pillars of machines.
+pub const PILLAR: &str = "METAL/METAL_LIFT001";
+
+/// Bottom of steps and platforms.
+pub const PLATE: &str = "METAL/METALWALL060A";
+
+/// Orange stripes on the edge of steps, which take [`HAZARD_HEIGHT`].
+pub const HAZARD: &str = "SIGNAGE/HAZARD_ORANGE_03B";
+
+/// Height of [`HAZARD`] in Source units.
+pub const HAZARD_HEIGHT: i32 = 8;
+
 /// Texture scale that maps one 512 pixel texture to one 128 unit block.
 pub const TEXTURE_SCALE: &str = "0.25";
 

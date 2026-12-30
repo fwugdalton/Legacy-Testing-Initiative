@@ -24,6 +24,8 @@ pub enum Problem {
     MissingExit,
     /// The button does nothing.
     Unconnected(Face, ElementKind),
+    /// There are more catchers than launchers. Each launcher only fills one.
+    TooFewLaunchers,
     /// The connections need more lights than the engine supports.
     TooManyLights,
     /// The element does not fit where it is.
@@ -37,7 +39,10 @@ impl Problem {
     /// Tells whether the level cannot be compiled because of this.
     #[must_use]
     pub const fn is_blocking(self) -> bool {
-        !matches!(self, Self::MissingExit | Self::Unconnected(..))
+        !matches!(
+            self,
+            Self::MissingExit | Self::Unconnected(..) | Self::TooFewLaunchers
+        )
     }
 }
 
@@ -63,13 +68,15 @@ impl Level {
             element.kind.is_activator() && self.connected(*face).next().is_none()
         });
         problems.extend(idle.map(|(face, element)| Problem::Unconnected(face, element.kind)));
-        if self
-            .lights()
-            .values()
-            .map(|line| line.lights.len())
-            .sum::<usize>()
-            > MAX_LIGHTS
-        {
+        let count = |kind| self.elements().filter(|(_, e)| e.kind == kind).count();
+        let catchers = count(ElementKind::BallCatcher);
+        if catchers > count(ElementKind::BallLauncher) {
+            problems.push(Problem::TooFewLaunchers);
+        }
+        let lights = self.lights();
+        let lights = lights.values().map(|line| line.lights.len());
+        // Every catcher shines on the wall across from it.
+        if lights.sum::<usize>() + catchers > MAX_LIGHTS {
             problems.push(Problem::TooManyLights);
         }
         let has_exit = self.elements().any(|(_, e)| e.kind == ElementKind::Exit);
@@ -139,6 +146,24 @@ mod tests {
                 .validate()
                 .contains(&Problem::Misplaced(wall, ElementKind::Exit))
         );
+    }
+
+    #[test]
+    fn every_catcher_needs_a_launcher() {
+        let mut level = Level::room("test", [4, 4, 2]);
+        for (y, kind) in [
+            (0, ElementKind::BallCatcher),
+            (2, ElementKind::BallLauncher),
+        ] {
+            let wall = Face {
+                cell: Cell::new(3, y, 0),
+                side: Side::East,
+            };
+            assert!(level.place(wall, Element::new(kind, Facing::East)));
+            let missing = level.validate().contains(&Problem::TooFewLaunchers);
+            assert_eq!(missing, kind == ElementKind::BallCatcher);
+        }
+        assert!(!Problem::TooFewLaunchers.is_blocking());
     }
 
     #[test]

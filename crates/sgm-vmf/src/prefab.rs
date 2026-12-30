@@ -652,13 +652,8 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         (Side::West, _) => 180,
         (Side::South, _) => 270,
         (_, ElementKind::Door) => level.door_facing(face.cell, element.facing).yaw(),
-        // The other elements look the same from every side, except for these.
-        (_, ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube)
-        | (_, ElementKind::PedestalButton)
-        | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
-        | (_, ElementKind::BluePortal | ElementKind::OrangePortal)
-        | (_, ElementKind::EmancipationGrid | ElementKind::Stairs | ElementKind::Lift)
-        | (_, ElementKind::Incinerator) => element.facing.yaw(),
+        (side, kind) if kind.turns_on(side) => element.facing.yaw(),
+        // Turrets look at any direction, and add it themselves.
         _ => Facing::East.yaw(),
     }
 }

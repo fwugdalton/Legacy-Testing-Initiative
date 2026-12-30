@@ -348,6 +348,17 @@ impl ElementKind {
         matches!(self, Self::Turret | Self::RocketTurret)
     }
 
+    /// Tells whether this can look at any of the four edges of a face on this side,
+    /// see [`Element::edge`]. The others are always upright, or look the same.
+    #[must_use]
+    pub const fn turns_on(self, side: Side) -> bool {
+        match self {
+            Self::Turret | Self::RocketTurret | Self::Goo | Self::Door => false,
+            Self::Glass | Self::Grate | Self::AngledPanel | Self::Ramp | Self::ExitSign => true,
+            _ => matches!(side, Side::Up | Side::Down),
+        }
+    }
+
     /// Tells whether this is a thin wall or floor one sees through.
     #[must_use]
     pub const fn is_pane(self) -> bool {

@@ -163,6 +163,7 @@ control-wall = Duplo clique: selecionar a parede inteira
 control-move = Arrastar a seleção ou a seta: empurrar ou puxar
 control-carry = Arrastar um elemento: movê-lo
 control-turn = Duplo clique numa sentinela e arrastar o anel: rodá-la. Shift: de 45° em 45°
+control-arrows = Duplo clique noutro elemento e clicar numa das quatro setas: escolher para onde fica virado
 control-connect = C e clique: ligar ou desligar um botão e uma porta
 control-keys = Delete: eliminar o elemento. R: rodá-lo
 control-copy = Ctrl + C, Ctrl + V: copiar e colar na face selecionada

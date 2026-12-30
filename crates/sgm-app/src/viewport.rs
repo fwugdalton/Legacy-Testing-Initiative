@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use sgm_level::{
-    Cell, Connection, Document, Element, ElementKind, Face, Level, Line, MAX_COORDINATE, Side,
+    Cell, Connection, Document, Element, ElementKind, Face, Facing, Level, Line, MAX_COORDINATE,
+    Side,
 };
 use sgm_render::glam::{IVec3, Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
@@ -67,6 +68,10 @@ const ARROW_REACH: f32 = 9.0;
 
 /// Radius of the ring that turns an element, in blocks.
 const RING_RADIUS: f32 = 0.42;
+
+/// Where the arrows that turn an element begin and end, in blocks from the middle of
+/// its face.
+const TURN_ARROWS: [f32; 2] = [0.2, 0.62];
 
 /// Number of straight pieces of the ring.
 const RING_PIECES: u8 = 48;
@@ -155,7 +160,7 @@ pub struct Viewport {
     lights: BTreeMap<Connection, Line>,
     /// Element waiting for a click on another one to connect to.
     connecting: Option<Face>,
-    /// Element whose ring is on screen, after a double click on it.
+    /// Element whose ring or arrows are on screen, after a double click on it.
     turning: Option<Face>,
 }
 
@@ -203,7 +208,7 @@ impl Viewport {
         self.selection = faces;
     }
 
-    /// Element whose ring is on screen.
+    /// Element whose ring or arrows are on screen.
     #[cfg(test)]
     pub const fn turning(&self) -> Option<Face> {
         self.turning
@@ -228,7 +233,7 @@ impl Viewport {
             .filter(|face| level.element(*face).is_some());
         self.turning = self
             .turning
-            .filter(|face| level.element(*face).is_some_and(|e| e.kind.turns_freely()));
+            .filter(|face| level.element(*face).is_some_and(|e| turns(*face, e)));
         self.upload(level);
     }
 
@@ -454,6 +459,9 @@ impl Viewport {
         if let Some(pos) = response.interact_pointer_pos()
             && response.clicked()
         {
+            if let Some((face, element)) = self.turned_by(rect, pos, document.level()) {
+                return document.edit(|level| level.set_element(face, Some(element)));
+            }
             let face = self.pick(rect, pos, document.level());
             // A click on anything else gives up connecting.
             if let Some((from, to)) = self.connecting.take().zip(face)
@@ -466,9 +474,8 @@ impl Viewport {
             // A click somewhere else just before makes it count as three.
             let double = response.double_clicked() || response.triple_clicked();
             let level = document.level();
-            self.turning = face.filter(|face| {
-                double && level.element(*face).is_some_and(|e| e.kind.turns_freely())
-            });
+            self.turning =
+                face.filter(|face| double && level.element(*face).is_some_and(|e| turns(*face, e)));
             match face {
                 Some(face) if double && self.turning.is_none() => {
                     self.selection = document.level().wall(face);
@@ -660,7 +667,7 @@ impl Viewport {
     fn ring(&self, rect: egui::Rect, level: &Level) -> Option<(Face, Element, Vec<Pos2>)> {
         let face = *self.selection.first()?;
         let element = level.element(face)?;
-        if self.selection.len() > 1 || self.turning != Some(face) {
+        if self.selection.len() > 1 || self.turning != Some(face) || !element.kind.turns_freely() {
             return None;
         }
         let points = (0..=RING_PIECES).map(|index| {
@@ -670,6 +677,42 @@ impl Viewport {
             self.project(rect, point)
         });
         Some((face, element, points.collect::<Option<_>>()?))
+    }
+
+    /// The arrows that turn the selected element, if a double click asked for them: its
+    /// face, and what it would be after a click on each one with the ends of the arrow
+    /// in the window.
+    fn turn_arrows(&self, rect: egui::Rect, level: &Level) -> Option<(Face, [TurnArrow; 4])> {
+        let face = *self.selection.first()?;
+        let element = level.element(face)?;
+        if self.selection.len() > 1 || self.turning != Some(face) || element.kind.turns_freely() {
+            return None;
+        }
+        let arrow = |facing| {
+            let turned = Element { facing, ..element };
+            let edge = IVec3::from_array(turned.edge(face).normal()).as_vec3();
+            let end = |away: f32| self.project(rect, sgm_render::center(face) + edge * away);
+            let [from, to] = TURN_ARROWS;
+            Some((turned, [end(from)?, end(to)?]))
+        };
+        let arrows = [
+            arrow(Facing::East)?,
+            arrow(Facing::North)?,
+            arrow(Facing::West)?,
+            arrow(Facing::South)?,
+        ];
+        Some((face, arrows))
+    }
+
+    /// The element whose arrow is under the mouse, already turned, and its face.
+    fn turned_by(&self, rect: egui::Rect, pos: Pos2, level: &Level) -> Option<(Face, Element)> {
+        let (face, arrows) = self.turn_arrows(rect, level)?;
+        let distances =
+            arrows.map(|(turned, [from, to])| (distance_to_segment(pos, from, to), turned));
+        let (distance, turned) = distances
+            .into_iter()
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))?;
+        (distance < ARROW_REACH).then_some((face, turned))
     }
 
     /// Lines of lights, with the ones of the selected elements in another color.
@@ -764,6 +807,24 @@ impl Viewport {
             painter.circle_filled(ring[0], width + 4.0, ARROW_COLOR);
             painter.add(egui::Shape::line(ring, Stroke::new(width, ARROW_COLOR)));
         }
+        if let Some((face, arrows)) = self.turn_arrows(rect, document.level()) {
+            let hovered = ui
+                .input(|input| input.pointer.hover_pos())
+                .and_then(|pos| self.turned_by(rect, pos, document.level()));
+            if hovered.is_some() {
+                ui.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            for (turned, [from, to]) in arrows {
+                let is_current = document.level().element(face) == Some(turned);
+                let strong = is_current || hovered == Some((face, turned));
+                let (width, color) = if strong {
+                    (5.0, ARROW_COLOR)
+                } else {
+                    (3.0, egui::Color32::WHITE)
+                };
+                painter.arrow(from, to - from, Stroke::new(width, color));
+            }
+        }
         if let Some((_, _, [from, to])) = self.arrow(rect, document.level()) {
             let grabbed = matches!(self.gesture, Some(Gesture::Move(_)));
             let hovered = ui
@@ -836,6 +897,15 @@ impl Screen {
             painter.image(id, rect, whole, egui::Color32::WHITE);
         }
     }
+}
+
+/// What an element would be after a click on an arrow, and the ends of the arrow in the
+/// window.
+type TurnArrow = (Element, [Pos2; 2]);
+
+/// Tells whether a double click shows how to turn an element.
+const fn turns(face: Face, element: Element) -> bool {
+    element.kind.turns_freely() || element.kind.turns_on(face.side)
 }
 
 /// The element, looking the way it does in the game. A door always closes its

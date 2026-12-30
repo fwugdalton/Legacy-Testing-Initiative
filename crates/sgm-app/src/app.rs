@@ -1070,6 +1070,7 @@ impl App {
             "control-move",
             "control-carry",
             "control-turn",
+            "control-arrows",
             "control-connect",
             "control-keys",
             "control-copy",

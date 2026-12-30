@@ -43,6 +43,7 @@ cargo run --release -p sgm-app
 | Drag from the list of elements | Add an element where it is dropped |
 | Click in the list of elements | Add an element to the selected face |
 | Drag an element | Move it |
+| Double click an element, then one of its arrows | Choose where it looks. Turrets have a ring to drag instead |
 | `R`, `Delete` | Turn or remove the selected elements |
 | `C`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |

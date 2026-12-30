@@ -19,8 +19,10 @@
     "0 4 0",
     "0 4 1",
     "0 4 2",
+    "0 5 0",
     "0 5 1",
     "0 5 2",
+    "0 6 0",
     "0 6 1",
     "0 6 2",
     "1 0 0",
@@ -192,13 +194,7 @@
     "9 6 1",
     "9 6 2"
   ],
-  "surfaces": [
-    {
-      "cell": "6 2 0",
-      "side": "down",
-      "surface": "no_portal"
-    }
-  ],
+  "surfaces": [],
   "elements": [
     {
       "kind": "entrance",
@@ -209,22 +205,61 @@
     },
     {
       "kind": "pedestal_button",
-      "cell": "0 6 1",
+      "cell": "0 4 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
+      "kind": "companion_cube",
+      "cell": "1 6 0",
+      "side": "down",
+      "facing": "north"
+    },
+    {
+      "kind": "cube",
+      "cell": "2 2 0",
+      "side": "down",
+      "facing": "north"
+    },
+    {
+      "kind": "floor_button",
+      "cell": "2 4 0",
       "side": "down",
       "facing": "east"
     },
     {
       "kind": "countdown",
-      "cell": "3 6 1",
+      "cell": "2 6 1",
       "side": "north",
       "facing": "east",
-      "seconds": 30
+      "seconds": 10
     },
     {
-      "kind": "exit_sign",
-      "cell": "4 0 1",
+      "kind": "angled_panel",
+      "cell": "3 0 1",
       "side": "south",
+      "facing": "west",
+      "tilt": 30
+    },
+    {
+      "kind": "angled_panel",
+      "cell": "4 4 0",
+      "side": "down",
       "facing": "east"
+    },
+    {
+      "kind": "angled_panel",
+      "cell": "4 6 1",
+      "side": "north",
+      "facing": "west",
+      "tilt": 60
+    },
+    {
+      "kind": "ramp",
+      "cell": "5 0 1",
+      "side": "south",
+      "facing": "west",
+      "tilt": 30
     },
     {
       "kind": "ramp",
@@ -235,6 +270,18 @@
     {
       "kind": "ramp",
       "cell": "6 2 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
+      "kind": "goo",
+      "cell": "6 5 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
+      "kind": "goo",
+      "cell": "6 6 0",
       "side": "down",
       "facing": "east"
     },
@@ -254,17 +301,37 @@
   "connections": [
     {
       "from": {
-        "cell": "0 6 1",
+        "cell": "0 4 0",
         "side": "down"
       },
       "to": {
-        "cell": "3 6 1",
+        "cell": "2 6 1",
         "side": "north"
       }
     },
     {
       "from": {
-        "cell": "3 6 1",
+        "cell": "2 4 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "4 4 0",
+        "side": "down"
+      }
+    },
+    {
+      "from": {
+        "cell": "2 4 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "4 6 1",
+        "side": "north"
+      }
+    },
+    {
+      "from": {
+        "cell": "2 6 1",
         "side": "north"
       },
       "to": {

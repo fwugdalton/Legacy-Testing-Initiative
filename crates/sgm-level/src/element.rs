@@ -82,6 +82,85 @@ pub enum ElementKind {
     /// Wedge that goes up one block the way it faces. It has the surface of the
     /// floor it is on.
     Ramp,
+    /// Tall sign with the number of the chamber, two blocks high.
+    ChamberSign,
+    /// Sign that shows the way out, with an arrow.
+    ExitSign,
+    /// Small picture on any face, mostly warnings.
+    Picture,
+}
+
+/// What a picture shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Picture {
+    /// An arrow.
+    #[default]
+    Arrow,
+    /// A dropper and the cube it drops.
+    BoxDispenser,
+    /// A cube that falls on a person.
+    BoxHurt,
+    /// A slice of cake.
+    Cake,
+    /// A catcher and the energy ball that goes into it.
+    Catcher,
+    /// An energy ball that hits a person.
+    EnergyBall,
+    /// A person who loves a companion cube.
+    CompanionCube,
+    /// A person who has to leave it.
+    BrokenHeart,
+    /// An incinerator.
+    Incinerator,
+    /// A person in toxic goo.
+    Toxic,
+    /// A turret that shoots at a person.
+    Turret,
+    /// How to be flung: the jump.
+    Fling1,
+    /// How to be flung: the flight.
+    Fling2,
+    /// How to fire a portal in the air: the shot.
+    Midair1,
+    /// How to fire a portal in the air: the landing.
+    Midair2,
+    /// A crossed out drinking fountain.
+    Fountain,
+    /// One dot. Dots show the order of places.
+    Dots1,
+    /// Two dots.
+    Dots2,
+    /// Three dots.
+    Dots3,
+    /// Four dots.
+    Dots4,
+}
+
+impl Picture {
+    /// Every picture, in the order of the menu.
+    pub const ALL: [Self; 20] = [
+        Self::Arrow,
+        Self::BoxDispenser,
+        Self::BoxHurt,
+        Self::Cake,
+        Self::Catcher,
+        Self::EnergyBall,
+        Self::CompanionCube,
+        Self::BrokenHeart,
+        Self::Incinerator,
+        Self::Toxic,
+        Self::Turret,
+        Self::Fling1,
+        Self::Fling2,
+        Self::Midair1,
+        Self::Midair2,
+        Self::Fountain,
+        Self::Dots1,
+        Self::Dots2,
+        Self::Dots3,
+        Self::Dots4,
+    ];
 }
 
 /// Portal gun the player has at the start.
@@ -121,6 +200,13 @@ pub struct Element {
     /// other elements.
     #[serde(default)]
     pub angle: u16,
+    /// Number on the sign of a chamber, up to [`MAX_NUMBER`]. Ignored by the other
+    /// elements.
+    #[serde(default)]
+    pub number: u8,
+    /// What a picture shows. Ignored by the other elements.
+    #[serde(default)]
+    pub picture: Picture,
 }
 
 /// Height of a lift in files that say nothing about it.
@@ -139,6 +225,8 @@ impl Element {
             height: 1,
             concrete: false,
             angle: 0,
+            number: 0,
+            picture: Picture::Arrow,
         }
     }
 
@@ -156,7 +244,8 @@ impl Element {
     }
 
     /// Side of the blocks in front of the face where glass or a grate is. On walls,
-    /// the first one is level with the floor of the block above.
+    /// the first one is level with the floor of the block above. Pictures and arrows
+    /// have their top there.
     #[must_use]
     pub const fn edge(self, face: Face) -> Side {
         if matches!(self.kind, ElementKind::Catwalk) {
@@ -253,7 +342,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 32] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -283,6 +372,9 @@ impl ElementKind {
         Self::Grate,
         Self::Catwalk,
         Self::Ramp,
+        Self::ChamberSign,
+        Self::ExitSign,
+        Self::Picture,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -324,13 +416,17 @@ impl ElementKind {
     #[must_use]
     pub const fn goes_on(self, side: Side) -> bool {
         match self {
-            Self::Entrance | Self::Exit | Self::Platform | Self::SecurityCamera | Self::Catwalk => {
-                !matches!(side, Side::Up | Side::Down)
-            }
+            Self::Entrance
+            | Self::Exit
+            | Self::Platform
+            | Self::SecurityCamera
+            | Self::Catwalk
+            | Self::ChamberSign
+            | Self::ExitSign => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
             Self::Panel => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
-            Self::Glass | Self::Grate => true,
+            Self::Glass | Self::Grate | Self::Picture => true,
             _ => matches!(side, Side::Down),
         }
     }
@@ -339,6 +435,9 @@ impl ElementKind {
 /// Highest a lift goes and farthest a panel comes out, in blocks. They are slow, so
 /// more would take too long.
 pub const MAX_LIFT: u8 = 4;
+
+/// Largest number there is a sign for.
+pub const MAX_NUMBER: u8 = 19;
 
 /// Longest glass or grate, in blocks.
 pub const MAX_PANE: u8 = 16;
@@ -420,6 +519,10 @@ impl Level {
         faces.extend(element.floors(face));
         if element.kind == ElementKind::Platform {
             faces.insert(self.across_from(face));
+        }
+        if element.kind == ElementKind::ChamberSign {
+            let cell = face.cell.neighbor(Side::Up);
+            faces.insert(Face { cell, ..face });
         }
         if element.kind == ElementKind::Ramp {
             // The walls it hides.
@@ -566,6 +669,10 @@ impl Level {
                         && (walled(Side::East, Side::West) || walled(Side::North, Side::South))
                 }
                 ElementKind::EmancipationGrid => self.grid(face, facing).is_some(),
+                ElementKind::ChamberSign => self.has_face(Face {
+                    cell: face.cell.neighbor(Side::Up),
+                    ..face
+                }),
                 ElementKind::Incinerator => element
                     .floors(face)
                     .into_iter()
@@ -648,8 +755,12 @@ impl Level {
             | ElementKind::SecurityCamera
             | ElementKind::Glass
             | ElementKind::Grate
-            | ElementKind::Catwalk => return face,
-            ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
+            | ElementKind::Catwalk
+            | ElementKind::ExitSign
+            | ElementKind::Picture => return face,
+            ElementKind::Entrance | ElementKind::Exit | ElementKind::ChamberSign => {
+                (face.side, Side::Down)
+            }
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
         };
@@ -907,6 +1018,18 @@ mod tests {
                 "{x} {y} {z}"
             );
         }
+    }
+
+    #[test]
+    fn chamber_signs_take_two_blocks_of_wall() {
+        let mut level = Level::room("test", [4, 4, 2]);
+        let kind = ElementKind::ChamberSign;
+        let wall = level.landing(face(3, 1, 1, Side::East), kind);
+        assert_eq!(wall, face(3, 1, 0, Side::East));
+        assert!(level.place(wall, element(kind)));
+        assert!(!level.can_place(face(3, 1, 1, Side::East), ElementKind::Picture, None));
+        level.open_cell(Cell::new(4, 1, 1));
+        assert_eq!(level.misplaced(), [(wall, kind)]);
     }
 
     #[test]

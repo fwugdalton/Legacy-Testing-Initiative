@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use sgm_assets::{AssetError, GameFiles, Image, ModelVertex};
 use sgm_compile::PortalInstall;
-use sgm_level::{Cell, Element, ElementKind, Face, Facing, Level, Light, Side};
+use sgm_level::{Cell, Element, ElementKind, Face, Facing, Level, Light, Picture, Side};
 use sgm_render::SurfaceVertex;
 use sgm_vmf::Model;
 
@@ -17,8 +17,8 @@ pub struct Library {
     pub images: Vec<Image>,
     /// Models by path and skin.
     models: HashMap<(&'static str, usize), Meshes>,
-    /// Position of the material of the signs in the list of images.
-    sign: u32,
+    /// Position of the materials of the signs in the list of images.
+    signs: HashMap<&'static str, u32>,
 }
 
 impl Library {
@@ -29,12 +29,20 @@ impl Library {
         for (surface, side) in sgm_vmf::SURFACE_MATERIALS {
             images.push(files.texture(sgm_vmf::material_name(surface, side))?);
         }
-        let sign = u32::try_from(images.len()).unwrap_or(0);
-        images.push(files.texture(sgm_vmf::SIGN)?);
+        let mut signs = HashMap::new();
+        let pictures = Picture::ALL.map(sgm_vmf::picture_material);
+        for material in [sgm_vmf::SIGN]
+            .into_iter()
+            .chain(sgm_vmf::EXIT_SIGN)
+            .chain(pictures)
+        {
+            signs.insert(material, u32::try_from(images.len()).unwrap_or(0));
+            images.push(files.texture(material)?);
+        }
         let mut library = Self {
             images,
             models: HashMap::new(),
-            sign,
+            signs,
         };
         let mut known = HashMap::new();
         // Any face will do, because only the names of the models matter here.
@@ -52,7 +60,13 @@ impl Library {
         let elements = ElementKind::ALL
             .map(|kind| sgm_vmf::look(&level, face, Element::new(kind, Facing::East)).models);
         let mut models = elements.concat();
-        models.push(sgm_vmf::sign_frame(&place));
+        models.extend([sgm_vmf::sign_frame(&place), sgm_vmf::exit_frame(face)]);
+        models.extend(sgm_vmf::CHAMBER_SIGNS.map(|path| Model {
+            path,
+            skin: sgm_vmf::CHAMBER_SIGN_SKIN,
+            origin: [0; 3],
+            angles: [0; 3],
+        }));
         for model in models {
             if library.models.contains_key(&(model.path, model.skin)) {
                 continue;
@@ -85,14 +99,26 @@ impl Library {
         for model in look.models {
             vertices.extend(self.model(&model));
         }
+        if element.kind == ElementKind::ExitSign {
+            vertices.extend(self.model(&sgm_vmf::exit_frame(face)));
+        }
+        for sign in sgm_vmf::signs(face, element) {
+            vertices.extend(self.square(&sign.place, sign.up, sign.depth, sign.material));
+        }
         vertices
     }
 
     /// Triangles of a sign beside a door, with its frame.
     pub fn sign(&self, place: &Light) -> Vec<SurfaceVertex> {
         let mut vertices = self.model(&sgm_vmf::sign_frame(place));
-        vertices.extend(sgm_render::sign(place, sgm_vmf::SIGN_DEPTH, self.sign));
+        vertices.extend(self.square(place, Side::Up, sgm_vmf::SIGN_DEPTH, sgm_vmf::SIGN));
         vertices
+    }
+
+    /// Triangles of what a sign shows.
+    fn square(&self, place: &Light, up: Side, depth: i32, material: &str) -> [SurfaceVertex; 6] {
+        let index = self.signs.get(material).copied().unwrap_or(0);
+        sgm_render::sign(place, up, depth, index)
     }
 
     /// Triangles of a model.

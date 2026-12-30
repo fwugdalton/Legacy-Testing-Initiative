@@ -9,6 +9,9 @@ pub struct Material {
     pub include: Option<String>,
     /// The engine refuses portals on it.
     pub no_portal: bool,
+    /// The alpha of the texture tells what can be seen through. In other materials it
+    /// means something else.
+    pub see_through: bool,
 }
 
 /// Reads a material.
@@ -47,6 +50,7 @@ pub fn parse(text: &str) -> Material {
                     "$basetexture" => material.base_texture = Some(normalize(word)),
                     "include" => material.include = Some(normalize(word)),
                     "%noportal" => material.no_portal = word.trim() != "0",
+                    "$translucent" | "$alphatest" => material.see_through |= word.trim() != "0",
                     _ => {}
                 }
             }
@@ -117,6 +121,7 @@ mod tests {
             {
                 "$BaseTexture" "Metal\Wall048b"
                 "%noportal" 1
+                "$alphatest" "1"
                 $envmaptint "[ 0.6 0.5 0.5 ]"
                 "LightmappedGeneric_NoBump_DX8"
                 {
@@ -129,6 +134,7 @@ mod tests {
                 base_texture: Some("metal/wall048b".into()),
                 include: None,
                 no_portal: true,
+                see_through: true,
             }
         );
     }

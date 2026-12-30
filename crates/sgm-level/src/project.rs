@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::{Element, ElementKind, StartingGun, one};
+use crate::element::{Element, ElementKind, Picture, StartingGun, one};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
@@ -97,6 +97,11 @@ struct PlacedElement {
     concrete: bool,
     #[serde(default, skip_serializing_if = "no_angle")]
     angle: u16,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    number: u8,
+    /// Only for pictures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    picture: Option<Picture>,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -104,13 +109,13 @@ struct PlacedElement {
     logic: Option<serde::de::IgnoredAny>,
 }
 
-/// Tells whether a time does not need to be written.
+/// Tells whether a time or a number does not need to be written.
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde asks for a reference"
 )]
-const fn is_zero(seconds: &u8) -> bool {
-    *seconds == 0
+const fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 /// Tells whether an angle does not need to be written.
@@ -164,6 +169,8 @@ impl Level {
                     height: element.height,
                     concrete: element.concrete,
                     angle: element.angle,
+                    number: element.number,
+                    picture: (element.kind == ElementKind::Picture).then_some(element.picture),
                     logic: None,
                 })
                 .collect(),
@@ -219,6 +226,8 @@ impl Level {
             height,
             concrete,
             angle,
+            number,
+            picture,
             ..
         } in project.elements
         {
@@ -229,6 +238,8 @@ impl Level {
                 height,
                 concrete,
                 angle,
+                number,
+                picture: picture.unwrap_or_default(),
             };
             level.set_element(Face { cell, side }, Some(element));
         }
@@ -309,11 +320,18 @@ mod tests {
             height: 3,
             concrete: true,
             angle: 45,
+            number: 7,
             ..Element::new(ElementKind::PedestalButton, Facing::East)
         };
         level.set_element(button, Some(element));
         let element = Element::new(ElementKind::Door, Facing::East);
         level.set_element(door, Some(element));
+        let picture = Element {
+            picture: Picture::Toxic,
+            ..Element::new(ElementKind::Picture, Facing::North)
+        };
+        let (cell, side) = (door.cell, Side::Up);
+        level.set_element(Face { cell, side }, Some(picture));
         assert!(level.toggle_connection(button, door));
         level
     }

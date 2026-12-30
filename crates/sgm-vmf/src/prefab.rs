@@ -17,8 +17,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sgm_level::{
-    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, MAX_BUTTONS, Side, StartingGun,
-    Surface,
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, MAX_BUTTONS, MAX_NUMBER, Side,
+    StartingGun, Surface,
 };
 
 use crate::brush::Brush;
@@ -95,6 +95,47 @@ const OCTAGON: [[i32; 2]; 8] = [
     [-27, -64],
     [27, -64],
     [64, -27],
+];
+
+/// Signs with the number of a chamber, by number.
+pub const CHAMBER_SIGNS: [&str; MAX_NUMBER as usize + 1] = [
+    "models/props_animsigns/signage_num00.mdl",
+    "models/props_animsigns/signage_num01.mdl",
+    "models/props_animsigns/signage_num02.mdl",
+    "models/props_animsigns/signage_num03.mdl",
+    "models/props_animsigns/signage_num04.mdl",
+    "models/props_animsigns/signage_num05.mdl",
+    "models/props_animsigns/signage_num06.mdl",
+    "models/props_animsigns/signage_num07.mdl",
+    "models/props_animsigns/signage_num08.mdl",
+    "models/props_animsigns/signage_num09.mdl",
+    "models/props_animsigns/signage_num10.mdl",
+    "models/props_animsigns/signage_num11.mdl",
+    "models/props_animsigns/signage_num12.mdl",
+    "models/props_animsigns/signage_num13.mdl",
+    "models/props_animsigns/signage_num14.mdl",
+    "models/props_animsigns/signage_num15.mdl",
+    "models/props_animsigns/signage_num16.mdl",
+    "models/props_animsigns/signage_num17.mdl",
+    "models/props_animsigns/signage_num18.mdl",
+    "models/props_animsigns/signage_num19.mdl",
+];
+
+/// Look of the sign of a chamber with all its lamps on.
+pub const CHAMBER_SIGN_SKIN: usize = 6;
+
+/// How the sign of a chamber flickers when it turns on: which look it has after how
+/// many tenths of a second.
+const FLICKER: [(i32, i32); 9] = [
+    (2, 3),
+    (4, 3),
+    (3, 4),
+    (4, 6),
+    (3, 8),
+    (4, 9),
+    (5, 11),
+    (5, 15),
+    (6, 18),
 ];
 
 /// Half of the outline of a pillar, which has eight sides.
@@ -291,7 +332,7 @@ fn destroy() -> Vec<(&'static str, String)> {
 }
 
 /// Creates solids that become part of the world, which is why they have no origin.
-fn detail(solids: Vec<Node>, ids: &mut Ids) -> Node {
+pub fn detail(solids: Vec<Node>, ids: &mut Ids) -> Node {
     Node::new("entity")
         .with("id", ids.next())
         .with("classname", "func_detail")
@@ -748,6 +789,9 @@ impl Builder<'_> {
             // These are not made one by one.
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate | ElementKind::Catwalk => {}
             ElementKind::Ramp => self.ramp(),
+            ElementKind::ChamberSign => self.chamber_sign(element.number),
+            // These need the solids of the world.
+            ElementKind::ExitSign | ElementKind::Picture => {}
             ElementKind::Incinerator => self.incinerator(),
             ElementKind::Turret => self.turret(element.yaw()),
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
@@ -2376,6 +2420,43 @@ impl Builder<'_> {
             .with("angles", format_args!("0 {yaw} 0"))
             .with("spawnflags", 1);
         self.add(node);
+    }
+
+    /// Sign that turns on when somebody comes near.
+    fn chamber_sign(&mut self, number: u8) {
+        let sign = self.name("sign");
+        let path = CHAMBER_SIGNS[usize::from(number.min(MAX_NUMBER))];
+        let node = self
+            .model(
+                "prop_dynamic",
+                path,
+                CHAMBER_SIGN_SKIN,
+                [-2, 0, 128],
+                [0, 180, 0],
+            )
+            // Only the background is lit.
+            .replace("skin", 1)
+            .with("targetname", &sign);
+        self.add(node);
+        let hum = self.name("hum");
+        let node = self
+            .point("ambient_generic", [-20, 0, 128])
+            .with("targetname", &hum)
+            .with("message", "Portal.fluorescent_light_hum")
+            .with("health", 10)
+            .with("pitch", 100)
+            .with("pitchstart", 100)
+            .with("radius", 384)
+            // Starts silent.
+            .with("spawnflags", 16);
+        self.add(node);
+        let mut lit = vec![output("OnStartTouch", &hum, "PlaySound", 0)];
+        lit.extend(FLICKER.map(|(skin, tenths)| {
+            let delay = format!("{}.{}", tenths / 10, tenths % 10);
+            ("OnStartTouch", format!("{sign},Skin,{skin},{delay},-1"))
+        }));
+        let near = [[-384, -192, 0], [0, 192, 128]];
+        self.trigger("trigger_once", near, 1, |node| node, lit);
     }
 
     /// Wedge as large as the block it is in.

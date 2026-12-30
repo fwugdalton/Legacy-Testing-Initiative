@@ -1,7 +1,7 @@
 //! Turns the errors of the other crates into translated texts.
 
 use sgm_compile::{CompileError, Diagnostic, InstallError, RunnerError, Tool};
-use sgm_level::{ElementKind, Problem, ProjectError};
+use sgm_level::{ElementKind, Picture, Problem, ProjectError};
 
 use crate::play::Failure;
 use crate::texts::Texts;
@@ -56,6 +56,35 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::Grate => "element-grate",
         ElementKind::Catwalk => "element-catwalk",
         ElementKind::Ramp => "element-ramp",
+        ElementKind::ChamberSign => "element-chamber-sign",
+        ElementKind::ExitSign => "element-exit-sign",
+        ElementKind::Picture => "element-picture",
+    }
+}
+
+/// Message with the name of a picture.
+pub const fn picture(picture: Picture) -> &'static str {
+    match picture {
+        Picture::Arrow => "picture-arrow",
+        Picture::BoxDispenser => "picture-box-dispenser",
+        Picture::BoxHurt => "picture-box-hurt",
+        Picture::Cake => "picture-cake",
+        Picture::Catcher => "picture-catcher",
+        Picture::EnergyBall => "picture-energy-ball",
+        Picture::CompanionCube => "picture-companion-cube",
+        Picture::BrokenHeart => "picture-broken-heart",
+        Picture::Incinerator => "picture-incinerator",
+        Picture::Toxic => "picture-toxic",
+        Picture::Turret => "picture-turret",
+        Picture::Fling1 => "picture-fling-1",
+        Picture::Fling2 => "picture-fling-2",
+        Picture::Midair1 => "picture-midair-1",
+        Picture::Midair2 => "picture-midair-2",
+        Picture::Fountain => "picture-fountain",
+        Picture::Dots1 => "picture-dots-1",
+        Picture::Dots2 => "picture-dots-2",
+        Picture::Dots3 => "picture-dots-3",
+        Picture::Dots4 => "picture-dots-4",
     }
 }
 
@@ -76,7 +105,9 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Panel => "fit-panel",
         ElementKind::Goo => "fit-goo",
         ElementKind::Incinerator => "fit-incinerator",
-        ElementKind::SecurityCamera => "fit-wall",
+        ElementKind::SecurityCamera | ElementKind::ExitSign => "fit-wall",
+        ElementKind::ChamberSign => "fit-chamber-sign",
+        ElementKind::Picture => "fit-face",
         ElementKind::Glass | ElementKind::Grate => "fit-pane",
         ElementKind::Catwalk => "fit-catwalk",
         _ => "fit-floor",

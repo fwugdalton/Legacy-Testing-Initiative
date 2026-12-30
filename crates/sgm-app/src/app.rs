@@ -8,8 +8,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_PANE, Problem, Side,
-    StartingGun, Surface,
+    Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER, MAX_PANE,
+    Picture, Problem, Side, StartingGun, Surface,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -52,6 +52,10 @@ enum Action {
     Turn,
     /// Sets how long the selected buttons stay down.
     Seconds(u8),
+    /// Changes the number of a chamber sign.
+    Number(u8),
+    /// Changes what a picture shows.
+    Picture(Picture),
     /// Sets how many blocks the selected lifts go up and the panels come out.
     Height(u8),
     /// Sets whether the selected lifts are of concrete.
@@ -529,6 +533,12 @@ impl App {
             Action::Seconds(seconds) => {
                 self.change_elements(|element| Some(Element { seconds, ..element }));
             }
+            Action::Number(number) => {
+                self.change_elements(|element| Some(Element { number, ..element }));
+            }
+            Action::Picture(picture) => {
+                self.change_elements(|element| Some(Element { picture, ..element }));
+            }
             Action::Height(height) => {
                 self.change_elements(|element| Some(Element { height, ..element }));
             }
@@ -819,18 +829,31 @@ impl App {
         chosen
     }
 
-    /// List to choose how many blocks an element takes.
+    /// Choice of a length in blocks.
     fn blocks(&self, ui: &mut egui::Ui, text: &str, current: u8, max: u8) -> Option<Action> {
-        let mut chosen = None;
         let name = |blocks| self.texts.with("lift-blocks", "blocks", blocks);
+        self.choose(ui, text, current, 1..=max, name)
+            .map(Action::Height)
+    }
+
+    /// List to choose from, with a label. Returns what was chosen, if it is new.
+    fn choose<T: Copy + PartialEq>(
+        &self,
+        ui: &mut egui::Ui,
+        text: &str,
+        current: T,
+        options: impl IntoIterator<Item = T>,
+        name: impl Fn(T) -> String,
+    ) -> Option<T> {
+        let mut chosen = None;
         let label = ui.label(self.texts.get(text));
-        egui::ComboBox::from_id_salt("blocks")
+        egui::ComboBox::from_id_salt(text)
             .selected_text(name(current))
             .show_ui(ui, |ui| {
-                for option in 1..=max {
+                for option in options {
                     let is_current = option == current;
                     if ui.selectable_label(is_current, name(option)).clicked() && !is_current {
-                        chosen = Some(Action::Height(option));
+                        chosen = Some(option);
                     }
                 }
             })
@@ -857,8 +880,23 @@ impl App {
             kind,
             seconds,
             height,
+            number,
+            picture,
             ..
         } = level.element(face)?;
+        if kind == ElementKind::ChamberSign {
+            let options = 0..=MAX_NUMBER;
+            let name = |number| format!("{number:02}");
+            return self
+                .choose(ui, "sign-number", number, options, name)
+                .map(Action::Number);
+        }
+        if kind == ElementKind::Picture {
+            let name = |picture| texts.get(messages::picture(picture));
+            return self
+                .choose(ui, "picture-shows", picture, Picture::ALL, name)
+                .map(Action::Picture);
+        }
         if !kind.is_target() && !kind.is_activator() {
             return None;
         }
@@ -868,19 +906,9 @@ impl App {
                 0 => texts.get("button-forever"),
                 _ => texts.with("button-seconds", "seconds", seconds),
             };
-            let label = ui.label(texts.get("button-time"));
-            egui::ComboBox::from_id_salt("button-time")
-                .selected_text(name(seconds))
-                .show_ui(ui, |ui| {
-                    for option in SECONDS {
-                        let current = option == seconds;
-                        if ui.selectable_label(current, name(option)).clicked() && !current {
-                            chosen = Some(Action::Seconds(option));
-                        }
-                    }
-                })
-                .response
-                .labelled_by(label.id);
+            chosen = self
+                .choose(ui, "button-time", seconds, SECONDS, name)
+                .map(Action::Seconds);
         }
         if let ElementKind::Lift | ElementKind::Panel = kind {
             let text = match kind {

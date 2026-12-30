@@ -1,0 +1,24 @@
+[package]
+name = "sgm-compile"
+description = "Finds and runs the Valve compile tools, and installs the result"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+steamlocate.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[target."cfg(unix)".dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+sgm-level.workspace = true
+sgm-vmf.workspace = true

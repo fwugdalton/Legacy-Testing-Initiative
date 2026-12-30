@@ -14,6 +14,7 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::MissingStart => "problem-missing-start",
         Problem::MissingExit => "problem-missing-exit",
         Problem::Misplaced(_, kind) => fit(kind),
+        Problem::Unconnected(_, ElementKind::BallCatcher) => "problem-unconnected-catcher",
         Problem::Unconnected(..) => "problem-unconnected",
         Problem::TooManyLights => "problem-too-many-lights",
         Problem::Unreachable(_) => "problem-unreachable",
@@ -35,6 +36,8 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::BlueGunPedestal => "element-blue-gun-pedestal",
         ElementKind::FullGunPedestal => "element-full-gun-pedestal",
         ElementKind::EmancipationGrid => "element-emancipation-grid",
+        ElementKind::BallLauncher => "element-ball-launcher",
+        ElementKind::BallCatcher => "element-ball-catcher",
     }
 }
 
@@ -46,6 +49,8 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Door => "fit-door",
         ElementKind::CubeDropper => "fit-cube-dropper",
         ElementKind::EmancipationGrid => "fit-emancipation-grid",
+        ElementKind::BallLauncher => "fit-ball-launcher",
+        ElementKind::BallCatcher => "fit-ball-catcher",
         _ => "fit-floor",
     }
 }

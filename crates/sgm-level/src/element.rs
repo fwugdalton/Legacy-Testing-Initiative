@@ -39,6 +39,10 @@ pub enum ElementKind {
     /// Field that destroys cubes and portals, from wall to wall and from the
     /// floor to the ceiling. One walks through it the way it faces.
     EmancipationGrid,
+    /// Machine that fires high energy pellets, on any surface.
+    BallLauncher,
+    /// Machine that catches a pellet and keeps it, on any surface.
+    BallCatcher,
 }
 
 /// Portal gun the player has at the start.
@@ -82,7 +86,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -95,6 +99,8 @@ impl ElementKind {
         Self::BlueGunPedestal,
         Self::FullGunPedestal,
         Self::EmancipationGrid,
+        Self::BallLauncher,
+        Self::BallCatcher,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -120,6 +126,7 @@ impl ElementKind {
         match self {
             Self::Entrance | Self::Exit => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
+            Self::BallLauncher | Self::BallCatcher => true,
             _ => matches!(side, Side::Down),
         }
     }
@@ -135,6 +142,7 @@ impl ElementKind {
                 let first = face.cell.neighbor(Side::Up);
                 return (vec![first, first.neighbor(Side::Up)], Vec::new());
             }
+            Self::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
             _ => return (Vec::new(), Vec::new()),
         };
         let [dx, dy, _] = face.side.normal();
@@ -279,6 +287,7 @@ impl Level {
     #[must_use]
     pub fn landing(&self, face: Face, kind: ElementKind) -> Face {
         let (side, direction) = match kind {
+            ElementKind::BallLauncher | ElementKind::BallCatcher => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -453,6 +462,21 @@ mod tests {
         // One more column still fits, but not on top of another element.
         level.set_element(cube, Some(element(ElementKind::Cube)));
         assert_eq!(level.misplaced(), [(cube, ElementKind::Cube)]);
+    }
+
+    #[test]
+    fn catchers_need_a_solid_block_behind() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        level.open_cell(Cell::new(4, 1, 1));
+        for side in Side::ALL {
+            let free = level.faces().find(|face| face.side == side).unwrap();
+            assert!(level.can_place(free, ElementKind::BallCatcher, None));
+        }
+        // Two of them on both sides of the same block.
+        let [a, b] = [face(2, 1, 1, Side::East), face(4, 1, 1, Side::West)];
+        assert!(level.place(a, element(ElementKind::BallCatcher)));
+        assert!(!level.place(b, element(ElementKind::BallCatcher)));
+        assert!(level.place(b, element(ElementKind::BallLauncher)));
     }
 
     #[test]

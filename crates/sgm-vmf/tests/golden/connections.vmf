@@ -4253,8 +4253,8 @@ entity
 		"OnOpen" "e2_down,PlaySound,,0,-1"
 		"OnClose" "e2_up,PlaySound,,0,-1"
 		"OnOpen" "e2_pressed,SetValue,1,0,-1"
-		"OnClose" "e2_pressed,SetValue,0,0,-1"
 		"OnOpen" "e2_toggle,SetTextureIndex,1,0,-1"
+		"OnClose" "e2_pressed,SetValue,0,0,-1"
 		"OnClose" "e2_toggle,SetTextureIndex,0,0,-1"
 	}
 }
@@ -4581,8 +4581,8 @@ entity
 		"OnOpen" "e3_down,PlaySound,,0,-1"
 		"OnClose" "e3_up,PlaySound,,0,-1"
 		"OnOpen" "e3_pressed,SetValue,1,0,-1"
-		"OnClose" "e3_pressed,SetValue,0,0,-1"
 		"OnOpen" "e3_toggle,SetTextureIndex,1,0,-1"
+		"OnClose" "e3_pressed,SetValue,0,0,-1"
 		"OnClose" "e3_toggle,SetTextureIndex,0,0,-1"
 	}
 }
@@ -4923,8 +4923,8 @@ entity
 		"OnOpen" "e5_down,PlaySound,,0,-1"
 		"OnClose" "e5_up,PlaySound,,0,-1"
 		"OnOpen" "e5_pressed,SetValue,1,0,-1"
-		"OnClose" "e5_pressed,SetValue,0,0,-1"
 		"OnOpen" "e5_toggle,SetTextureIndex,1,0,-1"
+		"OnClose" "e5_pressed,SetValue,0,0,-1"
 		"OnClose" "e5_toggle,SetTextureIndex,0,0,-1"
 	}
 }
@@ -5251,8 +5251,8 @@ entity
 		"OnOpen" "e6_down,PlaySound,,0,-1"
 		"OnClose" "e6_up,PlaySound,,0,-1"
 		"OnOpen" "e6_pressed,SetValue,1,0,-1"
-		"OnClose" "e6_pressed,SetValue,0,0,-1"
 		"OnOpen" "e6_toggle,SetTextureIndex,1,0,-1"
+		"OnClose" "e6_pressed,SetValue,0,0,-1"
 		"OnClose" "e6_toggle,SetTextureIndex,0,0,-1"
 	}
 }
@@ -6230,8 +6230,8 @@ entity
 		"OnOpen" "e10_down,PlaySound,,0,-1"
 		"OnClose" "e10_up,PlaySound,,0,-1"
 		"OnOpen" "e10_pressed,SetValue,1,0,-1"
-		"OnClose" "e10_pressed,SetValue,0,0,-1"
 		"OnOpen" "e10_toggle,SetTextureIndex,1,0,-1"
+		"OnClose" "e10_pressed,SetValue,0,0,-1"
 		"OnClose" "e10_toggle,SetTextureIndex,0,0,-1"
 	}
 }
@@ -6558,8 +6558,8 @@ entity
 		"OnOpen" "e11_down,PlaySound,,0,-1"
 		"OnClose" "e11_up,PlaySound,,0,-1"
 		"OnOpen" "e11_pressed,SetValue,1,0,-1"
-		"OnClose" "e11_pressed,SetValue,0,0,-1"
 		"OnOpen" "e11_toggle,SetTextureIndex,1,0,-1"
+		"OnClose" "e11_pressed,SetValue,0,0,-1"
 		"OnClose" "e11_toggle,SetTextureIndex,0,0,-1"
 	}
 }

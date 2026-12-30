@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use sgm_level::{
-    Cell, Connection, Document, Element, ElementKind, Face, Level, Line, MAX_COORDINATE, Side,
+    Cell, Connection, Document, Element, ElementKind, Face, Level, Line, MAX_COORDINATE,
 };
 use sgm_render::glam::{Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
@@ -186,12 +186,23 @@ impl Viewport {
         self.faces = level.faces().collect();
         self.lights = level.lights();
         if let Some(screen) = &mut self.screen {
-            // An elevator or a dropper opens a hole in its face.
+            // These open a hole in their face.
+            let holed = |face: Face| {
+                matches!(
+                    level.element(face).map(|element| element.kind),
+                    Some(
+                        ElementKind::Entrance
+                            | ElementKind::Exit
+                            | ElementKind::CubeDropper
+                            | ElementKind::BallCatcher
+                    )
+                )
+            };
             let whole: Vec<Face> = self
                 .faces
                 .iter()
                 .copied()
-                .filter(|face| face.side == Side::Down || level.element(*face).is_none())
+                .filter(|face| !holed(*face))
                 .collect();
             let mut vertices = sgm_render::surfaces(level, &whole);
             if let Some(library) = &self.library {

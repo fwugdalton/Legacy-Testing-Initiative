@@ -59,8 +59,8 @@ connection-count = { $count ->
     [one] { $count } connection
    *[other] { $count } connections
 }
-door-open = Without buttons, it is open from the start.
-door-all = Opens while all its buttons are down.
+door-open = Without buttons or catchers, it is open from the start.
+door-all = Opens while all its buttons and catchers are active.
 connect-hint = Click one of the green elements to connect or disconnect it. Esc cancels.
 button-time = Time it stays down
 button-forever = Forever
@@ -82,11 +82,15 @@ element-cube-dropper = Cube dropper
 element-blue-gun-pedestal = Pedestal: blue portal
 element-full-gun-pedestal = Pedestal: both portals
 element-emancipation-grid = Emancipation grid
+element-ball-launcher = High energy pellet launcher
+element-ball-catcher = High energy pellet catcher
 fit-entrance = The entrance elevator needs a wall with floor in front, and solid blocks behind it: 3 wide, 3 deep and 2 high, plus the floor.
 fit-exit = The exit needs a wall with floor in front, and solid blocks behind it: 3 wide, 4 deep and 3 high, plus the floor.
 fit-door = The door needs a corridor one block wide and one block high.
 fit-cube-dropper = The cube dropper needs a ceiling with two solid blocks above it.
 fit-emancipation-grid = The emancipation grid needs walls on both sides, at most 8 blocks apart, and nothing else in its way. R turns it.
+fit-ball-launcher = The launcher needs a free face of a wall, a floor or a ceiling.
+fit-ball-catcher = The catcher needs a free face with a solid block behind.
 fit-floor = This element needs a free floor face.
 starting-gun = Portal gun at the start
 gun-none = None
@@ -115,6 +119,7 @@ problem-out-of-bounds = There is a block too far from the center.
 problem-missing-start = The start is missing. Drag a start or an entrance elevator into the room.
 problem-missing-exit = There is no exit. You can test the level, but it will not end.
 problem-unconnected = A button is not connected to anything.
+problem-unconnected-catcher = There is a pellet catcher that is not connected to anything.
 problem-too-many-lights = The connections need more lights than the game supports. Shorten or remove some.
 problem-unreachable = There is a space separated from the start.
 

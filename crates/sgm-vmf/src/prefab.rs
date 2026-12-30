@@ -5,7 +5,8 @@
 //! button, the door, the elevator and the dropper, `testchmb_a_08_advanced` for
 //! the end of the level, `testchmb_a_07` for the pedestal, and `testchmb_a_10`
 //! and `testchmb_a_13` for the pedestal button, and `testchmb_a_10` for the
-//! emancipation grid.
+//! emancipation grid. The launcher and the catcher of energy balls come from
+//! `testchmb_a_04` and `testchmb_a_08`.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -28,6 +29,12 @@ const CUBE: &str = "box";
 
 /// Name of the filter that only lets cubes through.
 const CUBE_FILTER: &str = "filter_boxes";
+
+/// Name of every launcher of energy balls, so that they all stop together.
+const LAUNCHER: &str = "launcher";
+
+/// Name of the filter that only lets energy balls through.
+const BALL_FILTER: &str = "filter_balls";
 
 /// End of the name of the lights that go from a button to what it opens.
 pub const LIGHTS: &str = "lights";
@@ -126,6 +133,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             ids: &mut *ids,
             parts: &mut parts,
             origin: origin(face),
+            side: face.side,
             yaw: yaw(level, face, element),
             wall: level.surface(face),
             tiles: tiles(level, face, element),
@@ -141,7 +149,42 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
                 .with("Negated", "Allow entities that match criteria"),
         );
     }
+    stop_launchers(level, &names, &mut parts, ids);
     parts
+}
+
+/// Adds what the catchers of a level have in common: the filter, and what stops
+/// the launchers once every catcher has its ball.
+fn stop_launchers(level: &Level, names: &BTreeMap<Face, String>, parts: &mut Parts, ids: &mut Ids) {
+    let catchers = level
+        .elements()
+        .filter(|(_, element)| element.kind == ElementKind::BallCatcher);
+    let catchers: Vec<_> = catchers
+        .map(|(face, _)| format!("{}_pressed", names[&face]))
+        .collect();
+    if catchers.is_empty() {
+        return;
+    }
+    parts.entities.push(
+        entity("filter_combineball_type", [0; 3], ids)
+            .with("targetname", BALL_FILTER)
+            .with("Negated", "Allow entities that match criteria")
+            // The ones from launchers.
+            .with("balltype", 3),
+    );
+    // shortcut: with more than 16 catchers the launchers never stop. Chain two
+    // listeners if somebody builds a level like that.
+    if catchers.len() <= MAX_BUTTONS {
+        let node = entity("logic_branch_listener", [0; 3], ids).with("targetname", "catchers");
+        let node = listen(node, &catchers);
+        let stop = output("OnAllTrue", LAUNCHER, "Disable", 0);
+        parts.entities.push(connect(node, [stop]));
+    }
+}
+
+/// Makes a listener watch the state of some buttons.
+fn listen(node: Node, buttons: &[String]) -> Node {
+    (BRANCHES.iter().zip(buttons)).fold(node, |node, (key, button)| node.with(key, button))
 }
 
 /// Returns what one element looks like.
@@ -152,6 +195,7 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         ids: &mut Ids::default(),
         parts: &mut parts,
         origin: origin(face),
+        side: face.side,
         yaw: yaw(level, face, element),
         wall: level.surface(face),
         tiles: tiles(level, face, element),
@@ -234,6 +278,8 @@ struct Builder<'a> {
     ids: &'a mut Ids,
     parts: &'a mut Parts,
     origin: [i32; 3],
+    /// Side of the open space it is on.
+    side: Side,
     yaw: i32,
     /// Surface of the face the element is on.
     wall: Surface,
@@ -265,6 +311,8 @@ impl Builder<'_> {
             ElementKind::BlueGunPedestal => self.pedestal(false),
             ElementKind::FullGunPedestal => self.pedestal(true),
             ElementKind::EmancipationGrid => self.grid(),
+            ElementKind::BallLauncher => self.launcher(),
+            ElementKind::BallCatcher => self.catcher(),
         }
     }
 
@@ -284,6 +332,31 @@ impl Builder<'_> {
             _ => (x, y),
         };
         [self.origin[0] + x, self.origin[1] + y, self.origin[2] + z]
+    }
+
+    /// Position at some distance from the middle of the face, for elements that
+    /// go on any surface. `a` and `b` are the distances along it.
+    const fn off(&self, distance: i32, a: i32, b: i32) -> [i32; 3] {
+        match self.side {
+            Side::Down => [b, a, distance],
+            Side::Up => [b, a, -distance],
+            _ => [-distance, a, BLOCK_SIZE / 2 + b],
+        }
+    }
+
+    /// Box in front of the middle of the face, between two distances. It extends
+    /// by `half` to all sides.
+    const fn block(&self, from: i32, to: i32, half: i32) -> [[i32; 3]; 2] {
+        [self.off(from, -half, -half), self.off(to, half, half)]
+    }
+
+    /// Angles of something that looks away from the face.
+    const fn outwards(&self) -> [i32; 3] {
+        match self.side {
+            Side::Down => [-90, 0, 0],
+            Side::Up => [90, 0, 0],
+            _ => [0, 180, 0],
+        }
     }
 
     /// Takes a box to the world.
@@ -664,19 +737,14 @@ impl Builder<'_> {
             ];
             let node = self.point("logic_branch_listener", [0, 0, 8]);
             let node = node.with("targetname", self.name("listener"));
-            let node = (BRANCHES.iter().zip(buttons))
-                .fold(node, |node, (key, button)| node.with(key, button));
-            connect(node, outputs.into_iter().flatten())
+            connect(listen(node, buttons), outputs.into_iter().flatten())
         };
         self.add(node);
     }
 
-    /// What every button has: it remembers its own state for the doors, turns its
-    /// lights on and off, and makes sounds. Returns what its moving part has to
-    /// do.
-    fn state(&mut self) -> Vec<(&'static str, String)> {
-        self.sound("down", "Portal.button_down", [0, 0, 8]);
-        self.sound("up", "Portal.button_up", [0, 0, 8]);
+    /// What everything that opens doors has: it remembers its own state for them,
+    /// and turns its lights on and off.
+    fn state(&mut self) {
         let (pressed, toggle) = (self.name("pressed"), self.name("toggle"));
         let node = self
             .point("logic_branch", [0, 0, 24])
@@ -689,21 +757,34 @@ impl Builder<'_> {
             .with("targetname", &toggle)
             .with("target", lights);
         self.add(node);
-        vec![
+    }
+
+    /// What changes the state of [`Builder::state`] when something happens.
+    fn turn(&self, event: &'static str, on: bool) -> [(&'static str, String); 2] {
+        let on = i32::from(on);
+        let set = |name, input| output(event, &self.name(name), &format!("{input},{on}"), 0);
+        [set("pressed", "SetValue"), set("toggle", "SetTextureIndex")]
+    }
+
+    /// State and sounds of a button, and what the part that moves has to do.
+    fn press(&mut self) -> Vec<(&'static str, String)> {
+        self.sound("down", "Portal.button_down", [0, 0, 8]);
+        self.sound("up", "Portal.button_up", [0, 0, 8]);
+        self.state();
+        let mut outputs = vec![
             output("OnOpen", &self.name("down"), "PlaySound", 0),
             output("OnClose", &self.name("up"), "PlaySound", 0),
-            output("OnOpen", &pressed, "SetValue,1", 0),
-            output("OnClose", &pressed, "SetValue,0", 0),
-            output("OnOpen", &toggle, "SetTextureIndex,1", 0),
-            output("OnClose", &toggle, "SetTextureIndex,0", 0),
-        ]
+        ];
+        outputs.extend(self.turn("OnOpen", true));
+        outputs.extend(self.turn("OnClose", false));
+        outputs
     }
 
     /// Large button that something has to hold down.
     fn button(&mut self) {
         self.scenery("models/props/button_base_reference.mdl", [0; 3], 90);
         let plate = self.name("plate");
-        let outputs = self.state();
+        let outputs = self.press();
         let node = self
             .volume("func_door", material::NODRAW, [[-30, -29, 1], [30, 29, 10]])
             .with("targetname", &plate)
@@ -761,7 +842,7 @@ impl Builder<'_> {
             )
             .with("targetname", &switch);
         self.add(node);
-        let mut outputs = self.state();
+        let mut outputs = self.press();
         outputs.extend([
             output("OnOpen", &switch, "SetAnimation,down", 0),
             output("OnClose", &switch, "SetAnimation,up", 0),
@@ -968,5 +1049,136 @@ impl Builder<'_> {
             .with("StartDisabled", 0)
             .with_children(solids);
         self.add(node);
+    }
+    /// Keeps portals from opening behind a machine.
+    fn no_portals(&mut self) {
+        let area = self.block(0, 2, 45);
+        let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
+        self.add(node);
+    }
+
+    /// Machine that fires an energy ball, and another one when it is gone.
+    fn launcher(&mut self) {
+        let housing = self.name("housing");
+        let angles = self.outwards();
+        let path = "models/props/combine_ball_launcher.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, self.off(0, 0, 0), angles)
+            .with("targetname", &housing);
+        self.add(node);
+        self.no_portals();
+        let node = self
+            .point("point_energy_ball_launcher", self.off(44, 0, 0))
+            .with("targetname", LAUNCHER)
+            .with("angles", self.angles(angles))
+            .with("ballcount", 1)
+            .with("minspeed", 200)
+            .with("maxspeed", 200)
+            .with("ballradius", 12)
+            .with("balltype", "Combine Energy Ball 1")
+            .with("ballrespawntime", 2)
+            .with("BallLifetime", 16)
+            .with("MinLifeAfterPortal", 6)
+            .with("spawnflags", 0);
+        let closing = output("OnPostSpawnBall", &housing, "SetAnimation,close", 0);
+        self.add(connect(node, [closing]));
+        let node = self
+            .point("light", self.off(8, 0, 0))
+            .with("_light", "218 76 26 200")
+            .with("_lightHDR", "218 76 26 50")
+            .with("_lightscaleHDR", 1)
+            .with("_quadratic_attn", 1);
+        self.add(node);
+    }
+
+    /// Machine that waits for an energy ball and never lets it go.
+    fn catcher(&mut self) {
+        // The ball flies into the wall, where the trigger takes it.
+        let [a, b] = self.block(-112, 0, 16);
+        self.dig(a, b);
+        for (from, to) in [
+            ([-64, -64], [64, -16]),
+            ([-64, 16], [64, 64]),
+            ([-64, -16], [-16, 16]),
+            ([16, -16], [64, 16]),
+        ] {
+            let corners = [
+                [from[0], from[1]],
+                [to[0], from[1]],
+                [to[0], to[1]],
+                [from[0], to[1]],
+            ];
+            let corners = corners.map(|[a, b]| self.at(self.off(0, a, b))).to_vec();
+            self.parts.look.panels.push(Panel {
+                corners,
+                side: self.side.opposite(),
+                surface: self.wall,
+            });
+        }
+        self.no_portals();
+        self.state();
+
+        let (housing, ball) = (self.name("housing"), self.name("ball"));
+        let (glow, trap) = (self.name("glow"), self.name("trap"));
+        let angles = self.outwards();
+        let path = "models/props/combine_ball_catcher.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, self.off(-1, 0, 0), angles)
+            .with("targetname", &housing);
+        self.add(node);
+        // The ball it shows afterwards is a model, which takes the place that
+        // the housing has for it when the map starts.
+        let path = "models/effects/combineball.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, self.off(8, 0, 0), angles)
+            .replace("solid", 0)
+            .with("targetname", &ball)
+            .with("parentname", &housing)
+            .with("StartDisabled", 1);
+        self.add(node);
+        // Only seen in the game.
+        self.parts.look.models.pop();
+        for (sprite, scale, mode) in [
+            ("materials/sprites/physring1.vmt", "1.5", 5),
+            ("materials/sprites/glow01.vmt", "2", 9),
+        ] {
+            let node = self
+                .point("env_sprite", self.off(8, 0, 0))
+                .with("targetname", &glow)
+                .with("parentname", &housing)
+                .with("model", sprite)
+                .with("scale", scale)
+                .with("rendermode", mode)
+                .with("renderfx", 15)
+                .with("rendercolor", "255 255 255")
+                .with("renderamt", 255)
+                .with("framerate", 30)
+                .with("HDRColorScale", "1.0")
+                .with("spawnflags", 0);
+            self.add(node);
+        }
+        let node = self
+            .point("logic_auto", self.off(24, 0, 0))
+            .with("spawnflags", 1);
+        let place = "SetParentAttachment,ball_attachment";
+        let outputs = [&ball, &glow].map(|part| output("OnMapSpawn", part, place, 0));
+        self.add(connect(node, outputs));
+
+        let mut outputs = vec![
+            output("OnTrigger", "!activator", "Kill", 0),
+            output("OnTrigger", &trap, "Disable", 0),
+            output("OnTrigger", &ball, "Enable", 0),
+            output("OnTrigger", &glow, "ShowSprite", 0),
+            output("OnTrigger", &housing, "SetAnimation,close", 0),
+            output("OnTrigger", &housing, "SetAnimation,closed", 2),
+        ];
+        outputs.extend(self.turn("OnTrigger", true));
+        let settings = |node: Node| {
+            node.with("targetname", &trap)
+                .with("filtername", BALL_FILTER)
+                .with("wait", 1)
+        };
+        let area = self.block(-77, 11, 39);
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
     }
 }

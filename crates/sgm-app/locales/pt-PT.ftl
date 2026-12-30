@@ -58,8 +58,8 @@ connection-count = { $count ->
     [one] { $count } ligação
    *[other] { $count } ligações
 }
-door-open = Sem botões, está aberta desde o início.
-door-all = Abre enquanto todos os seus botões estão premidos.
+door-open = Sem botões nem recetores, está aberta desde o início.
+door-all = Abre enquanto todos os seus botões e recetores estão ativos.
 connect-hint = Clique num dos elementos verdes para o ligar ou desligar. Esc cancela.
 button-time = Tempo que fica premido
 button-forever = Para sempre
@@ -81,11 +81,15 @@ element-cube-dropper = Dispensador de cubos
 element-blue-gun-pedestal = Pedestal: portal azul
 element-full-gun-pedestal = Pedestal: dois portais
 element-emancipation-grid = Grelha de emancipação
+element-ball-launcher = Lançador de esferas de energia
+element-ball-catcher = Recetor de esferas de energia
 fit-entrance = O elevador de entrada precisa de uma parede com chão à frente e de blocos sólidos atrás: 3 de largura, 3 de profundidade e 2 de altura, mais o chão.
 fit-exit = A saída precisa de uma parede com chão à frente e de blocos sólidos atrás: 3 de largura, 4 de profundidade e 3 de altura, mais o chão.
 fit-door = A porta precisa de um corredor com um bloco de largura e um de altura.
 fit-cube-dropper = O dispensador de cubos precisa de um teto com dois blocos sólidos por cima.
 fit-emancipation-grid = A grelha de emancipação precisa de paredes dos dois lados, a 8 blocos de distância no máximo, e de nada mais no caminho. R roda-a.
+fit-ball-launcher = O lançador precisa de uma face livre de uma parede, do chão ou do teto.
+fit-ball-catcher = O recetor precisa de uma face livre com um bloco sólido atrás.
 fit-floor = Este elemento precisa de uma face do chão livre.
 starting-gun = Portal gun no início
 gun-none = Nenhuma
@@ -114,6 +118,7 @@ problem-out-of-bounds = Há um bloco demasiado longe do centro.
 problem-missing-start = Falta o início. Arraste um início ou um elevador de entrada para a sala.
 problem-missing-exit = Não há saída. Pode testar o nível, mas ele não termina.
 problem-unconnected = Há um botão que não está ligado a nada.
+problem-unconnected-catcher = Há um recetor de esferas que não está ligado a nada.
 problem-too-many-lights = As ligações precisam de mais luzes do que o jogo suporta. Encurte ou retire algumas.
 problem-unreachable = Há um espaço separado do início.
 

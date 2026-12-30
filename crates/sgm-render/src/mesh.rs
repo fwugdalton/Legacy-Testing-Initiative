@@ -182,6 +182,13 @@ pub fn sign(place: &Light, depth: i32, material: u32) -> [SurfaceVertex; 6] {
 /// can grab, and what is drawn if the models of the game are not available.
 #[must_use]
 pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
+    if let ElementKind::BallLauncher | ElementKind::BallCatcher = element.kind {
+        // Round, in the middle of any face.
+        let depth = normal(face).abs() * 0.17;
+        let middle = crate::center(face) - normal(face) * 0.17;
+        let half = (Vec3::ONE - normal(face).abs()) * 0.39 + depth;
+        return [middle - half, middle + half];
+    }
     // Width, depth and height in blocks.
     let size = match element.kind {
         ElementKind::Start => Vec3::new(0.25, 0.25, 0.5625),
@@ -193,6 +200,7 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         ElementKind::CubeDropper => Vec3::new(0.85, 0.85, 0.72),
         ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => Vec3::new(0.3, 0.3, 0.45),
         ElementKind::EmancipationGrid => Vec3::new(1.0, 0.1, 1.0),
+        ElementKind::BallLauncher | ElementKind::BallCatcher => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

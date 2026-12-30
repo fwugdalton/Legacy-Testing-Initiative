@@ -23,7 +23,10 @@ impl ElementKind {
     /// Tells whether the element can give orders to others.
     #[must_use]
     pub const fn is_activator(self) -> bool {
-        matches!(self, Self::FloorButton | Self::PedestalButton)
+        matches!(
+            self,
+            Self::FloorButton | Self::PedestalButton | Self::BallCatcher
+        )
     }
 
     /// Tells whether the element can obey a button.

@@ -1,0 +1,12 @@
+/target
+# Compiler output and anything extracted from the game must never be committed.
+*.bsp
+*.prt
+*.lin
+*.vpk
+*.vtf
+*.vmt
+*.mdl
+*.vvd
+*.vtx
+*.fgd

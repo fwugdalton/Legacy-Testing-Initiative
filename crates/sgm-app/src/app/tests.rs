@@ -126,6 +126,9 @@ impl Session {
 
     /// Clicks a button or menu item.
     fn button(&mut self, label: &str) {
+        // The palette is longer than the window.
+        self.harness.get_by_label(label).scroll_to_me();
+        self.frames(3);
         self.harness.get_by_label(label).click();
         self.frames(3);
     }

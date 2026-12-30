@@ -239,6 +239,16 @@ pub fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids:
         Side::East | Side::West => ("0 1 0", "0 0 -1"),
         Side::North | Side::South => ("1 0 0", "0 0 -1"),
     };
+    // The stripes go along the edge, so the height of the texture has to cross it.
+    let u = usize::from(matches!(side, Side::East | Side::West));
+    let [least, most] =
+        [i32::min, i32::max].map(|pick| pick(pick(points[0][u], points[1][u]), points[2][u]));
+    let is_across = material == material::HAZARD && most - least == material::HAZARD_HEIGHT;
+    let (u_axis, v_axis) = if is_across {
+        (v_axis, u_axis)
+    } else {
+        (u_axis, v_axis)
+    };
     let plane = points.map(|[x, y, z]| format!("({x} {y} {z})")).join(" ");
     let scale = material::TEXTURE_SCALE;
     Node::new("side")

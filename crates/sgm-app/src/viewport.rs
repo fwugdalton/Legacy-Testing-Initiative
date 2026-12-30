@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use sgm_level::{
-    Cell, Connection, Document, Element, ElementKind, Face, Level, Line, MAX_COORDINATE,
+    Cell, Connection, Document, Element, ElementKind, Face, Level, Line, MAX_COORDINATE, Side,
 };
-use sgm_render::glam::{Vec2, Vec3};
+use sgm_render::glam::{IVec3, Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
 
 use crate::library::Library;
@@ -41,7 +41,7 @@ fn inside_frame(top: Vec3) -> [Vec3; 2] {
     [top - Vec3::new(1.0, 1.0, 0.03) + edge, top - edge]
 }
 
-/// Color of the pillars of the lifts.
+/// Color of the pillars of the lifts and the panels.
 const PILLAR_COLOR: [f32; 4] = [0.33, 0.35, 0.38, 1.0];
 
 /// Colors of the lines of lights: blue, as in the game before the button is
@@ -755,16 +755,19 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
                 vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
             }
         }
-        if element.kind == ElementKind::Lift {
+        if element.kind == ElementKind::Lift && !element.concrete {
             let [_, top] = sgm_render::element_box(face, element);
-            if !element.concrete {
-                let glass = inside_frame(top);
-                vertices.extend(sgm_render::solid_box(glass, GRID_COLOR));
-            }
+            let glass = inside_frame(top);
+            vertices.extend(sgm_render::solid_box(glass, GRID_COLOR));
+        }
+        let is_piston = element.kind == ElementKind::Lift
+            || (element.kind == ElementKind::Panel && face.side != Side::Down);
+        if is_piston {
+            let out = -IVec3::from_array(face.side.normal()).as_vec3();
             let foot = sgm_render::center(face);
-            let half = Vec3::new(0.125, 0.125, 0.0);
-            let height = Vec3::Z * (top.z - foot.z - 0.08);
-            let pillar = [foot - half, foot + half + height];
+            let end = foot + out * (f32::from(element.height) - 0.06);
+            let half = (Vec3::ONE - out.abs()) * 0.125;
+            let pillar = [foot.min(end) - half, foot.max(end) + half];
             vertices.extend(sgm_render::solid_box(pillar, PILLAR_COLOR));
         }
         let is_player = element.kind == ElementKind::Start;

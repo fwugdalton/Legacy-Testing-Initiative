@@ -1634,8 +1634,9 @@ impl Builder<'_> {
         } else {
             let [root, _] = PIT_DEPTHS;
             self.pit(-thick, root, [40, 60]);
-            // The lamp is close and would be too bright, so only that light shines.
-            let [a, b] = self.block(1 - root, 2 - root, half - 4);
+            // The lamp is close and would be too bright, so only that light shines. The
+            // tools take away what this touches, so it stays off the lamp.
+            let [a, b] = self.block(4 - root, 5 - root, half - 4);
             let [min, max] = self.area(a, b);
             let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
             let blocker = solid(&blocker, self.ids);

@@ -11,3 +11,4 @@ mod keyvalues;
 mod material;
 
 pub use export::{ExportError, export};
+pub use material::{SURFACE_MATERIALS, for_surface as material_name};

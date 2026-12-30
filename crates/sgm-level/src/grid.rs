@@ -159,6 +159,17 @@ impl Facing {
             Self::South => 270,
         }
     }
+
+    /// The direction after a quarter turn to the left.
+    #[must_use]
+    pub const fn turned_left(self) -> Self {
+        match self {
+            Self::East => Self::North,
+            Self::North => Self::West,
+            Self::West => Self::South,
+            Self::South => Self::East,
+        }
+    }
 }
 
 #[cfg(test)]

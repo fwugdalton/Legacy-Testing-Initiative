@@ -137,6 +137,15 @@ impl Level {
         }
     }
 
+    /// Forgets the paint of faces that no longer exist, so carving a place again
+    /// does not bring old surfaces back.
+    pub fn prune_surfaces(&mut self) {
+        let open = &self.open;
+        self.surfaces.retain(|face, _| {
+            open.contains(&face.cell) && !open.contains(&face.cell.neighbor(face.side))
+        });
+    }
+
     /// Iterates over the faces whose surface differs from the default.
     pub fn painted_faces(&self) -> impl Iterator<Item = (Face, Surface)> + '_ {
         self.surfaces

@@ -13,5 +13,22 @@ pub mod runner;
 
 pub use install::{InstallError, MapName, PortalInstall};
 pub use log::Diagnostic;
-pub use pipeline::{Cancel, CompileError, Compiler, Event, Profile, Tool};
+pub use pipeline::{Cancel, CompileError, Compiler, Event, Profile, TemporaryBuild, Tool};
 pub use runner::{Runner, RunnerError};
+
+/// Folder where the program keeps its own data, such as the Wine prefix.
+///
+/// Returns `None` if the system does not tell where the user data lives.
+#[must_use]
+pub fn data_dir() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| Some(std::env::home_dir()?.join(".local/share")))
+    };
+    base.map(|folder| folder.join("super-glados-maker"))
+}

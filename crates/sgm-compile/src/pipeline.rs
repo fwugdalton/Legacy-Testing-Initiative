@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use crate::install::PortalInstall;
+use crate::install::{MapName, PortalInstall};
 use crate::log::{Diagnostic, Parser, progress_steps};
 use crate::runner::Runner;
 
@@ -105,6 +105,9 @@ pub enum CompileError {
     /// The user cancelled.
     #[error("the compilation was cancelled")]
     Cancelled,
+    /// The temporary folder could not be prepared.
+    #[error("could not prepare the temporary folder: {0}")]
+    Workspace(io::Error),
     /// A tool could not be started or read.
     #[error("could not run {}: {error}", tool.file_name())]
     Io {
@@ -148,7 +151,45 @@ pub struct Compiled {
     pub warnings: Vec<Diagnostic>,
 }
 
+/// A compiled map together with the temporary folder that holds it.
+///
+/// The files disappear when this value is dropped.
+#[derive(Debug)]
+pub struct TemporaryBuild {
+    /// Result of the compilation.
+    pub compiled: Compiled,
+    /// Kept only to delay the removal of the folder.
+    _folder: tempfile::TempDir,
+}
+
 impl Compiler<'_> {
+    /// Compiles the text of a VMF in a temporary folder.
+    ///
+    /// # Errors
+    ///
+    /// Fails for the same reasons as [`Compiler::compile`], or if the folder
+    /// cannot be created.
+    pub fn compile_text(
+        &self,
+        vmf_text: &str,
+        map: &MapName,
+        cancel: &Cancel,
+        on_event: impl FnMut(Event),
+    ) -> Result<TemporaryBuild, CompileError> {
+        let prepare = || {
+            let folder = tempfile::Builder::new().prefix("sgm-build-").tempdir()?;
+            // vbsp stores this name inside the map, in the materials it creates.
+            let vmf = folder.path().join(format!("{map}.vmf"));
+            std::fs::write(&vmf, vmf_text)?;
+            Ok((folder, vmf))
+        };
+        let (folder, vmf) = prepare().map_err(CompileError::Workspace)?;
+        Ok(TemporaryBuild {
+            compiled: self.compile(&vmf, cancel, on_event)?,
+            _folder: folder,
+        })
+    }
+
     /// Compiles a VMF. The output is written next to it.
     ///
     /// # Errors

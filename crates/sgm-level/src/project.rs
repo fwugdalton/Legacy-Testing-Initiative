@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::{Element, ElementKind, StartingGun, one};
+use crate::element::{Element, ElementKind, StartingGun, one, usual_tilt};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
@@ -99,6 +99,8 @@ struct PlacedElement {
     angle: u16,
     #[serde(default, skip_serializing_if = "is_zero")]
     number: u8,
+    #[serde(default = "usual_tilt", skip_serializing_if = "is_usual_tilt")]
+    tilt: u8,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -113,6 +115,15 @@ struct PlacedElement {
 )]
 const fn is_zero(value: &u8) -> bool {
     *value == 0
+}
+
+/// Tells whether a slope does not need to be written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+const fn is_usual_tilt(tilt: &u8) -> bool {
+    *tilt == usual_tilt()
 }
 
 /// Tells whether an angle does not need to be written.
@@ -180,6 +191,7 @@ impl Level {
                     concrete: element.concrete,
                     angle: element.angle,
                     number: element.number,
+                    tilt: element.tilt,
                     logic: None,
                 })
                 .collect(),
@@ -237,6 +249,7 @@ impl Level {
             concrete,
             angle,
             number,
+            tilt,
             ..
         } in project.elements
         {
@@ -248,6 +261,7 @@ impl Level {
                 concrete,
                 angle,
                 number,
+                tilt,
             };
             level.set_element(Face { cell, side }, Some(element));
         }
@@ -329,6 +343,7 @@ mod tests {
             concrete: true,
             angle: 45,
             number: 7,
+            tilt: 30,
             ..Element::new(ElementKind::PedestalButton, Facing::East)
         };
         level.set_element(button, Some(element));

@@ -226,6 +226,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             parts: &mut parts,
             origin: origin(face),
             side: face.side,
+            edge: element.edge(face),
             reach: reach(level, face),
             yaw: yaw(level, face, element),
             wall: level.surface(face),
@@ -280,6 +281,7 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         parts: &mut parts,
         origin: origin(face),
         side: face.side,
+        edge: element.edge(face),
         reach: reach(level, face),
         yaw: yaw(level, face, element),
         wall: level.surface(face),
@@ -595,7 +597,7 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
         | (_, ElementKind::BluePortal | ElementKind::OrangePortal)
         | (_, ElementKind::EmancipationGrid | ElementKind::Stairs | ElementKind::Lift)
-        | (_, ElementKind::Incinerator | ElementKind::Ramp) => element.facing.yaw(),
+        | (_, ElementKind::Incinerator) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
 }
@@ -659,6 +661,15 @@ fn glow(brush: &Brush, deep: Side, ids: &mut Ids) -> Node {
     Node::new("solid").with("id", id).with_children(sides)
 }
 
+/// Direction that is square to two others.
+fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
 /// Slab with orange stripes around it, [`material::HAZARD_HEIGHT`] thick. Only its
 /// front has the surface.
 fn slab([min, max]: [[i32; 3]; 2], front: Side, surface: Surface) -> Brush {
@@ -680,6 +691,8 @@ struct Builder<'a> {
     origin: [i32; 3],
     /// Side of the open space it is on.
     side: Side,
+    /// Edge of the face the element looks at.
+    edge: Side,
     /// Distance to the face across from it.
     reach: i32,
     yaw: i32,
@@ -702,6 +715,8 @@ impl Builder<'_> {
             self.obey(buttons, &["step*"], ["Close", "Open"]);
         } else if element.kind == ElementKind::Panel {
             self.obey(buttons, &["panel"], ["Close", "Open"]);
+        } else if element.kind == ElementKind::AngledPanel {
+            self.obey(buttons, &["panel"], ["Open", "Close"]);
         } else if element.kind.is_portal() {
             self.obey_portal(buttons);
         } else if element.kind == ElementKind::Platform {
@@ -753,7 +768,8 @@ impl Builder<'_> {
             // The ones side by side are built together.
             // These are not made one by one.
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
-            ElementKind::Ramp => self.ramp(),
+            ElementKind::AngledPanel => self.angled_panel(element.slope()),
+            ElementKind::Ramp => self.ramp(element.slope()),
             ElementKind::ChamberSign => self.chamber_sign(element.number),
             ElementKind::Countdown => self.countdown(element),
             // These need the solids of the world.
@@ -1985,6 +2001,19 @@ impl Builder<'_> {
         }
     }
 
+    /// Pit behind a panel, with a weak light.
+    fn dim_pit(&mut self) {
+        let [depth, _] = PIT_DEPTHS;
+        self.pit(-material::HAZARD_HEIGHT, depth, [40, 60]);
+        // The lamp is close and would be too bright, so only that light shines. The
+        // tools take away what this touches, so it stays off the lamp.
+        let [a, b] = self.block(4 - depth, 5 - depth, BLOCK_SIZE / 2 - 4);
+        let [min, max] = self.area(a, b);
+        let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
+        let blocker = solid(&blocker, self.ids);
+        self.detail(vec![blocker]);
+    }
+
     /// Panel on a piston that comes out of a wall, as in the original maps, or a
     /// solid pillar that rises from the floor.
     fn panel(&mut self, blocks: u8) {
@@ -2007,14 +2036,7 @@ impl Builder<'_> {
             (root, vec![brush])
         } else {
             let [root, _] = PIT_DEPTHS;
-            self.pit(-thick, root, [40, 60]);
-            // The lamp is close and would be too bright, so only that light shines. The
-            // tools take away what this touches, so it stays off the lamp.
-            let [a, b] = self.block(4 - root, 5 - root, half - 4);
-            let [min, max] = self.area(a, b);
-            let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
-            let blocker = solid(&blocker, self.ids);
-            self.detail(vec![blocker]);
+            self.dim_pit();
             let [a, b] = self.block(out - thick, out, half);
             let plate = self.area(a, b);
             self.show(plate, front, [wall, Surface::NoPortal]);
@@ -2510,32 +2532,118 @@ impl Builder<'_> {
         self.trigger("trigger_once", near, 1, |node| node, lit);
     }
 
-    /// Wedge as large as the block it is in.
-    fn ramp(&mut self) {
+    /// Position in the world, relative to the middle of the face: towards the edge
+    /// that rises, away from the face, and to one of the other sides.
+    fn leaning(&self, [along, away, across]: [i32; 3]) -> [i32; 3] {
+        let (edge, out) = (self.edge.normal(), self.side.opposite().normal());
+        let (middle, other) = (self.at(self.off(0, 0, 0)), cross(edge, out));
+        [0, 1, 2].map(|i| middle[i] + edge[i] * along + out[i] * away + other[i] * across)
+    }
+
+    /// Panel that rises around one of its edges, over a pit with an orange lamp.
+    fn angled_panel(&mut self, degrees: u8) {
+        let half = BLOCK_SIZE / 2;
+        let thick = material::HAZARD_HEIGHT;
+        let front = self.side.opposite();
+        let [a, b] = self.block(-thick, 0, half);
+        self.dig(a, b);
+        self.dim_pit();
+        let plate = solid(&slab(self.area(a, b), front, self.wall), self.ids);
+        let [x, y, z] = self.leaning([-half, 0, 0]);
+        // It turns from its face to where it rises around this axis.
+        let axis = cross(self.edge.normal(), front.normal());
+        let around = match axis {
+            [0, 0, _] => 0,
+            [0, _, _] => 128,
+            _ => 64,
+        };
+        let backwards = if axis.iter().sum::<i32>() < 0 { 2 } else { 0 };
+        let name = self.name("panel");
+        // Moved by a hidden door, for the same reason as the other panels.
+        let core = self.block(2 - thick, -2, 8);
+        let node = self
+            .volume("func_door_rotating", material::NODRAW, core)
+            .replace("origin", format_args!("{x} {y} {z}"))
+            .with("targetname", &name)
+            .with("spawnflags", 4 + 8 + around + backwards)
+            .with("distance", degrees)
+            .with("speed", 45)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("noise1", "apc_engine_start")
+            .with("noise2", "apc_engine_stop");
+        self.add(node);
+        let node = entity("func_brush", [x, y, z], self.ids)
+            .with("parentname", &name)
+            .with("StartDisabled", 0)
+            .with("Solidity", 0)
+            .with("spawnflags", 2)
+            // The tools see its edges inside the wall, where there is no light.
+            .with("_minlight", "0.3")
+            .with_children([plate]);
+        self.add(node);
+        // Shown the way it is when it is out.
+        let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+        let turned =
+            [[0, 0], [BLOCK_SIZE, 0], [BLOCK_SIZE, -thick], [0, -thick]].map(|[along, away]| {
+                let (along, away) = (f64::from(along), f64::from(away));
+                let point = [along * cos - away * sin, along * sin + away * cos];
+                point.map(|part| part.round() as i32)
+            });
+        self.show_leaning(&turned, Surface::NoPortal);
+    }
+
+    /// Wedge that goes up along the whole face.
+    fn ramp(&mut self, degrees: u8) {
+        let height = f64::from(degrees).to_radians().tan() * f64::from(BLOCK_SIZE);
+        let height = height.round() as i32;
+        let outline = [[0, 0], [BLOCK_SIZE, height], [BLOCK_SIZE, 0]];
         let half = BLOCK_SIZE / 2;
         let ends = [half, -half]
-            .map(|y| [[-half, 0], [half, 0], [half, BLOCK_SIZE]].map(|[x, z]| self.at([x, y, z])));
-        let floor = material::for_surface(self.wall, Side::Up);
+            .map(|across| outline.map(|[along, away]| self.leaning([along - half, away, across])));
+        let slope = material::for_surface(self.wall, self.side.opposite());
         let wall = material::for_surface(self.wall, Side::East);
-        let solid = prism([&ends[0], &ends[1]], [wall, wall, floor], self.ids);
+        let solid = prism([&ends[0], &ends[1]], [wall, wall, slope], self.ids);
         self.detail(vec![solid]);
-        let [forward, left] = [[1, 0, 0], [0, 1, 0]].map(|axis| {
-            let (from, to) = (self.origin, self.at(axis));
-            let is = |side: &Side| (0..3).all(|axis| side.normal()[axis] == to[axis] - from[axis]);
-            Side::ALL.into_iter().find(is).unwrap_or(Side::East)
+        self.show_leaning(&outline, self.wall);
+    }
+
+    /// Shows something that leans outside the game. The outline has distances from the
+    /// edge that does not rise and from the face. Its first piece is the slope, and the
+    /// others have the second surface.
+    fn show_leaning(&mut self, outline: &[[i32; 2]], others: Surface) {
+        let half = BLOCK_SIZE / 2;
+        let front = self.side.opposite();
+        let [near, far] = [half, -half].map(|across| -> Vec<_> {
+            let corners = outline.iter();
+            corners
+                .map(|[along, away]| self.leaning([along - half, *away, across]))
+                .collect()
         });
-        let [[a, b, c], [d, e, f]] = ends;
-        for (corners, side) in [
-            (vec![a, c, f, d], Side::Up),
-            (vec![b, c, f, e], forward),
-            (vec![a, b, c], left),
-            (vec![d, e, f], left.opposite()),
-        ] {
-            let surface = self.wall;
+        for (index, [along, away]) in outline.iter().enumerate() {
+            let next = (index + 1) % outline.len();
+            // Which way it looks, turning like the hands of a clock.
+            let [x, y] = [away - outline[next][1], outline[next][0] - along];
+            let side = match (x.abs() > y.abs(), x > 0, y > 0) {
+                (true, true, _) => self.edge,
+                (true, false, _) => self.edge.opposite(),
+                (_, _, true) => front,
+                _ => self.side,
+            };
+            self.parts.look.panels.push(Panel {
+                corners: vec![near[index], near[next], far[next], far[index]],
+                side,
+                surface: if index == 0 { self.wall } else { others },
+            });
+        }
+        let other = cross(self.edge.normal(), front.normal());
+        let is = |side: &Side| side.normal() == other;
+        let side = Side::ALL.into_iter().find(is).unwrap_or(self.edge);
+        for (corners, side) in [(near, side), (far, side.opposite())] {
             self.parts.look.panels.push(Panel {
                 corners,
                 side,
-                surface,
+                surface: others,
             });
         }
     }
@@ -2565,6 +2673,40 @@ impl Builder<'_> {
                 side,
                 surface,
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn angled_panels_rise_away_from_their_face() {
+        let level = Level::room("test", [1, 1, 1]);
+        let facings = [Facing::East, Facing::North, Facing::West, Facing::South];
+        for face in level.faces().filter(|face| face.side != Side::Up) {
+            for facing in facings {
+                let mut level = level.clone();
+                let panel = Element::new(ElementKind::AngledPanel, facing);
+                level.set_element(face, Some(panel));
+                let entities = build(&level, &mut Ids::default()).entities;
+                let is_door = |node: &&Node| node.has("classname", "func_door_rotating");
+                let door = entities.iter().find(is_door).unwrap();
+                // How the engine reads these: the axis, which it turns around to the
+                // left, and whether it turns to the other side instead.
+                let axes = [(0, [0, 0, 1]), (64, [1, 0, 0]), (128, [0, 1, 0])];
+                let turned = axes.into_iter().find_map(|(flag, axis)| {
+                    let sign = [(12, 1), (14, -1)].into_iter();
+                    let mut sign =
+                        sign.filter(|(rest, _)| door.has("spawnflags", &(rest + flag).to_string()));
+                    Some((axis, sign.next()?.1))
+                });
+                let (axis, sign) = turned.unwrap();
+                let edge = panel.edge(face).normal();
+                let ahead = cross(axis, edge).map(|part| part * sign);
+                assert_eq!(ahead, face.side.opposite().normal(), "{face:?} {facing:?}");
+            }
         }
     }
 }

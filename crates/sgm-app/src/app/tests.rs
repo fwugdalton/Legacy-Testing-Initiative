@@ -133,6 +133,22 @@ impl Session {
         self.frames(3);
     }
 
+    /// Clicks an element with the other mouse button.
+    fn open_menu(&mut self, place: Face) {
+        let pos = self.on(place);
+        self.harness.hover_at(pos);
+        for pressed in [true, false] {
+            self.harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            self.frames(1);
+        }
+        self.frames(2);
+    }
+
     /// Drags an element from the palette to a face.
     fn bring(&mut self, label: &str, to: Face) {
         let from = self.harness.get_by_label(label).rect().center();
@@ -329,22 +345,31 @@ fn the_style_of_a_lift_is_chosen_with_the_other_mouse_button() {
     let place = face(4, 4, 0, Side::Down);
     session.bring("Lift", place);
     session.click(session.on(face(1, 1, 0, Side::Down)), Modifiers::NONE);
-    let pos = session.on(place);
-    session.harness.hover_at(pos);
-    for pressed in [true, false] {
-        session.harness.event(egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        session.frames(1);
-    }
-    session.frames(2);
+    session.open_menu(place);
     session.button("Concrete that accepts portals");
     assert!(session.level().element(place).unwrap().concrete);
     session.key(Modifiers::COMMAND, Key::Z);
     assert!(!session.level().element(place).unwrap().concrete);
+}
+
+#[test]
+fn an_angled_panel_becomes_a_ramp() {
+    let mut session = start(Language::English);
+    let [button, place] = [1, 4].map(|x| face(x, 4, 0, Side::Down));
+    session.bring("Floor button", button);
+    session.bring("Angled panel", place);
+    session.connect(button, place);
+    assert_eq!(session.level().connections().count(), 1);
+    session.click(session.on(face(1, 1, 0, Side::Down)), Modifiers::NONE);
+    session.open_menu(place);
+    session.button("Ramp");
+    let kind = |session: &Session| session.level().element(place).unwrap().kind;
+    assert_eq!(kind(&session), ElementKind::Ramp);
+    // Nothing moves it any more.
+    assert_eq!(session.level().connections().count(), 0);
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(kind(&session), ElementKind::AngledPanel);
+    assert_eq!(session.level().connections().count(), 1);
 }
 
 #[test]

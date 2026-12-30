@@ -13,11 +13,22 @@ use crate::level::{Face, Level};
 /// Half of the width of a line, in Source units, as in the original maps.
 const HALF_WIDTH: i32 = 4;
 
-/// Distance between lanes, and how many there are.
+/// Distance of each lane to the middle of the faces. The signs of the first
+/// three fit side by side on one wall, and the ones of the others on another.
 ///
 /// shortcut: the sixth button shares the lane of the first. Add lanes or look
 /// for free ones if levels with that many lines in one place become common.
-const LANES: [i32; 5] = [0, 16, -16, 32, -32];
+const LANES: [i32; 5] = [0, 40, -40, 16, -24];
+
+/// Smallest distance between the middles of two signs: the width of the frame.
+const SIGN_SPACE: i32 = 36;
+
+/// Half of the width of a sign, and how far its lower edge is from the floor.
+const HALF_SIGN: i32 = 16;
+const SIGN_HEIGHT: i32 = 64;
+
+/// How many blocks away from a door its signs can be.
+const SIGN_REACH: i32 = 4;
 
 /// A straight piece of a line, or one of its corners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,15 +44,25 @@ pub struct Light {
     pub axis: Option<usize>,
 }
 
+/// Everything that shows whether a button is down.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Line {
+    /// Pieces of the line itself.
+    pub lights: Vec<Light>,
+    /// Signs on the walls, one beside each door. Squares without an axis.
+    pub signs: Vec<Light>,
+}
+
 /// A face, and the direction in which the line enters it.
 type Step = (Face, Side);
 
 impl Level {
     /// Every line of lights, by the button it starts at.
     ///
-    /// A connection gets no line if there is no way over the surfaces.
+    /// A line ends under a sign beside the door. Without a free wall there it
+    /// ends at the door, and without a way over the surfaces there is no line.
     #[must_use]
-    pub fn lights(&self) -> BTreeMap<Face, Vec<Light>> {
+    pub fn lights(&self) -> BTreeMap<Face, Line> {
         let mut targets: BTreeMap<Face, Vec<Face>> = BTreeMap::new();
         for connection in self.connections() {
             targets
@@ -49,23 +70,89 @@ impl Level {
                 .or_default()
                 .push(connection.to);
         }
-        let lanes = LANES.into_iter().cycle();
-        let lines = targets
-            .into_iter()
-            .zip(lanes)
-            .map(|((from, targets), lane)| {
-                // For each face, the directions in which the line leaves its middle.
-                let mut arms = BTreeMap::from([(from, BTreeSet::new())]);
-                for to in targets {
-                    self.extend_line(from, to, &mut arms);
+        // Lanes of the signs on each wall.
+        let mut signs: BTreeMap<Face, Vec<i32>> = BTreeMap::new();
+        let mut lines = BTreeMap::new();
+        for ((from, targets), lane) in targets.into_iter().zip(LANES.into_iter().cycle()) {
+            // For each face, the directions in which the line leaves its middle.
+            let mut arms = BTreeMap::from([(from, BTreeSet::new())]);
+            let mut ends = BTreeSet::new();
+            for to in targets {
+                let mut goals = self.sign_places(to);
+                goals.retain(|(face, _), _| {
+                    let taken = signs.get(face).into_iter().flatten();
+                    let mut taken = taken.map(|other| (lane - other).abs());
+                    !arms.contains_key(face) && taken.all(|distance| distance >= SIGN_SPACE)
+                });
+                if let Some(face) = self.extend_line(from, &goals, &signs, &mut arms) {
+                    signs.entry(face).or_default().push(lane);
+                    ends.insert(face);
+                } else {
+                    let goals = Side::ALL.map(|side| ((to, side), 0)).into();
+                    self.extend_line(from, &goals, &signs, &mut arms);
                 }
-                (from, pieces(&arms, lane))
-            });
-        lines.collect()
+            }
+            lines.insert(from, pieces(&arms, &ends, lane));
+        }
+        lines
     }
 
-    /// Adds to a line the shortest way to one more target.
-    fn extend_line(&self, from: Face, to: Face, arms: &mut BTreeMap<Face, BTreeSet<Side>>) {
+    /// Walls beside a door where a sign can be, always reached from below, and
+    /// how much worse each one is than the nearest.
+    fn sign_places(&self, to: Face) -> BTreeMap<Step, i32> {
+        // Where one stands in front of the door, and the way to it from there.
+        let fronts = match self.element(to) {
+            Some(element) if element.kind == ElementKind::Door => {
+                let ahead = self.door_facing(to.cell, element.facing).side();
+                let sides = [ahead, ahead.opposite()];
+                sides
+                    .map(|side| (to.cell.neighbor(side), side.opposite()))
+                    .to_vec()
+            }
+            _ => vec![(to.cell, to.side)],
+        };
+        let mut places = BTreeMap::new();
+        for (front, towards) in fronts {
+            let across = Side::ALL.into_iter().filter(|side| {
+                !matches!(side, Side::Up | Side::Down)
+                    && *side != towards
+                    && *side != towards.opposite()
+            });
+            for side in across.filter(|_| self.is_open(front)) {
+                // The wall the door is in, or the one of a narrow corridor.
+                let (mut face, step) = if self.is_open(front.neighbor(side)) {
+                    let cell = front.neighbor(side);
+                    (
+                        Face {
+                            cell,
+                            side: towards,
+                        },
+                        side,
+                    )
+                } else {
+                    (Face { cell: front, side }, towards.opposite())
+                };
+                for distance in 0..SIGN_REACH {
+                    if !self.has_face(face) || self.element(face).is_some() {
+                        break;
+                    }
+                    places.insert((face, Side::Up), distance * 30);
+                    face.cell = face.cell.neighbor(step);
+                }
+            }
+        }
+        places
+    }
+
+    /// Adds to a line the shortest way to one of the goals, given with their
+    /// extra cost. Returns the face it reached.
+    fn extend_line(
+        &self,
+        from: Face,
+        goals: &BTreeMap<Step, i32>,
+        signs: &BTreeMap<Face, Vec<i32>>,
+        arms: &mut BTreeMap<Face, BTreeSet<Side>>,
+    ) -> Option<Face> {
         let mut best: BTreeMap<Step, i32> = BTreeMap::new();
         let mut previous: BTreeMap<Step, Step> = BTreeMap::new();
         let mut queue = BinaryHeap::new();
@@ -75,7 +162,7 @@ impl Level {
         }
         let mut reached = None;
         while let Some(Reverse((cost, step))) = queue.pop() {
-            if step.0 == to {
+            if goals.contains_key(&step) {
                 reached = Some(step);
                 break;
             }
@@ -89,8 +176,13 @@ impl Level {
                     continue;
                 }
                 let next = self.across(face, leaving);
-                let Some(entering) = self.light_cost(next.0, to, arms) else {
-                    continue;
+                let entering = match goals.get(&next) {
+                    Some(extra) => 10 + extra,
+                    None if signs.contains_key(&next.0) => continue,
+                    None => match self.light_cost(next.0, arms) {
+                        Some(cost) => cost,
+                        None => continue,
+                    },
                 };
                 // Few corners look better than the very shortest way.
                 let turn = if leaving == entered { 0 } else { 4 };
@@ -117,6 +209,7 @@ impl Level {
                 arms.entry(face).or_default().extend(leaving);
             }
         }
+        reached.map(|(face, _)| face)
     }
 
     /// Tells whether the middle of a face can hold lights.
@@ -126,12 +219,7 @@ impl Level {
     }
 
     /// Cost of taking a line over a face, or `None` if something is in the way.
-    fn light_cost(
-        &self,
-        face: Face,
-        to: Face,
-        arms: &BTreeMap<Face, BTreeSet<Side>>,
-    ) -> Option<i32> {
+    fn light_cost(&self, face: Face, arms: &BTreeMap<Face, BTreeSet<Side>>) -> Option<i32> {
         // Sharing the way with another target of the same button.
         if arms.contains_key(&face) {
             return Some(1);
@@ -142,7 +230,6 @@ impl Level {
             _ => 13,
         };
         match self.element(face).map(|element| element.kind) {
-            _ if face == to => Some(place),
             None | Some(ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube) => {
                 Some(place)
             }
@@ -195,8 +282,10 @@ fn axis_of(side: Side) -> usize {
 }
 
 /// Turns the directions on each face into pieces, as long as a section allows.
-fn pieces(arms: &BTreeMap<Face, BTreeSet<Side>>, lane: i32) -> Vec<Light> {
+/// `ends` are the faces with a sign.
+fn pieces(arms: &BTreeMap<Face, BTreeSet<Side>>, ends: &BTreeSet<Face>, lane: i32) -> Line {
     let mut corners = Vec::new();
+    let mut signs = Vec::new();
     // Ends of the straight pieces, by side, axis and smallest corner on the
     // other two axes. The value on the axis itself is left as zero.
     let mut lines: BTreeMap<(Side, usize, [i32; 3]), Vec<[i32; 2]>> = BTreeMap::new();
@@ -210,7 +299,10 @@ fn pieces(arms: &BTreeMap<Face, BTreeSet<Side>>, lane: i32) -> Vec<Light> {
         let straight = arms.len() == 2 && arms.iter().all(|arm| arms.contains(&arm.opposite()));
         for arm in arms {
             let axis = axis_of(*arm);
-            let ends = if straight {
+            let ends = if ends.contains(face) {
+                // From the floor to the sign.
+                [start[axis], start[axis] + SIGN_HEIGHT]
+            } else if straight {
                 [start[axis], start[axis] + BLOCK_SIZE]
             } else if arm.normal()[axis] > 0 {
                 [middle[axis] + HALF_WIDTH, start[axis] + BLOCK_SIZE]
@@ -220,6 +312,19 @@ fn pieces(arms: &BTreeMap<Face, BTreeSet<Side>>, lane: i32) -> Vec<Light> {
             let mut line = min;
             line[axis] = 0;
             lines.entry((face.side, axis, line)).or_default().push(ends);
+        }
+        if ends.contains(face) {
+            let mut min = middle.map(|middle| middle - HALF_SIGN);
+            min[2] = start[2] + SIGN_HEIGHT;
+            let mut max = min.map(|min| min + 2 * HALF_SIGN);
+            min[flat] = start[flat] + face.side.normal()[flat].max(0) * BLOCK_SIZE;
+            max[flat] = min[flat];
+            signs.push(Light {
+                side: face.side,
+                min,
+                max,
+                axis: None,
+            });
         }
         if arms.len() > 1 && !straight {
             let mut max = min.map(|min| min + 2 * HALF_WIDTH);
@@ -257,7 +362,10 @@ fn pieces(arms: &BTreeMap<Face, BTreeSet<Side>>, lane: i32) -> Vec<Light> {
             });
         }
     }
-    corners
+    Line {
+        lights: corners,
+        signs,
+    }
 }
 
 #[cfg(test)]
@@ -288,18 +396,28 @@ mod tests {
     }
 
     #[test]
-    fn a_line_turns_once_and_ends_at_the_exit() {
+    fn a_line_turns_once_and_ends_at_a_sign() {
         let (level, button, _) = level();
-        let lights = &level.lights()[&button];
-        // Two straight pieces and the corner between them.
-        assert_eq!(lights.len(), 3, "{lights:?}");
+        let Line { lights, signs } = &level.lights()[&button];
+        // Two straight pieces, the corner between them, and the way up.
+        assert_eq!(lights.len(), 4, "{lights:?}");
         assert_eq!(
             lights.iter().filter(|light| light.axis.is_none()).count(),
             1
         );
-        assert!(lights.iter().all(|light| light.side == Side::Down));
-        // The wall is at the end of the sixth block.
-        assert!(lights.iter().any(|light| light.max[0] == 6 * 128));
+        // On the wall of the exit, in the block beside it.
+        let sign = Light {
+            side: Side::East,
+            min: [768, 308, 64],
+            max: [768, 340, 96],
+            axis: None,
+        };
+        assert_eq!(*signs, [sign]);
+        assert!(
+            lights
+                .iter()
+                .any(|light| light.min == [768, 320, 0] && light.max == [768, 328, 64])
+        );
         for light in lights {
             if let Some(axis) = light.axis {
                 // The dots repeat every eight units.
@@ -323,13 +441,41 @@ mod tests {
                 level.set_element(floor, Some(dropped));
             }
         }
-        let lights = &level.lights()[&button];
+        let lights = &level.lights()[&button].lights;
         let sides: BTreeSet<Side> = lights.iter().map(|light| light.side).collect();
         assert!(sides.contains(&Side::Down));
         // Whichever way it takes, it never runs over the pedestals.
         for light in lights.iter().filter(|light| light.side == Side::Down) {
             if light.min[2] < 0 {
                 assert!(light.min[1] >= 4 * 128 && light.max[1] <= 5 * 128);
+            }
+        }
+    }
+
+    #[test]
+    fn signs_do_not_cover_each_other() {
+        // As many buttons as lanes, for a door with a room on each side.
+        let mut level = Level::room("test", [6, 6, 3]);
+        level.open_cell(Cell::new(6, 2, 0));
+        level.open_cell(Cell::new(7, 2, 0));
+        let floor = |x, y| Face {
+            cell: Cell::new(x, y, 0),
+            side: Side::Down,
+        };
+        let door = floor(6, 2);
+        level.set_element(door, Some(Element::new(ElementKind::Door, Facing::East)));
+        for y in 0..5 {
+            let element = Element::new(ElementKind::FloorButton, Facing::East);
+            level.set_element(floor(1, y), Some(element));
+            assert!(level.toggle_connection(floor(1, y), door));
+        }
+        let lines = level.lights();
+        let signs: Vec<_> = lines.values().flat_map(|line| &line.signs).collect();
+        assert_eq!(signs.len(), 5);
+        for (index, a) in signs.iter().enumerate() {
+            for b in &signs[index + 1..] {
+                let apart = (0..3).any(|axis| (a.min[axis] - b.min[axis]).abs() >= SIGN_SPACE);
+                assert!(a.side != b.side || apart, "{a:?} {b:?}");
             }
         }
     }
@@ -348,12 +494,14 @@ mod tests {
             level.set_element(face, Some(Element::new(kind, Facing::East)));
         }
         level.toggle_connection(button, exit);
-        let lights = &level.lights()[&button];
+        let lights = &level.lights()[&button].lights;
+        // Only the ones along the floor of the corridor.
         let ends: Vec<_> = lights
             .iter()
+            .filter(|light| light.side == Side::Down && light.axis == Some(0))
             .map(|light| light.max[0] / BLOCK_SIZE)
             .collect();
-        assert_eq!(ends, [7, 15, 23, 31, 39, 40]);
+        assert_eq!(ends, [7, 15, 23, 31, 39, 39]);
     }
 
     #[test]
@@ -366,8 +514,8 @@ mod tests {
         assert!(level.place(second, Element::new(ElementKind::FloorButton, Facing::East)));
         assert!(level.toggle_connection(second, exit));
         let lights = level.lights();
-        for a in &lights[&first] {
-            for b in &lights[&second] {
+        for a in &lights[&first].lights {
+            for b in &lights[&second].lights {
                 // Lines may cross, but not run over each other.
                 let overlap = [0, 1, 2].map(|i| a.max[i].min(b.max[i]) - a.min[i].max(b.min[i]));
                 let covered = a.side == b.side && overlap.iter().all(|size| *size >= 0);

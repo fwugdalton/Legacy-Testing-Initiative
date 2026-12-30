@@ -157,6 +157,27 @@ pub fn light_strip(light: &Light, color: [f32; 4]) -> [ColorVertex; 6] {
     })
 }
 
+/// Draws the front of a sign, `depth` units away from its wall. `place` is the
+/// square it takes on the wall.
+#[must_use]
+pub fn sign(place: &Light, depth: i32, material: u32) -> [SurfaceVertex; 6] {
+    let color = [1.0; 4];
+    let away = IVec3::from(place.side.normal()).as_vec3() * -(depth as f32 / BLOCK_SIZE as f32);
+    let corners = light_strip(place, color).map(|vertex| vertex.position + away);
+    let right = IVec3::from(place.side.normal()).as_vec3().cross(Vec3::Z);
+    let middle = (corners[0] + corners[2]) / 2.0;
+    let size = (place.max[2] - place.min[2]) as f32 / BLOCK_SIZE as f32;
+    corners.map(|position| {
+        let from_middle = (position - middle) / size;
+        SurfaceVertex {
+            position,
+            uv: Vec2::new(from_middle.dot(right) + 0.5, 0.5 - from_middle.z),
+            material,
+            light: 1.0,
+        }
+    })
+}
+
 /// Space an element takes in the room, by its two corners. It is what the mouse
 /// can grab, and what is drawn if the models of the game are not available.
 #[must_use]

@@ -75,8 +75,11 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
     let mut overlays = Vec::new();
     for (button, line) in level.lights() {
         let name = format!("{}_{}", names[&button], prefab::LIGHTS);
-        for light in line {
+        for light in line.lights {
             overlays.push(lights::overlay(&light, &name, &brushes, &mut ids));
+        }
+        for place in line.signs {
+            overlays.extend(lights::sign(&place, &name, &mut ids));
         }
     }
 
@@ -216,7 +219,7 @@ fn normal([a, b, c]: [[i32; 3]; 3]) -> [i32; 3] {
 }
 
 /// Writes one side of a solid. `side` chooses the direction of the texture.
-fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
+pub fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
     let (u_axis, v_axis) = match side {
         Side::Up | Side::Down => ("1 0 0", "0 -1 0"),
         Side::East | Side::West => ("0 1 0", "0 0 -1"),
@@ -239,7 +242,7 @@ fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mu
 ///
 /// They must turn clockwise when seen from outside the brush, otherwise `vbsp`
 /// takes the inside for the outside.
-const fn side_points(brush: &Brush, side: Side) -> [[i32; 3]; 3] {
+pub const fn side_points(brush: &Brush, side: Side) -> [[i32; 3]; 3] {
     let [x0, y0, z0] = brush.min;
     let [x1, y1, z1] = brush.max;
     match side {

@@ -63,7 +63,13 @@ impl Level {
             element.kind.is_activator() && self.connected(*face).next().is_none()
         });
         problems.extend(idle.map(|(face, element)| Problem::Unconnected(face, element.kind)));
-        if self.lights().values().map(Vec::len).sum::<usize>() > MAX_LIGHTS {
+        if self
+            .lights()
+            .values()
+            .map(|line| line.lights.len())
+            .sum::<usize>()
+            > MAX_LIGHTS
+        {
             problems.push(Problem::TooManyLights);
         }
         let has_exit = self.elements().any(|(_, e)| e.kind == ElementKind::Exit);

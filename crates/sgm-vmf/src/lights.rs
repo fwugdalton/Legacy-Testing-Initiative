@@ -6,11 +6,25 @@
 use sgm_level::{Light, Side};
 
 use crate::brush::Brush;
-use crate::export::{Ids, entity};
+use crate::export::{Ids, entity, side_node, side_points};
 use crate::keyvalues::Node;
+use crate::material;
+use crate::prefab::Model;
 
 /// Length of line one repetition of the texture covers, in Source units.
 const TEXTURE_LENGTH: i32 = 32;
+
+/// Shows a cross, or a check mark while the button is down.
+pub const SIGN: &str = "SIGNAGE/SIGNAGE_DOORSTATE";
+
+/// Edge of a sign.
+const SIGN_EDGE: &str = "SIGNAGE/SIGNAGE_BORDER";
+
+/// How far a sign stands out from the wall.
+pub const SIGN_DEPTH: i32 = 4;
+
+/// Pixels of the texture of a sign for each unit.
+const SIGN_PIXELS: i32 = 4;
 
 /// Writes one piece of a line. `brushes` are the solids of the world, each with
 /// the identifier of its first side.
@@ -61,6 +75,85 @@ pub fn overlay(light: &Light, name: &str, brushes: &[(Brush, u32)], ids: &mut Id
         .with("fademaxdist", 0)
 }
 
+/// Frame around a sign, given by the square it takes on the wall.
+#[must_use]
+pub fn sign_frame(place: &Light) -> Model {
+    let normal = place.side.opposite().normal();
+    let yaw = match place.side.opposite() {
+        Side::North => 90,
+        Side::West => 180,
+        Side::South => 270,
+        _ => 0,
+    };
+    Model {
+        path: "models/props/sign_frame01/sign_frame01.mdl",
+        skin: 0,
+        origin: [0, 1, 2].map(|axis| {
+            i32::midpoint(place.min[axis], place.max[axis]) + normal[axis] * SIGN_DEPTH
+        }),
+        angles: [0, yaw, 0],
+    }
+}
+
+/// Writes a sign and its frame. It has the name of the line, so that both change
+/// together.
+pub fn sign(place: &Light, name: &str, ids: &mut Ids) -> [Node; 2] {
+    let front = place.side.opposite();
+    let mut brush = Brush::plain(place.min, place.max, SIGN_EDGE);
+    for axis in 0..3 {
+        match front.normal()[axis] {
+            1 => brush.max[axis] += SIGN_DEPTH,
+            -1 => brush.min[axis] -= SIGN_DEPTH,
+            _ => {}
+        }
+    }
+    let middle = [0, 1, 2].map(|axis| i32::midpoint(place.min[axis], place.max[axis]));
+    let node = entity("func_brush", middle, ids)
+        .with("targetname", name)
+        .with("StartDisabled", 0)
+        .with("Solidity", 0)
+        .with("spawnflags", 2);
+    let solid = Node::new("solid").with("id", ids.next());
+    let sides = Side::ALL.map(|side| {
+        let points = side_points(&brush, side);
+        if side == front {
+            let [u, v] = sign_axes(place);
+            side_node(points, side, SIGN, ids)
+                .replace("uaxis", u)
+                .replace("vaxis", v)
+        } else if side == place.side {
+            side_node(points, side, material::NODRAW, ids)
+        } else {
+            side_node(points, side, SIGN_EDGE, ids)
+        }
+    });
+    let frame = sign_frame(place);
+    let [_, yaw, _] = frame.angles;
+    let frame = entity("prop_static", frame.origin, ids)
+        .with("angles", format_args!("0 {yaw} 0"))
+        .with("model", frame.path)
+        .with("skin", frame.skin)
+        .with("solid", 6);
+    [node.with_children([solid.with_children(sides)]), frame]
+}
+
+/// Position of the texture on the front of a sign: it goes from left to right
+/// for who looks at the wall, and from top to bottom.
+fn sign_axes(place: &Light) -> [String; 2] {
+    let [x, y, _] = place.side.normal();
+    let right = [y, -x];
+    // The left edge is the one with the smallest value along that direction.
+    let along = |corner: [i32; 3]| corner[0] * right[0] + corner[1] * right[1];
+    let left = along(place.min).min(along(place.max));
+    let size = (place.max[2] - place.min[2]) * SIGN_PIXELS;
+    let shift = |start: i32| (-start * SIGN_PIXELS).rem_euclid(size);
+    let scale = material::TEXTURE_SCALE;
+    [
+        format!("[{} {} 0 {}] {scale}", right[0], right[1], shift(left)),
+        format!("[0 0 -1 {}] {scale}", shift(-place.max[2])),
+    ]
+}
+
 /// Identifiers of the brush sides a piece lies on.
 fn sides_under(light: &Light, brushes: &[(Brush, u32)]) -> Vec<String> {
     let facing = light.side.opposite();
@@ -84,6 +177,24 @@ fn sides_under(light: &Light, brushes: &[(Brush, u32)]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signs_are_not_mirrored() {
+        // The sign of testchmb_a_02, on a wall seen by who looks east.
+        let place = Light {
+            side: Side::East,
+            min: [256, 268, 64],
+            max: [256, 300, 96],
+            axis: None,
+        };
+        // The left edge, at 300, and the top must give a multiple of 128.
+        let [u, v] = sign_axes(&place);
+        assert_eq!(u, "[0 -1 0 48] 0.25");
+        assert_eq!(v, "[0 0 -1 0] 0.25");
+        assert_eq!((-300 * 4 + 48) % 128, 0);
+        assert_eq!(sign_frame(&place).origin, [252, 284, 80]);
+        assert_eq!(sign_frame(&place).angles, [0, 180, 0]);
+    }
 
     #[test]
     fn overlays_know_what_is_under_them() {

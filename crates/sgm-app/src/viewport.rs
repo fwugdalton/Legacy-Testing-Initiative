@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use sgm_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, Light, MAX_COORDINATE, Side,
+    Cell, Document, Element, ElementKind, Face, Facing, Level, Line, MAX_COORDINATE, Side,
 };
 use sgm_render::glam::{Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
@@ -110,7 +110,7 @@ pub struct Viewport {
     /// Where the element being dragged would land, and whether it fits there.
     landing: Option<(Face, bool)>,
     /// Lines of lights of the level on screen, by the button they start at.
-    lights: BTreeMap<Face, Vec<Light>>,
+    lights: BTreeMap<Face, Line>,
     /// Element waiting for a click on another one to connect to.
     connecting: Option<Face>,
 }
@@ -194,6 +194,9 @@ impl Viewport {
             if let Some(library) = &self.library {
                 for (face, element) in level.elements() {
                     vertices.extend(library.element(level, face, element));
+                }
+                for sign in self.lights.values().flat_map(|line| &line.signs) {
+                    vertices.extend(library.sign(sign));
                 }
             }
             screen.renderer.set_surfaces(&vertices);
@@ -537,7 +540,9 @@ impl Viewport {
                     .connected(*button)
                     .any(|to| self.selection.contains(&to));
             let color = LIGHT_COLORS[usize::from(selected)];
-            for light in line {
+            // Without the game, the signs are plain squares.
+            let signs = line.signs.iter().filter(|_| self.library.is_none());
+            for light in line.lights.iter().chain(signs) {
                 vertices.extend(sgm_render::light_strip(light, color));
             }
         }

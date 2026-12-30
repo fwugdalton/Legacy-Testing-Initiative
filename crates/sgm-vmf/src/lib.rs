@@ -13,5 +13,6 @@ mod material;
 mod prefab;
 
 pub use export::{ExportError, export};
+pub use lights::{SIGN, SIGN_DEPTH, sign_frame};
 pub use material::{SURFACE_MATERIALS, for_surface as material_name};
 pub use prefab::{Look, Model, Panel, look};

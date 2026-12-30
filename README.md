@@ -13,8 +13,9 @@ Testing Initiative editor from the second game.
 Stage 5 of 7: connections. You can shape a room, choose which faces accept
 portals, add the entrance, the exit, doors, floor buttons, cubes, cube droppers
 and portal gun pedestals, choose which button opens which door, and play the
-result in Portal. A line of lights goes from each button to what it opens, and
-changes color while the button is down.
+result in Portal. A line of lights goes from each button to a sign beside the
+door it opens. While the button is down, the line changes color and the sign
+changes from a cross to a check mark.
 
 ## Requirements
 

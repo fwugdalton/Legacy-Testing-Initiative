@@ -9,10 +9,12 @@
 //! element looks. For elements on walls, X goes into the wall and zero is the
 //! height of the floor.
 
-use sgm_level::{BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Side, StartingGun};
+use sgm_level::{
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Side, StartingGun, Surface,
+};
 
 use crate::brush::Brush;
-use crate::export::{Ids, entity, solid};
+use crate::export::{Ids, entity, prism, solid};
 use crate::keyvalues::Node;
 use crate::material;
 
@@ -33,6 +35,34 @@ const LAMP: [(&str, &str); 4] = [
 /// Distance the exit elevator goes up. The shaft ends right above it.
 const RIDE: i32 = 184;
 
+/// Half of the wall around a door, by the corners of its pieces: distance to the
+/// middle and height. The round frame of the door covers the inner edge.
+const ARCH: [&[[i32; 2]]; 3] = [
+    &[[44, 0], [64, 0], [64, 44]],
+    &[[64, 44], [64, 92], [42, 92]],
+    &[[42, 92], [64, 92], [64, 128], [0, 128], [0, 108]],
+];
+
+/// A flat piece of wall that is part of an element.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Panel {
+    /// Corners in Source units. The outline is convex.
+    pub corners: Vec<[i32; 3]>,
+    /// Direction it faces.
+    pub side: Side,
+    /// What covers it.
+    pub surface: Surface,
+}
+
+/// What an element looks like, for showing it outside the game.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Look {
+    /// Models of the game.
+    pub models: Vec<Model>,
+    /// Pieces of wall.
+    pub panels: Vec<Panel>,
+}
+
 /// A model that is part of an element, placed in the world.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
@@ -51,12 +81,10 @@ pub struct Model {
 pub struct Parts {
     /// Boxes to dig out of the solid blocks, by their two corners.
     pub holes: Vec<[[i32; 3]; 2]>,
-    /// Extra solids of the world.
-    pub world: Vec<Brush>,
     /// Entities.
     pub entities: Vec<Node>,
-    /// Models among those entities.
-    models: Vec<Model>,
+    /// What can be seen of those entities.
+    look: Look,
 }
 
 /// Builds every element of a level.
@@ -76,6 +104,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             parts: &mut parts,
             origin: origin(face),
             yaw: yaw(level, face, element),
+            wall: level.surface(face),
             prefix: format!("e{index}"),
         }
         .element(element.kind, level.starting_gun, &doors);
@@ -99,19 +128,20 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
     parts
 }
 
-/// Models of one element, for showing it outside the game.
+/// Returns what one element looks like.
 #[must_use]
-pub fn models(level: &Level, face: Face, element: Element) -> Vec<Model> {
+pub fn look(level: &Level, face: Face, element: Element) -> Look {
     let mut parts = Parts::default();
     Builder {
         ids: &mut Ids::default(),
         parts: &mut parts,
         origin: origin(face),
         yaw: yaw(level, face, element),
+        wall: level.surface(face),
         prefix: String::new(),
     }
     .element(element.kind, StartingGun::None, &[]);
-    parts.models
+    parts.look
 }
 
 /// Tells whether the element reacts to cubes only.
@@ -171,6 +201,8 @@ struct Builder<'a> {
     parts: &'a mut Parts,
     origin: [i32; 3],
     yaw: i32,
+    /// Surface of the face the element is on.
+    wall: Surface,
     /// Start of the names of the entities, unique for each element.
     prefix: String,
 }
@@ -183,11 +215,7 @@ impl Builder<'_> {
             ElementKind::Entrance => self.entrance(gun),
             ElementKind::Exit => self.exit(),
             ElementKind::Door => {
-                self.door(0);
-                // Closes the gap between the frame and the ceiling.
-                let [min, max] = self.area([-8, -64, 104], [8, 64, 128]);
-                let metal = "METAL/METALWALL048B";
-                self.parts.world.push(Brush::plain(min, max, metal));
+                self.door(0, [Surface::Portal; 2]);
             }
             ElementKind::FloorButton => self.button(doors),
             ElementKind::Cube => self.cube([0, 0, 21], 0),
@@ -263,7 +291,7 @@ impl Builder<'_> {
         at: [i32; 3],
         angles: [i32; 3],
     ) -> Node {
-        self.parts.models.push(Model {
+        self.parts.look.models.push(Model {
             path,
             skin,
             origin: self.at(at),
@@ -388,11 +416,9 @@ impl Builder<'_> {
 
     /// Door, short corridor and elevator that ends the level.
     fn exit(&mut self) {
-        // The frame of the door hides the lower ceiling around it.
-        self.dig([0, -64, 0], [32, 64, 104]);
-        self.dig([32, -64, 0], [192, 64, 128]);
+        self.dig([0, -64, 0], [192, 64, 128]);
         self.dig([224, -96, 192], [416, 96, 368]);
-        self.door(16);
+        self.door(16, [self.wall, Surface::NoPortal]);
         self.elevator(128);
         self.lamp([104, 0, 112]);
 
@@ -501,8 +527,44 @@ impl Builder<'_> {
         }
     }
 
-    /// Sliding door in its frame, at `x`.
-    fn door(&mut self, x: i32) {
+    /// Wall that fills the space between the frame of a door, at `x`, and the
+    /// opening it is in. It has one surface for each side.
+    fn arch(&mut self, x: i32, surfaces: [Surface; 2]) {
+        let forward = match self.yaw {
+            90 => Side::North,
+            180 => Side::West,
+            270 => Side::South,
+            _ => Side::East,
+        };
+        let materials = surfaces.map(|surface| material::for_surface(surface, forward));
+        let mut solids = Vec::new();
+        for (outline, mirror) in ARCH.iter().flat_map(|piece| [(piece, 1), (piece, -1)]) {
+            let ends = [x - 16, x + 16].map(|x| -> Vec<[i32; 3]> {
+                let corners = outline.iter();
+                corners.map(|[y, z]| self.at([x, y * mirror, *z])).collect()
+            });
+            solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+            let sides = [forward.opposite(), forward];
+            for ((corners, side), surface) in ends.into_iter().zip(sides).zip(surfaces) {
+                self.parts.look.panels.push(Panel {
+                    corners,
+                    side,
+                    surface,
+                });
+            }
+        }
+        // Without an origin, because it becomes part of the world.
+        let node = Node::new("entity")
+            .with("id", self.ids.next())
+            .with("classname", "func_detail")
+            .with_children(solids);
+        self.add(node);
+    }
+
+    /// Sliding door in its frame, at `x`, with a surface for each side of the
+    /// wall around it.
+    fn door(&mut self, x: i32, surfaces: [Surface; 2]) {
+        self.arch(x, surfaces);
         self.scenery(
             "models/props/door_01_frame_wide_reference.mdl",
             [x, 0, 0],
@@ -671,7 +733,7 @@ impl Builder<'_> {
         let template = self.name("template");
         self.cube([0, 0, 200], 0);
         // Hidden above the ceiling, so the editor has nothing to show.
-        self.parts.models.pop();
+        self.parts.look.models.pop();
         let node = self
             .point("point_template", [0, 0, 200])
             .with("targetname", &template)

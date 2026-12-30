@@ -73,6 +73,40 @@ fn corners(face: Face) -> [Vec3; 4] {
 /// Order of the corners in the two triangles of a square.
 const TRIANGLES: [usize; 6] = [0, 1, 2, 0, 2, 3];
 
+/// Texture coordinates of a point of the level, in the same directions the map
+/// generator writes in the VMF.
+const fn texture_position(side: Side, p: Vec3) -> Vec2 {
+    match side {
+        Side::Up | Side::Down => Vec2::new(p.x, -p.y),
+        Side::East | Side::West => Vec2::new(p.y, -p.z),
+        Side::North | Side::South => Vec2::new(p.x, -p.z),
+    }
+}
+
+/// Builds a flat piece of wall that faces `side`. The corners use the units of
+/// the engine and form a convex outline, in any order of turning.
+#[must_use]
+pub fn panel(corners: &[[i32; 3]], side: Side, surface: Surface) -> Vec<SurfaceVertex> {
+    let facing = IVec3::from_array(side.normal()).as_vec3();
+    let points: Vec<Vec3> = corners
+        .iter()
+        .map(|corner| IVec3::from_array(*corner).as_vec3() / BLOCK_SIZE as f32)
+        .collect();
+    let mut vertices = Vec::new();
+    for index in 2..points.len() {
+        let [a, b, c] = [points[0], points[index - 1], points[index]];
+        let visible = (b - a).cross(c - a).dot(facing) > 0.0;
+        let triangle = if visible { [a, b, c] } else { [a, c, b] };
+        vertices.extend(triangle.map(|p| SurfaceVertex {
+            position: p,
+            uv: texture_position(side, p),
+            material: material_index(surface, side.opposite()),
+            light: light(side.opposite()),
+        }));
+    }
+    vertices
+}
+
 /// Builds the visible faces of a level.
 #[must_use]
 pub fn surfaces(level: &Level, faces: &[Face]) -> Vec<SurfaceVertex> {
@@ -84,12 +118,7 @@ pub fn surfaces(level: &Level, faces: &[Face]) -> Vec<SurfaceVertex> {
             let p = corners[i];
             SurfaceVertex {
                 position: p,
-                // The same directions the map generator writes in the VMF.
-                uv: match face.side {
-                    Side::Up | Side::Down => Vec2::new(p.x, -p.y),
-                    Side::East | Side::West => Vec2::new(p.y, -p.z),
-                    Side::North | Side::South => Vec2::new(p.x, -p.z),
-                },
+                uv: texture_position(face.side, p),
                 material,
                 light: light(face.side),
             }
@@ -249,6 +278,19 @@ mod tests {
         for triangle in vertices.chunks(3) {
             let points = [0, 1, 2].map(|i| triangle[i].position);
             assert!(front(points).dot(points[0] - center) > 0.0);
+        }
+    }
+
+    #[test]
+    fn panels_are_visible_from_the_side_they_face() {
+        let corners = [[0, 0, 0], [0, 128, 0], [0, 128, 128], [0, 0, 128]];
+        for side in [Side::East, Side::West] {
+            let vertices = panel(&corners, side, Surface::Portal);
+            assert_eq!(vertices.len(), 6);
+            for triangle in vertices.chunks(3) {
+                let facing = front([0, 1, 2].map(|i| triangle[i].position));
+                assert_eq!(facing.x.signum(), side.normal()[0] as f32);
+            }
         }
     }
 

@@ -40,7 +40,8 @@ impl Brush {
             return vec![self];
         }
         let mut pieces = Vec::new();
-        // Each step cuts off what sticks out of the hole on one side.
+        // Each step cuts off what sticks out of the hole on one side. Both sides
+        // of the cut are covered, because a later hole may remove one of them.
         let mut rest = self;
         for axis in 0..3 {
             let (positive, negative) = (axis * 2, axis * 2 + 1);
@@ -51,6 +52,8 @@ impl Brush {
                     material::for_surface(Surface::NoPortal, Side::ALL[positive]);
                 pieces.push(piece);
                 rest.min[axis] = min[axis];
+                rest.sides[negative] =
+                    material::for_surface(Surface::NoPortal, Side::ALL[negative]);
             }
             if rest.max[axis] > max[axis] {
                 let mut piece = rest.clone();
@@ -59,6 +62,8 @@ impl Brush {
                     material::for_surface(Surface::NoPortal, Side::ALL[negative]);
                 pieces.push(piece);
                 rest.max[axis] = max[axis];
+                rest.sides[positive] =
+                    material::for_surface(Surface::NoPortal, Side::ALL[positive]);
             }
         }
         pieces
@@ -100,6 +105,16 @@ impl From<Blocks> for Brush {
 pub fn build(level: &Level, holes: &[[[i32; 3]; 2]]) -> Vec<Brush> {
     let mut brushes: Vec<Brush> = merged(level).into_iter().map(Brush::from).collect();
     for [min, max] in holes {
+        // What was hidden may become a side of the hole.
+        for brush in &mut brushes {
+            if (0..3).all(|axis| brush.min[axis] <= max[axis] && brush.max[axis] >= min[axis]) {
+                for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+                    if *material == material::NODRAW {
+                        *material = material::for_surface(Surface::NoPortal, side);
+                    }
+                }
+            }
+        }
         brushes = brushes
             .into_iter()
             .flat_map(|brush| brush.dig(*min, *max))
@@ -261,6 +276,36 @@ mod tests {
     #[test]
     fn plain_room_needs_only_six_brushes() {
         assert_eq!(build(&Level::room("test", [5, 4, 3]), &[]).len(), 6);
+    }
+
+    #[test]
+    fn holes_have_no_invisible_sides() {
+        // Two holes that share a side, like a passage and its elevator shaft,
+        // and that also end where the blocks do.
+        let level = Level::room("test", [3, 3, 2]);
+        let holes = [
+            [[-64, 128, 0], [0, 256, 128]],
+            [[-100, 100, 0], [-64, 280, 128]],
+        ];
+        for brush in build(&level, &holes) {
+            for (material, side) in brush.sides.iter().zip(Side::ALL) {
+                // A thin layer outside this side of the brush.
+                let (mut min, mut max) = (brush.min, brush.max);
+                let axis = (0..3).find(|axis| side.normal()[*axis] != 0).unwrap();
+                if side.normal()[axis] > 0 {
+                    (min[axis], max[axis]) = (max[axis], max[axis] + 1);
+                } else {
+                    (min[axis], max[axis]) = (min[axis] - 1, min[axis]);
+                }
+                let exposed = holes.iter().any(|hole| {
+                    (0..3).all(|axis| min[axis] < hole[1][axis] && max[axis] > hole[0][axis])
+                });
+                assert!(
+                    !exposed || *material != material::NODRAW,
+                    "{brush:?} {side:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -46,7 +46,7 @@ fn every_element_has_readable_models() {
         // Doors need a corridor, but their models do not.
         let face = place.copied().unwrap_or(faces[0]);
         level.set_element(face, None);
-        for model in sgm_vmf::models(&level, face, element) {
+        for model in sgm_vmf::look(&level, face, element).models {
             let meshes = files.model(model.path, model.skin).unwrap();
             let vertices = meshes.iter().flat_map(|mesh| &mesh.vertices);
             // The largest one is the elevator shaft.
@@ -54,6 +54,12 @@ fn every_element_has_readable_models() {
                 .flat_map(|vertex| vertex.position)
                 .fold(0.0f32, |limit, number| limit.max(number.abs()));
             assert!((10.0..400.0).contains(&limit), "{}: {limit}", model.path);
+            if model.path.contains("door_reference") {
+                // The leaves are thin along the way through the door.
+                let vertices = meshes.iter().flat_map(|mesh| &mesh.vertices);
+                let depth = vertices.map(|vertex| vertex.position[0].abs());
+                assert!(depth.fold(0.0f32, f32::max) < 20.0, "{}", model.path);
+            }
             for mesh in &meshes {
                 assert_eq!(mesh.vertices.len() % 3, 0);
                 files.texture(&mesh.material).unwrap();

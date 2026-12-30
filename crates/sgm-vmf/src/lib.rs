@@ -13,4 +13,4 @@ mod prefab;
 
 pub use export::{ExportError, export};
 pub use material::{SURFACE_MATERIALS, for_surface as material_name};
-pub use prefab::{Model, models};
+pub use prefab::{Look, Model, Panel, look};

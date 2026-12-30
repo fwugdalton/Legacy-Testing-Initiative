@@ -39,7 +39,7 @@ impl Library {
         };
         for kind in ElementKind::ALL {
             let facing = Facing::East;
-            for model in sgm_vmf::models(&level, face, Element { kind, facing }) {
+            for model in sgm_vmf::look(&level, face, Element { kind, facing }).models {
                 if library.models.contains_key(&(model.path, model.skin)) {
                     continue;
                 }
@@ -62,10 +62,14 @@ impl Library {
         Ok(library)
     }
 
-    /// Triangles of the models of an element.
+    /// Triangles of an element.
     pub fn element(&self, level: &Level, face: Face, element: Element) -> Vec<SurfaceVertex> {
         let mut vertices = Vec::new();
-        for model in sgm_vmf::models(level, face, element) {
+        let look = sgm_vmf::look(level, face, element);
+        for panel in look.panels {
+            vertices.extend(sgm_render::panel(&panel.corners, panel.side, panel.surface));
+        }
+        for model in look.models {
             for (material, mesh) in self
                 .models
                 .get(&(model.path, model.skin))

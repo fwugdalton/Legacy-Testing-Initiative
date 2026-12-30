@@ -2,8 +2,8 @@
 //!
 //! A model is split in three files: `.mdl` has the structure, `.vvd` has the
 //! vertices and `.vtx` has the triangles. The layouts follow the public
-//! `studio.h` and `optimize.h` of the Source SDK. Animations are ignored, so
-//! the model is shown in the pose it was built in.
+//! `studio.h` and `optimize.h` of the Source SDK. The model is shown in the
+//! first pose of its first animation, which is the idle one.
 
 use crate::bytes::Reader;
 
@@ -52,7 +52,11 @@ pub fn decode(mdl: &[u8], vvd: &[u8], vtx: &[u8], skin: usize) -> Option<Vec<Mod
     if mdl.get(..4)? != b"IDST" || vvd.get(..4)? != b"IDSV" {
         return None;
     }
-    let vertices = vertices(vvd)?;
+    let pose = Pose::read(mdl)?;
+    let vertices: Vec<_> = vertices(vvd)?
+        .into_iter()
+        .map(|vertex| pose.apply(vertex))
+        .collect();
     let materials = materials(mdl, skin)?;
     let mut meshes = Vec::new();
     // The two files describe the same tree: parts, models and meshes.
@@ -89,6 +93,116 @@ pub fn decode(mdl: &[u8], vvd: &[u8], vtx: &[u8], skin: usize) -> Option<Vec<Mod
         }
     }
     Some(meshes)
+}
+
+/// How the idle animation places a model, compared to how it was built. Most
+/// models that can move were built turned to another side.
+///
+/// shortcut: only the root bone counts, which moves the model as a whole. Read
+/// every bone when a model bends in its idle animation.
+struct Pose {
+    /// Takes a point to the space of the bone, one row for each axis.
+    to_bone: [[f32; 4]; 3],
+    /// Rotation of the bone, as a quaternion with the real part at the end.
+    rotation: [f32; 4],
+    /// Position of the bone.
+    position: [f32; 3],
+}
+
+impl Pose {
+    /// Reads the pose of the root bone.
+    fn read(mdl: &[u8]) -> Option<Self> {
+        let bone = Reader::at(mdl, 160).size()?;
+        let mut pose = Self {
+            position: floats(Reader::at(mdl, bone.checked_add(32)?))?,
+            rotation: floats(Reader::at(mdl, bone + 44))?,
+            to_bone: [
+                floats(Reader::at(mdl, bone + 96))?,
+                floats(Reader::at(mdl, bone + 112))?,
+                floats(Reader::at(mdl, bone + 128))?,
+            ],
+        };
+        let [animations, first] = pair(mdl, 180)?;
+        if animations == 0 {
+            return Some(pose);
+        }
+        let [block, start] = pair(mdl, first + 52)?;
+        let mut data = Reader::at(mdl, first + start);
+        // Other blocks are in another file. None of the elements needs them.
+        if block == 0 && data.u8()? == 0 {
+            let flags = data.u8()?;
+            data.u16()?;
+            if flags & 0x02 != 0 {
+                pose.rotation = quaternion_48([data.u16()?, data.u16()?, data.u16()?]);
+            } else if flags & 0x20 != 0 {
+                let low = u64::from(data.u32()?);
+                pose.rotation = quaternion_64(low | u64::from(data.u32()?) << 32);
+            }
+        }
+        Some(pose)
+    }
+
+    /// Moves a vertex to its place.
+    fn apply(&self, vertex: ModelVertex) -> ModelVertex {
+        let to_bone = |[x, y, z]: [f32; 3], w: f32| {
+            self.to_bone
+                .map(|[a, b, c, d]| a.mul_add(x, b.mul_add(y, c.mul_add(z, d * w))))
+        };
+        let turned = rotate(self.rotation, to_bone(vertex.position, 1.0));
+        ModelVertex {
+            position: [0, 1, 2].map(|axis| turned[axis] + self.position[axis]),
+            normal: rotate(self.rotation, to_bone(vertex.normal, 0.0)),
+            uv: vertex.uv,
+        }
+    }
+}
+
+/// Reads some decimal numbers.
+fn floats<const N: usize>(mut reader: Reader) -> Option<[f32; N]> {
+    let mut numbers = [0.0; N];
+    for number in &mut numbers {
+        *number = f32::from_bits(reader.u32()?);
+    }
+    Some(numbers)
+}
+
+/// Turns a vector by a quaternion.
+fn rotate([x, y, z, w]: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let axis = [x, y, z];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let inner = cross(axis, v);
+    let outer = cross(axis, [0, 1, 2].map(|i| inner[i] + w * v[i]));
+    [0, 1, 2].map(|i| v[i] + 2.0 * outer[i])
+}
+
+/// Finds the real part, which the packed formats leave out except for its sign.
+fn complete([x, y, z]: [f32; 3], negative: bool) -> [f32; 4] {
+    let w = (1.0 - x * x - y * y - z * z).max(0.0).sqrt();
+    [x, y, z, if negative { -w } else { w }]
+}
+
+/// Unpacks a rotation stored in 48 bits.
+fn quaternion_48([x, y, z]: [u16; 3]) -> [f32; 4] {
+    let unpack = |bits: u16, half: f32| (f32::from(bits) - half) / half;
+    let vector = [
+        unpack(x, 32768.0),
+        unpack(y, 32768.0),
+        unpack(z & 0x7fff, 16384.0),
+    ];
+    complete(vector, z & 0x8000 != 0)
+}
+
+/// Unpacks a rotation stored in 64 bits.
+fn quaternion_64(bits: u64) -> [f32; 4] {
+    // 21 bits always fit exactly in a decimal number.
+    let unpack = |shift: u32| ((bits >> shift & 0x1f_ffff) as f32 - 1_048_576.0) / 1_048_576.5;
+    complete([unpack(0), unpack(21), unpack(42)], bits >> 63 != 0)
 }
 
 /// Reads two numbers in a row: usually the size and the place of a list.
@@ -175,6 +289,22 @@ fn triangles(vtx: &[u8], mesh_at: usize) -> Option<Vec<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_rotations_turn_the_axes() {
+        // Both formats with the rotation that most models of the game have,
+        // which takes X to Y, Y to Z and Z to X.
+        let half = (1_048_576 + 524_288) as u64;
+        for rotation in [
+            quaternion_48([0xbfff, 0xbfff, 0x6000]),
+            quaternion_64(half | half << 21 | half << 42),
+        ] {
+            let turned = rotate(rotation, [1.0, 2.0, 3.0]);
+            for (found, expected) in turned.into_iter().zip([3.0, 1.0, 2.0]) {
+                assert!((found - expected).abs() < 0.001, "{turned:?}");
+            }
+        }
+    }
 
     #[test]
     fn damaged_files_are_refused() {

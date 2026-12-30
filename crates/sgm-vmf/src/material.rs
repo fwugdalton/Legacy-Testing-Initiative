@@ -15,14 +15,18 @@ pub const TRIGGER: &str = "TOOLS/TOOLSTRIGGER";
 /// Solid that cannot be seen.
 pub const INVISIBLE: &str = "TOOLS/TOOLSINVISIBLE";
 
+/// Stops the light, and nothing else.
+pub const BLOCK_LIGHT: &str = "TOOLS/TOOLSBLOCKLIGHT";
+
 /// Lamp under the grate of the stairs. The tools make it shine.
 pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
 
 /// Grate one sees through.
 pub const GRATE: &str = "METAL/METALGRATE018";
 
-/// Pillars of machines.
-pub const PILLAR: &str = "METAL/METAL_LIFT001";
+/// Pillars of machines. The original one, `metal_lift001`, only shows reflections,
+/// so it is black in a map without cubemaps.
+pub const PILLAR: &str = "METAL/METALWALL005B";
 
 /// Bottom of steps and platforms.
 pub const PLATE: &str = "METAL/METALWALL060A";

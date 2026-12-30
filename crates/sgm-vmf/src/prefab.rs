@@ -68,12 +68,8 @@ const ARCH: [&[[i32; 2]]; 3] = [
 /// Number of steps of the stairs.
 const STEPS: i32 = 8;
 
-/// Length and height of a step. Together they go up one block in almost two, and
-/// a border of [`PIT_BORDER`] units stays around them.
-const STEP: [i32; 2] = [31, 16];
-
-/// How far the pit under the stairs is from the edges of its blocks.
-const PIT_BORDER: i32 = 4;
+/// Length and height of a step. Together they go up one block in two.
+const STEP: [i32; 2] = [32, 16];
 
 /// How far below the floor the grate and the lamp in that pit are.
 const PIT_DEPTHS: [i32; 2] = [112, 240];
@@ -1250,17 +1246,42 @@ impl Builder<'_> {
     }
     /// Steps level with the floor, which rise over a pit with an orange lamp.
     fn stairs(&mut self) {
-        let start = PIT_BORDER - BLOCK_SIZE / 2;
+        let start = -BLOCK_SIZE / 2;
         let [length, height] = STEP;
         let [grate, lamp] = PIT_DEPTHS;
         let end = start + STEPS * length;
-        self.dig([start, start, -lamp], [end, -start, 0]);
-        let thin = |depth: i32| [[start, start, -depth], [end, -start, 1 - depth]];
-        for (depth, material) in [(grate, material::GRATE), (lamp, material::ORANGE_LAMP)] {
-            let [a, b] = thin(depth);
-            let [min, max] = self.area(a, b);
+        self.dig([start, start, -grate], [end, -start, 0]);
+        // Only the blocks right under the floor have others around them, so the
+        // hole for the lamp needs its own walls.
+        let border = 4;
+        let [low, high] = [start + border, end - border];
+        self.dig([low, low, -lamp], [high, -low, -grate]);
+        // The lamp always shines for the tools, even through the steps. Its light
+        // stays under the blocker, and two that can be turned off replace it.
+        for (z, border, material) in [
+            (-grate, 0, material::GRATE),
+            (-lamp + border, border, material::BLOCK_LIGHT),
+            (-lamp, border, material::ORANGE_LAMP),
+        ] {
+            let [low, high] = [start + border, end - border];
+            let [min, max] = self.area([low, low, z], [high, -low, z + 1]);
             let solid = solid(&Brush::plain(min, max, material), self.ids);
             self.detail(vec![solid]);
+        }
+        // shortcut: the tools take 32 lights with different names, so a level
+        // with more stairs does not compile. Share names if somebody needs it.
+        let glow = self.name("glow");
+        for x in [0, BLOCK_SIZE] {
+            let node = self
+                .point("light", [x, 0, 40 - lamp])
+                .with("targetname", &glow)
+                .with("_light", "218 76 26 1200")
+                .with("_lightHDR", "218 76 26 600")
+                .with("_lightscaleHDR", 1)
+                .with("_quadratic_attn", 1)
+                // Off at the start.
+                .with("spawnflags", 1);
+            self.add(node);
         }
         for step in 1..=STEPS {
             // The tools see them up, which is how the light has to be.
@@ -1284,10 +1305,16 @@ impl Builder<'_> {
                 .with("wait", -1)
                 .with("dmg", 0);
             if step == STEPS {
-                // One sound is enough for all of them.
+                // One sound is enough for all of them. The light is off only while
+                // the steps cover the pit, or it would shine through them.
                 node = node
                     .with("noise1", "apc_engine_start")
                     .with("noise2", "apc_engine_stop");
+                let outputs = [
+                    output("OnClose", &glow, "TurnOn", 0),
+                    output("OnFullyOpen", &glow, "TurnOff", 0),
+                ];
+                node = connect(node, outputs);
             }
             let [min, max] = tread;
             let mut brush = Brush::plain(min, max, material::HAZARD);

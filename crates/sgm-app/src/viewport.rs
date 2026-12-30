@@ -34,6 +34,13 @@ const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
 /// Color of an emancipation grid.
 const GRID_COLOR: [f32; 4] = [0.45, 0.8, 1.0, 0.3];
 
+/// Glass of a platform, without the part that is inside the frame. `top` is the
+/// highest corner of the platform.
+fn inside_frame(top: Vec3) -> [Vec3; 2] {
+    let edge = Vec3::new(0.06, 0.06, 0.0);
+    [top - Vec3::new(1.0, 1.0, 0.03) + edge, top - edge]
+}
+
 /// Color of the pillars of the lifts.
 const PILLAR_COLOR: [f32; 4] = [0.33, 0.35, 0.38, 1.0];
 
@@ -743,7 +750,7 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             let half = Vec3::splat(0.015);
             let beam = [a.min(b) - half, a.max(b) + half];
             let [_, top] = sgm_render::element_box(face, element);
-            let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
+            let glass = inside_frame(top);
             for corners in [beam, glass] {
                 vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
             }
@@ -751,7 +758,7 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
         if element.kind == ElementKind::Lift {
             let [_, top] = sgm_render::element_box(face, element);
             if !element.concrete {
-                let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
+                let glass = inside_frame(top);
                 vertices.extend(sgm_render::solid_box(glass, GRID_COLOR));
             }
             let foot = sgm_render::center(face);

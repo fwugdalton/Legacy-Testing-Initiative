@@ -79,6 +79,7 @@ panel-reach = Distância que avança
 lift-glass = Vidro
 lift-concrete = Parede que aceita portais
 lift-height = Altura a que sobe
+pane-length = Até onde vai
 lift-blocks = { $blocks ->
     [one] { $blocks } bloco
    *[other] { $blocks } blocos
@@ -117,6 +118,8 @@ element-incinerator = Incinerador
 element-turret = Sentinela
 element-rocket-turret = Sentinela de foguetes
 element-security-camera = Câmara de segurança
+element-glass = Vidro
+element-grate = Grade metálica
 fit-entrance = O elevador de entrada precisa de uma parede com chão à frente e de blocos sólidos atrás: 3 de largura, 3 de profundidade e 2 de altura, mais o chão.
 fit-exit = A saída precisa de uma parede com chão à frente e de blocos sólidos atrás: 3 de largura, 4 de profundidade e 3 de altura, mais o chão.
 fit-door = A porta precisa de um corredor com um bloco de largura e um de altura.
@@ -133,6 +136,7 @@ fit-goo = O líquido tóxico precisa de uma face do chão livre com terreno sól
 fit-incinerator = O incinerador precisa de quatro blocos de chão livres em quadrado, com dois blocos sólidos por baixo de cada um.
 fit-floor = Este elemento precisa de uma face do chão livre.
 fit-wall = Este elemento precisa de uma face de parede livre.
+fit-pane = O vidro e as grades precisam de uma face livre. Ficam numa das bordas dela e precisam de blocos livres à frente até onde vão. R muda a borda.
 starting-gun = Portal gun no início
 gun-none = Nenhuma
 gun-blue = Só o portal azul

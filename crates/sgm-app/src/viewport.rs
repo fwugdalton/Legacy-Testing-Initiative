@@ -44,6 +44,11 @@ fn inside_frame(top: Vec3) -> [Vec3; 2] {
     [top - Vec3::new(1.0, 1.0, 0.03) + edge, top - edge]
 }
 
+/// Colors of the frames around glass and grates, and of what is in them.
+const FRAME_COLOR: [f32; 4] = [0.6, 0.62, 0.64, 1.0];
+const GLASS_COLOR: [f32; 4] = [0.55, 0.75, 0.8, 0.3];
+const GRATE_COLOR: [f32; 4] = [0.12, 0.13, 0.14, 0.65];
+
 /// Color of the pillars of the lifts and the panels.
 const PILLAR_COLOR: [f32; 4] = [0.33, 0.35, 0.38, 1.0];
 
@@ -857,6 +862,9 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             }
             continue;
         }
+        if element.kind.is_pane() {
+            continue;
+        }
         if element.kind.is_portal() {
             let color = PORTAL_COLORS[usize::from(element.kind == ElementKind::OrangePortal)];
             vertices.extend(sgm_render::portal(face, element.facing, color));
@@ -908,6 +916,19 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
         if is_player {
             vertices.extend(sgm_render::direction(face, element.facing, color));
         }
+    }
+    let blocks = |area: [[i32; 3]; 2]| {
+        area.map(|corner| IVec3::from_array(corner).as_vec3() / sgm_level::BLOCK_SIZE as f32)
+    };
+    for pane in sgm_vmf::panes(level) {
+        for bar in pane.frame {
+            vertices.extend(sgm_render::solid_box(blocks(bar), FRAME_COLOR));
+        }
+        let color = match pane.kind {
+            ElementKind::Glass => GLASS_COLOR,
+            _ => GRATE_COLOR,
+        };
+        vertices.extend(sgm_render::solid_box(blocks(pane.middle), color));
     }
     vertices
 }

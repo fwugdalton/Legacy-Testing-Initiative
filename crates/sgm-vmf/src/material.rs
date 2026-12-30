@@ -30,11 +30,14 @@ pub const PIT_GLOW: &str = "METAL/METALWALL048C_GRADIENT";
 /// Surface of the toxic goo. It makes the brush liquid.
 pub const GOO: &str = "NATURE/HAZARD_LIQUID";
 
-/// Glass on the platforms. The model is only their frame.
+/// Glass, also the one on the platforms. Their model is only the frame.
 pub const GLASS: &str = "GLASS/GLASSWINDOW_FROSTED_003";
 
 /// Grate one sees through.
 pub const GRATE: &str = "METAL/METALGRATE018";
+
+/// Frame around glass and grates.
+pub const PANE_FRAME: &str = "PLASTIC/PLASTICWALL001A";
 
 /// Pillars of machines. The original one, `metal_lift001`, only shows reflections,
 /// so it is black in a map without cubemaps.

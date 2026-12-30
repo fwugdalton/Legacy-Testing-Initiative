@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, Problem, Side,
+    Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_PANE, Problem, Side,
     StartingGun, Surface,
 };
 
@@ -819,10 +819,39 @@ impl App {
         chosen
     }
 
+    /// List to choose how many blocks an element takes.
+    fn blocks(&self, ui: &mut egui::Ui, text: &str, current: u8, max: u8) -> Option<Action> {
+        let mut chosen = None;
+        let name = |blocks| self.texts.with("lift-blocks", "blocks", blocks);
+        let label = ui.label(self.texts.get(text));
+        egui::ComboBox::from_id_salt("blocks")
+            .selected_text(name(current))
+            .show_ui(ui, |ui| {
+                for option in 1..=max {
+                    let is_current = option == current;
+                    if ui.selectable_label(is_current, name(option)).clicked() && !is_current {
+                        chosen = Some(Action::Height(option));
+                    }
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        chosen
+    }
+
     /// Settings and connections of the selected element.
     fn selected_element(&self, ui: &mut egui::Ui) -> Option<Action> {
         let texts = &self.texts;
         let level = self.document.level();
+        // Glass and grates usually come in rows, which change together.
+        let mut selected = self.viewport.selection().iter();
+        let first = level.element(*selected.next()?);
+        if let Some(Element { kind, height, .. }) = first
+            && kind.is_pane()
+            && selected.all(|face| level.element(*face).is_some_and(|e| e.kind.is_pane()))
+        {
+            return self.blocks(ui, "pane-length", height, MAX_PANE);
+        }
         let face = self.selected_face()?;
         let Element {
             kind,
@@ -854,24 +883,11 @@ impl App {
                 .labelled_by(label.id);
         }
         if let ElementKind::Lift | ElementKind::Panel = kind {
-            let name = |blocks| texts.with("lift-blocks", "blocks", blocks);
-            let label = ui.label(texts.get(if kind == ElementKind::Lift {
-                "lift-height"
-            } else {
-                "panel-reach"
-            }));
-            egui::ComboBox::from_id_salt("lift-height")
-                .selected_text(name(height))
-                .show_ui(ui, |ui| {
-                    for option in 1..=MAX_LIFT {
-                        let current = option == height;
-                        if ui.selectable_label(current, name(option)).clicked() && !current {
-                            chosen = Some(Action::Height(option));
-                        }
-                    }
-                })
-                .response
-                .labelled_by(label.id);
+            let text = match kind {
+                ElementKind::Lift => "lift-height",
+                _ => "panel-reach",
+            };
+            chosen = self.blocks(ui, text, height, MAX_LIFT);
         }
         let count = level.connected(face).count();
         ui.label(texts.with("connection-count", "count", count));

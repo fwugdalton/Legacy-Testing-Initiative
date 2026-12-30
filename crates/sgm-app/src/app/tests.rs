@@ -603,3 +603,18 @@ fn the_ring_turns_a_turret() {
     session.click(session.on(face(5, 4, 0, Side::Down)), Modifiers::NONE);
     assert!(!shown(&session));
 }
+
+#[test]
+fn a_row_of_glass_changes_together() {
+    let mut session = start(Language::English);
+    let floor = [face(3, 1, 0, Side::Down), face(3, 2, 0, Side::Down)];
+    session.click(session.on(floor[0]), Modifiers::NONE);
+    session.click(session.on(floor[1]), Modifiers::COMMAND);
+    session.button("Glass");
+    let heights = |session: &Session| floor.map(|f| session.level().element(f).unwrap().height);
+    assert_eq!(heights(&session), [3; 2]);
+    session.harness.get_by_label("How far it goes").click();
+    session.frames(3);
+    session.button("1 block");
+    assert_eq!(heights(&session), [1; 2]);
+}

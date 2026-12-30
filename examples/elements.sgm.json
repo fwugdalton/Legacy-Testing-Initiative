@@ -263,6 +263,12 @@
       "facing": "east"
     },
     {
+      "kind": "glass",
+      "cell": "5 0 0",
+      "side": "down",
+      "facing": "west"
+    },
+    {
       "kind": "platform",
       "cell": "5 0 1",
       "side": "south",
@@ -305,6 +311,12 @@
       "side": "east",
       "facing": "east",
       "height": 2
+    },
+    {
+      "kind": "grate",
+      "cell": "6 6 0",
+      "side": "down",
+      "facing": "west"
     }
   ],
   "connections": [

@@ -46,6 +46,7 @@ cargo run --release -p sgm-app
 | `R`, `Delete` | Turn or remove the selected elements |
 | `C`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
+| Right click on a lift | Choose glass or concrete |
 | Right button | Turn the camera |
 | Middle button, Shift + right button | Move the camera |
 | Wheel, `F` | Zoom, show the whole level |

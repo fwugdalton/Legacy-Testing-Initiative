@@ -93,6 +93,8 @@ struct PlacedElement {
     seconds: u8,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     height: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    concrete: bool,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -149,6 +151,7 @@ impl Level {
                     facing: element.facing,
                     seconds: element.seconds,
                     height: element.height,
+                    concrete: element.concrete,
                     logic: None,
                 })
                 .collect(),
@@ -202,6 +205,7 @@ impl Level {
             facing,
             seconds,
             height,
+            concrete,
             ..
         } in project.elements
         {
@@ -210,6 +214,7 @@ impl Level {
                 facing,
                 seconds,
                 height,
+                concrete,
             };
             level.set_element(Face { cell, side }, Some(element));
         }
@@ -288,6 +293,7 @@ mod tests {
         let element = Element {
             seconds: 10,
             height: 3,
+            concrete: true,
             ..Element::new(ElementKind::PedestalButton, Facing::East)
         };
         level.set_element(button, Some(element));

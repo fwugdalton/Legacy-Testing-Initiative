@@ -321,6 +321,30 @@ fn the_time_of_a_pedestal_button_is_chosen_in_the_panel() {
 }
 
 #[test]
+fn the_style_of_a_lift_is_chosen_with_the_other_mouse_button() {
+    let mut session = start(Language::English);
+    let place = face(4, 4, 0, Side::Down);
+    session.bring("Lift", place);
+    session.click(session.on(face(1, 1, 0, Side::Down)), Modifiers::NONE);
+    let pos = session.on(place);
+    session.harness.hover_at(pos);
+    for pressed in [true, false] {
+        session.harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        session.frames(1);
+    }
+    session.frames(2);
+    session.button("Concrete that accepts portals");
+    assert!(session.level().element(place).unwrap().concrete);
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert!(!session.level().element(place).unwrap().concrete);
+}
+
+#[test]
 fn elements_are_placed_turned_copied_and_deleted() {
     let mut session = start(Language::English);
     let [first, second] = [face(4, 4, 0, Side::Down), face(4, 1, 0, Side::Down)];

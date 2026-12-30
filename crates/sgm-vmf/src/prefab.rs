@@ -291,6 +291,15 @@ fn connect(node: Node, outputs: impl IntoIterator<Item = (&'static str, String)>
     node.with_children([connections])
 }
 
+/// Slab of concrete with orange stripes around it, [`material::HAZARD_HEIGHT`]
+/// high.
+const fn slab([min, max]: [[i32; 3]; 2]) -> Brush {
+    let mut brush = Brush::plain(min, max, material::HAZARD);
+    brush.sides[4] = material::for_surface(Surface::Portal, Side::Up);
+    brush.sides[5] = material::PLATE;
+    brush
+}
+
 /// Creates the pieces of one element.
 struct Builder<'a> {
     ids: &'a mut Ids,
@@ -351,7 +360,7 @@ impl Builder<'_> {
             ElementKind::BluePortal => self.portal(false),
             ElementKind::OrangePortal => self.portal(true),
             ElementKind::Platform => self.platform(),
-            ElementKind::Lift => self.lift(element.height, buttons.is_empty()),
+            ElementKind::Lift => self.lift(element, buttons.is_empty()),
         }
     }
 
@@ -1452,33 +1461,84 @@ impl Builder<'_> {
         }
     }
 
+    /// Pit under a lift, with a grate at the top and a lamp at the bottom.
+    fn lift_pit(&mut self) {
+        let [pillar, lamp] = PIT_DEPTHS;
+        // The floor around the pit holds the lift when it is down.
+        let half = BLOCK_SIZE / 2 - 4;
+        self.dig([-half, -half, -lamp], [half, half, 0]);
+        let mut pieces = vec![
+            // Fixed pillar where the one that moves hides.
+            (
+                [[-20, -20, -lamp], [20, 20, -pillar]],
+                material::PILLAR_GLOW,
+            ),
+            ([[-half, -half, -16], [half, half, -15]], material::GRATE),
+            (
+                [[-half, -half, -lamp], [half, half, 1 - lamp]],
+                material::ORANGE_LAMP,
+            ),
+        ];
+        for (low, high, material) in [
+            (-16, 0, material::PIT_FRAME),
+            (-BLOCK_SIZE, -16, material::PIT_WALL),
+            (-lamp, -BLOCK_SIZE, material::PIT_GLOW),
+        ] {
+            for end in [-half, half - 1] {
+                pieces.push(([[end, -half, low], [end + 1, half, high]], material));
+                pieces.push(([[-half, end, low], [half, end + 1, high]], material));
+            }
+        }
+        let solids = pieces.into_iter().map(|([a, b], material)| {
+            let [min, max] = self.area(a, b);
+            solid(&Brush::plain(min, max, material), self.ids)
+        });
+        let solids = solids.collect();
+        self.detail(solids);
+        let node = self
+            .point("light", [-32, 0, 92 - lamp])
+            .with("_light", "236 135 74 100")
+            .with("_lightHDR", "255 156 83 150")
+            .with("_lightscaleHDR", 1)
+            .with("_quadratic_attn", 1);
+        self.add(node);
+    }
+
     /// Platform on a piston, which rests on the floor and goes up some blocks.
-    fn lift(&mut self, blocks: u8, reacts_to_weight: bool) {
+    fn lift(&mut self, element: Element, reacts_to_weight: bool) {
+        self.lift_pit();
         let half = BLOCK_SIZE / 2;
         // As with the stairs, the tools see it up, with the glass level with the
         // higher floor.
-        let top = i32::from(blocks) * BLOCK_SIZE;
+        let top = i32::from(element.height) * BLOCK_SIZE;
         let base = top - 8;
-        let mut pillar = [[-16, -16, -8], [16, 16, base]];
-        let mut glass = [[-half, -half, top - 4], [half, half, top]];
-        for area in [&mut pillar, &mut glass] {
-            *area = self.area(area[0], area[1]);
-        }
-        let mut piece = Brush::plain(glass[0], glass[1], material::NODRAW);
-        piece.sides[4] = material::GLASS;
-        piece.sides[5] = material::GLASS;
+        // The pillar comes out of the wider one in the pit.
+        let [pit, _] = PIT_DEPTHS;
+        let pillar = self.area([-16, -16, -pit], [16, 16, base]);
+        let bottom = if element.concrete { base } else { top - 4 };
+        let floor = self.area([-half, -half, bottom], [half, half, top]);
+        let piece = if element.concrete {
+            self.tread(floor);
+            slab(floor)
+        } else {
+            let mut glass = Brush::plain(floor[0], floor[1], material::NODRAW);
+            glass.sides[4] = material::GLASS;
+            glass.sides[5] = material::GLASS;
+            glass
+        };
         let solids = [Brush::plain(pillar[0], pillar[1], material::PILLAR), piece]
             .map(|brush| solid(&brush, self.ids));
         let piston = self.name("piston");
         let node = self
             .point("func_door", [0, 0, top / 2])
             .with("targetname", &piston)
-            // Down, starting there, until the model is on the floor. The distance is
-            // the height of the whole thing without the lip and two more units,
-            // which the engine takes from every door.
+            // Down, starting there, until it covers the pit. It stays one unit above
+            // the floor, whose edge is under it. The distance is the height of the
+            // whole thing without the lip and two more units, which the engine takes
+            // from every door.
             .with("movedir", "90 0 0")
             .with("spawnflags", 1)
-            .with("lip", 14)
+            .with("lip", pit - 1)
             .with("speed", 20)
             .with("wait", -1)
             .with("dmg", 0)
@@ -1486,12 +1546,14 @@ impl Builder<'_> {
             .with("noise2", "apc_engine_stop")
             .with_children(solids);
         self.add(node);
-        // The rails of the model are at the sides of the way out.
-        let path = "models/props/lift_platform.mdl";
-        let node = self
-            .model("prop_dynamic", path, 0, [0, 0, base], [0, 90, 0])
-            .with("parentname", &piston);
-        self.add(node);
+        if !element.concrete {
+            // The rails of the model are at the sides of the way out.
+            let path = "models/props/lift_platform.mdl";
+            let node = self
+                .model("prop_dynamic", path, 0, [0, 0, base], [0, 90, 0])
+                .with("parentname", &piston);
+            self.add(node);
+        }
         if reacts_to_weight {
             let area = [[-56, -56, top], [56, 56, top + 92]];
             let outputs = vec![
@@ -1578,11 +1640,7 @@ impl Builder<'_> {
                 ];
                 node = connect(node, outputs);
             }
-            let [min, max] = tread;
-            let mut brush = Brush::plain(min, max, material::HAZARD);
-            brush.sides[4] = material::for_surface(Surface::Portal, Side::Up);
-            brush.sides[5] = material::PLATE;
-            let mut solids = vec![solid(&brush, self.ids)];
+            let mut solids = vec![solid(&slab(tread), self.ids)];
             // One pillar and two by turns, so that they are not all in a row.
             let pillars: &[i32] = if step % 2 == 0 { &[-32, 32] } else { &[0] };
             for y in pillars {

@@ -228,10 +228,15 @@ fn normal([a, b, c]: [[i32; 3]; 3]) -> [i32; 3] {
 
 /// Writes one side of a solid. `side` chooses the direction of the texture.
 pub fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
+    let down = if material == material::PIT_GLOW {
+        "0 0 1"
+    } else {
+        "0 0 -1"
+    };
     let (u_axis, v_axis) = match side {
         Side::Up | Side::Down => ("1 0 0", "0 -1 0"),
-        Side::East | Side::West => ("0 1 0", "0 0 -1"),
-        Side::North | Side::South => ("1 0 0", "0 0 -1"),
+        Side::East | Side::West => ("0 1 0", down),
+        Side::North | Side::South => ("1 0 0", down),
     };
     let plane = points.map(|[x, y, z]| format!("({x} {y} {z})")).join(" ");
     let scale = material::TEXTURE_SCALE;

@@ -53,6 +53,8 @@ enum Action {
     Seconds(u8),
     /// Sets how many blocks the selected lifts go up.
     Height(u8),
+    /// Sets whether the selected lifts are of concrete.
+    Concrete(bool),
     /// Removes the selected elements.
     Delete,
     /// Waits for a click on what to connect to the selected element.
@@ -521,6 +523,14 @@ impl App {
             Action::Height(height) => {
                 self.change_elements(|element| Some(Element { height, ..element }));
             }
+            Action::Concrete(concrete) => {
+                self.change_elements(|element| {
+                    Some(Element {
+                        concrete,
+                        ..element
+                    })
+                });
+            }
             Action::Delete => self.change_elements(|_| None),
             Action::Connect => {
                 if let Some(face) = self.selected_face() {
@@ -872,6 +882,24 @@ impl App {
         chosen
     }
 
+    /// Menu of the lift that was clicked with the other mouse button.
+    fn context_menu(&self, response: &egui::Response) -> Option<Action> {
+        let element = self.document.level().element(self.selected_face()?)?;
+        if element.kind != ElementKind::Lift {
+            return None;
+        }
+        let mut chosen = None;
+        egui::Popup::context_menu(response).show(|ui| {
+            for (text, concrete) in [("lift-glass", false), ("lift-concrete", true)] {
+                let current = element.concrete == concrete;
+                if ui.radio(current, self.texts.get(text)).clicked() && !current {
+                    chosen = Some(Action::Concrete(concrete));
+                }
+            }
+        });
+        chosen
+    }
+
     /// Panel with information about the level.
     fn side_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let texts = &self.texts;
@@ -935,6 +963,7 @@ impl App {
             "control-connect",
             "control-keys",
             "control-copy",
+            "control-style",
             "control-orbit",
             "control-pan",
             "control-zoom",
@@ -1096,9 +1125,11 @@ impl eframe::App for App {
                 action = action.or(chosen.inner);
             });
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            if self.viewport.show(ui, &mut self.document) {
+            let (changed, response) = self.viewport.show(ui, &mut self.document);
+            if changed {
                 self.changed();
             }
+            action = action.or(self.context_menu(&response));
         });
         if let Some(action) = action {
             self.run(action);

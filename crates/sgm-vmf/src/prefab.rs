@@ -190,6 +190,24 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
         .element(element, level.starting_gun, &buttons);
     }
     goo(level, &mut parts, ids);
+    let mut solids = Vec::new();
+    for pane in panes(level) {
+        let mut brush = Brush::plain(pane.middle[0], pane.middle[1], material::NODRAW);
+        for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+            if side == pane.edge || side == pane.edge.opposite() {
+                *material = match pane.kind {
+                    ElementKind::Glass => material::GLASS,
+                    _ => material::GRATE,
+                };
+            }
+        }
+        let frame = pane.frame.into_iter();
+        let frame = frame.map(|[min, max]| Brush::plain(min, max, material::PANE_FRAME));
+        solids.extend(frame.chain([brush]).map(|brush| solid(&brush, ids)));
+    }
+    if !solids.is_empty() {
+        parts.entities.push(detail(solids, ids));
+    }
     if level.elements().any(|(_, e)| needs_filter(e.kind)) {
         parts.entities.push(
             entity("filter_activator_name", [0; 3], ids)
@@ -284,6 +302,70 @@ fn destroy() -> Vec<(&'static str, String)> {
         output("OnStartTouch", "!activator", "FireUser1", 0),
         ("OnStartTouch", "!activator,Kill,,0.1,-1".to_owned()),
     ]
+}
+
+/// Creates solids that become part of the world, which is why they have no origin.
+fn detail(solids: Vec<Node>, ids: &mut Ids) -> Node {
+    Node::new("entity")
+        .with("id", ids.next())
+        .with("classname", "func_detail")
+        .with_children(solids)
+}
+
+/// Glass or a grate on one side of a block, in Source units.
+pub struct Pane {
+    /// Which of the two it is.
+    pub kind: ElementKind,
+    /// Side of the block it is on.
+    pub edge: Side,
+    /// The part one sees through.
+    pub middle: [[i32; 3]; 2],
+    /// Bars around it, where it does not continue in the next block.
+    pub frame: Vec<[[i32; 3]; 2]>,
+}
+
+/// Cuts a slice off one side of a box and returns it.
+fn cut(area: &mut [[i32; 3]; 2], side: Side, thickness: i32) -> [[i32; 3]; 2] {
+    let mut slice = *area;
+    for (axis, direction) in side.normal().into_iter().enumerate() {
+        if direction > 0 {
+            area[1][axis] -= thickness;
+            slice[0][axis] = area[1][axis];
+        } else if direction < 0 {
+            area[0][axis] += thickness;
+            slice[1][axis] = area[0][axis];
+        }
+    }
+    slice
+}
+
+/// All the glass and the grates of a level. The ones side by side are joined, with
+/// one frame around them, as in the original maps.
+#[must_use]
+pub fn panes(level: &Level) -> Vec<Pane> {
+    let elements = level.elements().filter(|(_, e)| e.kind.is_pane());
+    let all: BTreeSet<(ElementKind, Side, Cell)> = elements
+        .flat_map(|(face, element)| {
+            let blocks = element.blocks(face);
+            blocks.map(move |cell| (element.kind, element.edge(face), cell))
+        })
+        .collect();
+    let pane = |&(kind, edge, cell): &(ElementKind, Side, Cell)| {
+        let min = [cell.x, cell.y, cell.z].map(|part| part * BLOCK_SIZE);
+        let mut middle = cut(&mut [min, min.map(|part| part + BLOCK_SIZE)], edge, 4);
+        let ends = Side::ALL
+            .into_iter()
+            .filter(|side| *side != edge && *side != edge.opposite())
+            .filter(|side| !all.contains(&(kind, edge, cell.neighbor(*side))));
+        let frame = ends.map(|side| cut(&mut middle, side, 4)).collect();
+        Pane {
+            kind,
+            edge,
+            middle: cut(&mut middle, edge, 1),
+            frame,
+        }
+    };
+    all.iter().map(pane).collect()
 }
 
 /// Fills the pools of toxic goo, which kills people and destroys cubes.
@@ -547,7 +629,8 @@ impl Builder<'_> {
             ElementKind::Lift => self.lift(element, buttons.is_empty()),
             ElementKind::Panel => self.panel(element.height),
             // The ones side by side are built together.
-            ElementKind::Goo => {}
+            // These are not made one by one.
+            ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
             ElementKind::Incinerator => self.incinerator(),
             ElementKind::Turret => self.turret(element.yaw()),
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
@@ -914,10 +997,7 @@ impl Builder<'_> {
     /// Adds solids that become part of the world, which is why they have no
     /// origin.
     fn detail(&mut self, solids: Vec<Node>) {
-        let node = Node::new("entity")
-            .with("id", self.ids.next())
-            .with("classname", "func_detail")
-            .with_children(solids);
+        let node = detail(solids, self.ids);
         self.add(node);
     }
 

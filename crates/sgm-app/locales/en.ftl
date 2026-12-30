@@ -80,6 +80,7 @@ panel-reach = Distance it comes out
 lift-glass = Glass
 lift-concrete = Concrete that accepts portals
 lift-height = Height it goes up
+pane-length = How far it goes
 lift-blocks = { $blocks ->
     [one] { $blocks } block
    *[other] { $blocks } blocks
@@ -118,6 +119,8 @@ element-incinerator = Incinerator
 element-turret = Turret
 element-rocket-turret = Rocket turret
 element-security-camera = Security camera
+element-glass = Glass
+element-grate = Grate
 fit-entrance = The entrance elevator needs a wall with floor in front, and solid blocks behind it: 3 wide, 3 deep and 2 high, plus the floor.
 fit-exit = The exit needs a wall with floor in front, and solid blocks behind it: 3 wide, 4 deep and 3 high, plus the floor.
 fit-door = The door needs a corridor one block wide and one block high.
@@ -134,6 +137,7 @@ fit-goo = Toxic goo needs a free floor face with solid ground below.
 fit-incinerator = An incinerator needs four free blocks of floor in a square, with two solid blocks below each one.
 fit-floor = This element needs a free floor face.
 fit-wall = This element needs a free wall face.
+fit-pane = Glass and grates need a free face. They stand on one of its edges and need free blocks in front as far as they go. R changes the edge.
 starting-gun = Portal gun at the start
 gun-none = None
 gun-blue = Blue portal only

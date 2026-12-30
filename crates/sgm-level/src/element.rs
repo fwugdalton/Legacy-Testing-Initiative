@@ -71,6 +71,10 @@ pub enum ElementKind {
     RocketTurret,
     /// Camera on a wall that follows people. It falls when a portal opens behind it.
     SecurityCamera,
+    /// Glass one block wide on an edge of any face, which nothing goes through.
+    Glass,
+    /// The same, but a grate, which portals can be fired through.
+    Grate,
 }
 
 /// Portal gun the player has at the start.
@@ -98,8 +102,8 @@ pub struct Element {
     /// other elements.
     #[serde(default)]
     pub seconds: u8,
-    /// How many blocks a lift goes up or a panel comes out. Ignored by the other
-    /// elements.
+    /// How many blocks a lift goes up, a panel comes out, or glass and grates go away
+    /// from their face. Ignored by the other elements.
     #[serde(default = "one")]
     pub height: u8,
     /// Whether a lift has a floor of concrete, which accepts portals, instead of
@@ -142,6 +146,30 @@ impl Element {
     pub fn with_yaw(self, yaw: i32) -> Self {
         let angle = (yaw - self.facing.yaw()).rem_euclid(360) as u16;
         Self { angle, ..self }
+    }
+
+    /// Side of the blocks in front of the face where glass or a grate is. On walls,
+    /// the first one is level with the floor of the block above.
+    #[must_use]
+    pub const fn edge(self, face: Face) -> Side {
+        let left = match face.side {
+            Side::East => Side::North,
+            Side::North => Side::West,
+            Side::West => Side::South,
+            Side::South => Side::East,
+            Side::Up | Side::Down => return self.facing.side(),
+        };
+        match self.facing {
+            Facing::East => Side::Up,
+            Facing::North => left,
+            Facing::West => Side::Down,
+            Facing::South => left.opposite(),
+        }
+    }
+
+    /// Blocks along which glass or a grate goes.
+    pub fn blocks(self, face: Face) -> impl Iterator<Item = Cell> {
+        (0..i32::from(self.height)).map(move |away| beyond(face, -away))
     }
 
     /// Solid cells behind the face that the element takes for itself, and solid
@@ -215,7 +243,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 27] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -241,6 +269,8 @@ impl ElementKind {
         Self::Turret,
         Self::RocketTurret,
         Self::SecurityCamera,
+        Self::Glass,
+        Self::Grate,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -267,6 +297,12 @@ impl ElementKind {
         matches!(self, Self::Turret | Self::RocketTurret)
     }
 
+    /// Tells whether this is a thin wall one sees through.
+    #[must_use]
+    pub const fn is_pane(self) -> bool {
+        matches!(self, Self::Glass | Self::Grate)
+    }
+
     /// Tells whether placing this takes the other one away.
     const fn excludes(self, other: Self) -> bool {
         self.is_unique() && other.is_unique() && self.is_start() == other.is_start()
@@ -282,6 +318,7 @@ impl ElementKind {
             Self::CubeDropper => matches!(side, Side::Up),
             Self::Panel => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
+            Self::Glass | Self::Grate => true,
             _ => matches!(side, Side::Down),
         }
     }
@@ -290,6 +327,9 @@ impl ElementKind {
 /// Highest a lift goes and farthest a panel comes out, in blocks. They are slow, so
 /// more would take too long.
 pub const MAX_LIFT: u8 = 4;
+
+/// Longest glass or grate, in blocks.
+pub const MAX_PANE: u8 = 16;
 
 /// A cell behind a face, or in front of it if the distance is not positive: zero
 /// is the open cell of the face.
@@ -403,6 +443,16 @@ impl Level {
             });
             return lifts.next().unwrap_or(Element::new(kind, Facing::East));
         }
+        if kind.is_pane() {
+            // Goes all the way to the other side.
+            let mut pane = Element {
+                height: MAX_PANE,
+                ..Element::new(kind, Facing::East)
+            };
+            let room = pane.blocks(face).take_while(|cell| self.is_open(*cell));
+            pane.height = room.count().max(1) as u8;
+            return pane;
+        }
         let every = [Facing::East, Facing::North, Facing::West, Facing::South];
         let facing = match kind {
             // Goes up to a higher floor if there is one.
@@ -471,6 +521,9 @@ impl Level {
                     let last = i32::from(element.height) - 1 + people;
                     element.height > 0 && (0..=last).all(|away| self.is_open(beyond(face, -away)))
                 }
+                ElementKind::Glass | ElementKind::Grate => {
+                    element.height > 0 && element.blocks(face).all(|cell| self.is_open(cell))
+                }
                 ElementKind::Platform => {
                     // One block would leave it nowhere to go.
                     let last = self.across_from(face).cell;
@@ -532,7 +585,9 @@ impl Level {
             | ElementKind::OrangePortal
             | ElementKind::Platform
             | ElementKind::Panel
-            | ElementKind::SecurityCamera => return face,
+            | ElementKind::SecurityCamera
+            | ElementKind::Glass
+            | ElementKind::Grate => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -722,6 +777,26 @@ mod tests {
         assert!(level.place(a, element(ElementKind::BallCatcher)));
         assert!(!level.place(b, element(ElementKind::BallCatcher)));
         assert!(level.place(b, element(ElementKind::BallLauncher)));
+    }
+
+    #[test]
+    fn glass_goes_to_the_other_side() {
+        let mut level = Level::room("test", [5, 3, 2]);
+        let floor = face(1, 1, 0, Side::Down);
+        let glass = level.suited(floor, ElementKind::Glass);
+        assert_eq!((glass.height, glass.edge(floor)), (2, Side::East));
+        assert!(level.place(floor, glass));
+        // On a wall it is something to walk on, until it is turned.
+        let wall = face(0, 2, 0, Side::West);
+        let grate = level.suited(wall, ElementKind::Grate);
+        assert_eq!((grate.height, grate.edge(wall)), (5, Side::Up));
+        let turned = Element {
+            facing: Facing::North,
+            ..grate
+        };
+        assert_eq!(turned.edge(wall), Side::South);
+        level.close_cell(Cell::new(1, 1, 1));
+        assert_eq!(level.misplaced(), [(floor, ElementKind::Glass)]);
     }
 
     #[test]

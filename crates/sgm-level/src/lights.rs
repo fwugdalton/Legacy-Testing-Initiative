@@ -342,7 +342,9 @@ impl Level {
                 | ElementKind::Cube
                 | ElementKind::CompanionCube
                 | ElementKind::Turret
-                | ElementKind::SecurityCamera,
+                | ElementKind::SecurityCamera
+                | ElementKind::Glass
+                | ElementKind::Grate,
             ) => Some(place),
             Some(ElementKind::Door) => Some(place + 5),
             Some(_) => None,

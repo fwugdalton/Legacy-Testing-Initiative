@@ -189,6 +189,17 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let half = (Vec3::ONE - normal(face).abs()) * 0.39 + depth;
         return [middle - half, middle + half];
     }
+    if element.kind.is_pane() {
+        let last = element.blocks(face).last().unwrap_or(face.cell);
+        let [near, far] = [face.cell, last].map(corner);
+        let (mut min, mut max) = (near.min(far), near.max(far) + Vec3::ONE);
+        // Only a thin slice on its edge.
+        let edge = IVec3::from_array(element.edge(face).normal()).as_vec3();
+        let rest = edge * (1.0 - 1.0 / 32.0);
+        min += rest.max(Vec3::ZERO);
+        max += rest.min(Vec3::ZERO);
+        return [min, max];
+    }
     if element.kind == ElementKind::SecurityCamera {
         let middle = crate::center(face) - normal(face) * 0.16;
         let half = Vec3::splat(0.16);
@@ -258,7 +269,9 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Panel
         | ElementKind::Goo
         | ElementKind::Incinerator
-        | ElementKind::SecurityCamera => Vec3::ZERO,
+        | ElementKind::SecurityCamera
+        | ElementKind::Glass
+        | ElementKind::Grate => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

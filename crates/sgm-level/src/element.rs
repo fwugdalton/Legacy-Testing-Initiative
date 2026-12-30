@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{Cell, Facing, Side};
-use crate::level::{Face, Level};
+use crate::level::{Face, Level, Surface};
 
 /// Largest distance between the walls that hold an emancipation grid, in blocks.
 const MAX_GRID_WIDTH: usize = 8;
@@ -46,6 +46,10 @@ pub enum ElementKind {
     /// Steps that rise out of the floor, two blocks long and one block high.
     /// They go up the way they face.
     Stairs,
+    /// Blue portal that is already there, on any surface that accepts portals.
+    BluePortal,
+    /// The same, but orange.
+    OrangePortal,
 }
 
 /// Portal gun the player has at the start.
@@ -132,7 +136,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -148,6 +152,8 @@ impl ElementKind {
         Self::BallLauncher,
         Self::BallCatcher,
         Self::Stairs,
+        Self::BluePortal,
+        Self::OrangePortal,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -162,6 +168,12 @@ impl ElementKind {
         self.is_start() || matches!(self, Self::Exit)
     }
 
+    /// Tells whether this is a portal that is already there.
+    #[must_use]
+    pub const fn is_portal(self) -> bool {
+        matches!(self, Self::BluePortal | Self::OrangePortal)
+    }
+
     /// Tells whether placing this takes the other one away.
     const fn excludes(self, other: Self) -> bool {
         self.is_unique() && other.is_unique() && self.is_start() == other.is_start()
@@ -173,7 +185,7 @@ impl ElementKind {
         match self {
             Self::Entrance | Self::Exit => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
-            Self::BallLauncher | Self::BallCatcher => true,
+            Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             _ => matches!(side, Side::Down),
         }
     }
@@ -307,6 +319,9 @@ impl Level {
                     // People go up to the height of the next block.
                     self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
                 }),
+                ElementKind::BluePortal | ElementKind::OrangePortal => {
+                    self.surface(face) == Surface::Portal
+                }
                 _ => true,
             }
     }
@@ -349,7 +364,10 @@ impl Level {
     #[must_use]
     pub fn landing(&self, face: Face, kind: ElementKind) -> Face {
         let (side, direction) = match kind {
-            ElementKind::BallLauncher | ElementKind::BallCatcher => return face,
+            ElementKind::BallLauncher
+            | ElementKind::BallCatcher
+            | ElementKind::BluePortal
+            | ElementKind::OrangePortal => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -566,6 +584,17 @@ mod tests {
             level.misplaced(),
             [(face(3, 0, 0, Side::Down), ElementKind::Stairs)]
         );
+    }
+
+    #[test]
+    fn portals_need_a_surface_that_accepts_them() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        let wall = face(2, 1, 1, Side::East);
+        assert_eq!(level.landing(wall, ElementKind::BluePortal), wall);
+        assert!(level.place(wall, element(ElementKind::BluePortal)));
+        level.set_surface(wall, Surface::NoPortal);
+        assert_eq!(level.misplaced(), [(wall, ElementKind::BluePortal)]);
+        assert!(!level.can_place(wall, ElementKind::OrangePortal, Some(wall)));
     }
 
     #[test]

@@ -17,6 +17,8 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::Unconnected(_, ElementKind::BallCatcher) => "problem-unconnected-catcher",
         Problem::Unconnected(..) => "problem-unconnected",
         Problem::TooFewLaunchers => "problem-too-few-launchers",
+        Problem::TooManyOpenPortals => "problem-too-many-open-portals",
+        Problem::UnpairedPortal(..) => "problem-unpaired-portal",
         Problem::TooManyLights => "problem-too-many-lights",
         Problem::Unreachable(_) => "problem-unreachable",
     })
@@ -40,6 +42,8 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::BallLauncher => "element-ball-launcher",
         ElementKind::BallCatcher => "element-ball-catcher",
         ElementKind::Stairs => "element-stairs",
+        ElementKind::BluePortal => "element-blue-portal",
+        ElementKind::OrangePortal => "element-orange-portal",
     }
 }
 
@@ -54,6 +58,7 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::BallLauncher => "fit-ball-launcher",
         ElementKind::BallCatcher => "fit-ball-catcher",
         ElementKind::Stairs => "fit-stairs",
+        ElementKind::BluePortal | ElementKind::OrangePortal => "fit-portal",
         _ => "fit-floor",
     }
 }

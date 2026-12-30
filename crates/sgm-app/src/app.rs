@@ -829,6 +829,8 @@ impl App {
             ui.label(texts.get(match (kind, count) {
                 (ElementKind::Stairs, 0) => "stairs-up",
                 (ElementKind::Stairs, _) => "stairs-all",
+                (ElementKind::BluePortal | ElementKind::OrangePortal, 0) => "portal-open",
+                (ElementKind::BluePortal | ElementKind::OrangePortal, _) => "portal-all",
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));
@@ -874,6 +876,7 @@ impl App {
                 Problem::OutOfBounds(cell)
                 | Problem::Misplaced(Face { cell, .. }, _)
                 | Problem::Unconnected(Face { cell, .. }, _)
+                | Problem::UnpairedPortal(Face { cell, .. }, _)
                 | Problem::Unreachable(cell) => {
                     if ui.link(text).clicked() {
                         self.viewport.look_at(*cell);
@@ -883,6 +886,7 @@ impl App {
                 | Problem::MissingStart
                 | Problem::MissingExit
                 | Problem::TooFewLaunchers
+                | Problem::TooManyOpenPortals
                 | Problem::TooManyLights => {
                     ui.label(text);
                 }

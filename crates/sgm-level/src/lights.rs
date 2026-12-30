@@ -170,8 +170,10 @@ impl Level {
                     .map(|side| (to.cell.neighbor(side), side.opposite()))
                     .to_vec()
             }
-            // Nobody waits in front of stairs to see whether they open.
-            Some(element) if element.kind == ElementKind::Stairs => return BTreeMap::new(),
+            // One sees from afar whether these are open.
+            Some(element) if element.kind == ElementKind::Stairs || element.kind.is_portal() => {
+                return BTreeMap::new();
+            }
             _ => vec![(to.cell, to.side)],
         };
         let buttons = self.connected(to).count();
@@ -276,7 +278,7 @@ impl Level {
         while let Some(step) = current {
             current = previous.get(&step).copied();
             if let Some((face, _)) = current {
-                // The face of the exit is an opening, so the line stops before.
+                // The face of an exit or a portal is an opening, so the line stops before.
                 if self.has_floor_for_lights(step.0) {
                     let back = step.1.opposite();
                     arms.entry(step.0).or_default().insert(back);
@@ -292,8 +294,9 @@ impl Level {
 
     /// Tells whether the middle of a face can hold lights.
     fn has_floor_for_lights(&self, face: Face) -> bool {
-        let is_exit = |element: Element| element.kind == ElementKind::Exit;
-        !self.element(face).is_some_and(is_exit) && !self.is_stairs(face)
+        let is_opening =
+            |element: Element| element.kind == ElementKind::Exit || element.kind.is_portal();
+        !self.element(face).is_some_and(is_opening) && !self.is_stairs(face)
     }
 
     /// Cost of taking a line over a face, or `None` if something is in the way.

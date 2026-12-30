@@ -25,6 +25,9 @@ const FIT_COLORS: [[f32; 4]; 2] = [[0.1, 1.0, 0.25, 0.45], [1.0, 0.05, 0.05, 0.4
 /// Color of the player: orange, like the jumpsuit of the test subject.
 const PLAYER_COLOR: [f32; 4] = [0.95, 0.42, 0.08, 1.0];
 
+/// Colors of the blue and the orange portals.
+const PORTAL_COLORS: [[f32; 3]; 2] = [[0.2, 0.55, 1.0], [1.0, 0.5, 0.05]];
+
 /// Color of the elements while the models of the game are not available.
 const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
 
@@ -600,6 +603,19 @@ impl Viewport {
             }
             screen.draw(&painter, rect, &self.camera, &overlay);
         }
+        // Elements in rooms with nothing but portals between them have no line of
+        // lights, not even in the game.
+        for Connection { from, to } in level.connections() {
+            if !self.lights.contains_key(&Connection { from, to })
+                && let Some(start) = self.project(rect, sgm_render::center(from))
+                && let Some(end) = self.project(rect, sgm_render::center(to))
+            {
+                let selected = self.selection.contains(&from) || self.selection.contains(&to);
+                let [r, g, b, _] = LIGHT_COLORS[usize::from(selected)];
+                let stroke = Stroke::new(2.0, egui::Rgba::from_rgb(r, g, b));
+                painter.extend(egui::Shape::dashed_line(&[start, end], stroke, 8.0, 6.0));
+            }
+        }
         if let Some(from) = self.connecting
             && let Some(from) = self.project(rect, sgm_render::center(from))
             && let Some(to) = ui.input(|input| input.pointer.hover_pos())
@@ -692,8 +708,8 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
     }
 }
 
-/// Draws what has no model: the player, the field of the emancipation grids, and every other element if the models
-/// of the game are not available.
+/// Draws what has no model: the player, the portals, the field of the emancipation
+/// grids, and every other element if the models of the game are not available.
 fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     for (face, element) in level.elements() {
@@ -702,6 +718,11 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
                 let corners = sgm_render::element_box(Face { cell, ..face }, element);
                 vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
             }
+            continue;
+        }
+        if element.kind.is_portal() {
+            let color = PORTAL_COLORS[usize::from(element.kind == ElementKind::OrangePortal)];
+            vertices.extend(sgm_render::portal(face, element.facing, color));
             continue;
         }
         let is_player = element.kind == ElementKind::Start;

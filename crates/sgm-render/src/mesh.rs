@@ -193,6 +193,11 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let [near, far] = [face.cell, face.cell.neighbor(element.facing.side())].map(corner);
         return [near.min(far), near.max(far) + Vec3::ONE];
     }
+    if element.kind.is_portal() {
+        let (middle, right, up) = portal_shape(face, element.facing);
+        let half = right.abs() + up.abs() + normal(face).abs() * 0.02;
+        return [middle - half, middle + half];
+    }
     // Width, depth and height in blocks.
     let size = match element.kind {
         ElementKind::Start => Vec3::new(0.25, 0.25, 0.5625),
@@ -204,7 +209,11 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         ElementKind::CubeDropper => Vec3::new(0.85, 0.85, 0.72),
         ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => Vec3::new(0.3, 0.3, 0.45),
         ElementKind::EmancipationGrid => Vec3::new(1.0, 0.1, 1.0),
-        ElementKind::BallLauncher | ElementKind::BallCatcher | ElementKind::Stairs => Vec3::ZERO,
+        ElementKind::BallLauncher
+        | ElementKind::BallCatcher
+        | ElementKind::Stairs
+        | ElementKind::BluePortal
+        | ElementKind::OrangePortal => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,
@@ -223,6 +232,52 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         _ => floor + normal(face) * (0.5 - size.y / 2.0),
     };
     [base - half, base + half + Vec3::Z * size.z]
+}
+
+/// Middle of a portal, and how far it goes to the right and up from there.
+fn portal_shape(face: Face, facing: Facing) -> (Vec3, Vec3, Vec3) {
+    let away = -normal(face);
+    let is_wall = away.z == 0.0;
+    let up = if is_wall {
+        Vec3::Z
+    } else {
+        IVec3::from_array(facing.side().normal()).as_vec3()
+    };
+    // On walls it is close to the floor, so that one can walk through it.
+    let lower = if is_wall { 8.0 } else { 0.0 };
+    let middle = crate::center(face) - up * lower / BLOCK_SIZE as f32;
+    let [width, height] = [32.0, 54.0].map(|half| half / BLOCK_SIZE as f32);
+    (middle, up.cross(away) * width, up * height)
+}
+
+/// Draws a portal: a bright edge around a translucent middle. It can be seen from
+/// behind too, because ceilings and near walls are not drawn.
+#[must_use]
+pub fn portal(face: Face, facing: Facing, [r, g, b]: [f32; 3]) -> Vec<ColorVertex> {
+    const PARTS: usize = 32;
+    let (middle, right, up) = portal_shape(face, facing);
+    let middle = middle - normal(face) * 0.01;
+    let point = |index: usize, size: f32, opacity: f32| {
+        let (sin, cos) = (std::f32::consts::TAU * index as f32 / PARTS as f32).sin_cos();
+        ColorVertex {
+            position: middle + (right * cos + up * sin) * size,
+            color: [r, g, b, opacity],
+        }
+    };
+    let mut vertices = Vec::new();
+    for index in 0..PARTS {
+        let edge = [
+            point(index, 0.85, 1.0),
+            point(index, 1.0, 1.0),
+            point(index + 1, 1.0, 1.0),
+            point(index + 1, 0.85, 1.0),
+        ];
+        vertices.extend(TRIANGLES.map(|corner| edge[corner]));
+        vertices.extend([0, index, index + 1].map(|index| point(index, 0.85, 0.4)));
+    }
+    let behind: Vec<_> = vertices.iter().rev().copied().collect();
+    vertices.extend(behind);
+    vertices
 }
 
 /// Draws a box.

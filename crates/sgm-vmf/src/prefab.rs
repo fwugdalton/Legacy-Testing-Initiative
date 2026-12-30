@@ -6,7 +6,8 @@
 //! the end of the level, `testchmb_a_07` for the pedestal, and `testchmb_a_10`
 //! and `testchmb_a_13` for the pedestal button, and `testchmb_a_10` for the
 //! emancipation grid. The launcher and the catcher of energy balls come from
-//! `testchmb_a_04` and `testchmb_a_08`, and the stairs from `testchmb_a_09`.
+//! `testchmb_a_04` and `testchmb_a_08`, the stairs from `testchmb_a_09`, and the
+//! fixed portals from `testchmb_a_00` and `testchmb_a_01`.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -147,7 +148,14 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
         let buttons: Vec<_> = others
             .map(|other| format!("{}_pressed", names[&other]))
             .collect();
+        // Only one portal of each color can be open.
+        let rivals = level.elements().filter(|(other, rival)| {
+            element.kind.is_portal() && rival.kind == element.kind && *other != face
+        });
         Builder {
+            rivals: rivals
+                .map(|(other, _)| format!("{}_portal", names[&other]))
+                .collect(),
             ids: &mut *ids,
             parts: &mut parts,
             origin: origin(face),
@@ -186,6 +194,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
 pub fn look(level: &Level, face: Face, element: Element) -> Look {
     let mut parts = Parts::default();
     Builder {
+        rivals: Vec::new(),
         ids: &mut Ids::default(),
         parts: &mut parts,
         origin: origin(face),
@@ -251,6 +260,7 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         (_, ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube)
         | (_, ElementKind::PedestalButton)
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
+        | (_, ElementKind::BluePortal | ElementKind::OrangePortal)
         | (_, ElementKind::EmancipationGrid | ElementKind::Stairs) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
@@ -289,6 +299,8 @@ struct Builder<'a> {
     wall: Surface,
     /// Blocks it fills, from [`tiles`].
     tiles: Vec<[i32; 2]>,
+    /// Names of the other portals of the same color.
+    rivals: Vec<String>,
     /// Start of the names of the entities, unique for each element.
     prefix: String,
 }
@@ -300,6 +312,8 @@ impl Builder<'_> {
         if element.kind == ElementKind::Stairs {
             // The doors that move the steps are closed when these are up.
             self.obey(buttons, &["step*"], ["Close", "Open"]);
+        } else if element.kind.is_portal() {
+            self.obey_portal(buttons);
         } else if element.kind.is_target() {
             self.obey(buttons, &LEAVES, ["Open", "Close"]);
         }
@@ -321,6 +335,8 @@ impl Builder<'_> {
             ElementKind::BallLauncher => self.launcher(),
             ElementKind::BallCatcher => self.catcher(),
             ElementKind::Stairs => self.stairs(),
+            ElementKind::BluePortal => self.portal(false),
+            ElementKind::OrangePortal => self.portal(true),
         }
     }
 
@@ -735,23 +751,44 @@ impl Builder<'_> {
         }
     }
 
+    /// Opens the portal while all of the buttons are down, which closes the others
+    /// of its color.
+    fn obey_portal(&mut self, buttons: &[String]) {
+        let portal = self.name("portal");
+        let close = |portal: &String| format!("{portal},SetActivatedState,0,0,-1");
+        let mut on: Vec<_> = self.rivals.iter().map(close).collect();
+        // Later, because two of the same color are never linked.
+        on.push(format!("{portal},SetActivatedState,1,0.1,-1"));
+        self.listen(buttons, &on, &[close(&portal)]);
+    }
+
     /// Sends the first input to some parts while all of the buttons are down, and
     /// the second one while they are not.
     fn obey(&mut self, buttons: &[String], parts: &[&str], [on, off]: [&str; 2]) {
-        let parts: Vec<_> = parts.iter().map(|part| self.name(part)).collect();
-        let send = |event, input| -> Vec<_> {
-            let parts = parts.iter();
-            parts.map(|part| output(event, part, input, 0)).collect()
+        let send = |input: &str| -> Vec<_> {
+            let parts = parts.iter().map(|part| self.name(part));
+            parts.map(|part| format!("{part},{input},,0,-1")).collect()
+        };
+        let (on, off) = (send(on), send(off));
+        self.listen(buttons, &on, &off);
+    }
+
+    /// Does the first actions when all of the buttons are down, and the second ones
+    /// when they are not.
+    fn listen(&mut self, buttons: &[String], on: &[String], off: &[String]) {
+        let when = |event, actions: &[String]| -> Vec<_> {
+            let actions = actions.iter();
+            actions.map(|action| (event, action.clone())).collect()
         };
         let node = if buttons.is_empty() {
-            // Nothing else would ever open it.
+            // Nothing else would ever do it.
             let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
-            connect(node, send("OnMapSpawn", on))
+            connect(node, when("OnMapSpawn", on))
         } else {
             let outputs = [
-                send("OnAllTrue", on),
-                send("OnMixed", off),
-                send("OnAllFalse", off),
+                when("OnAllTrue", on),
+                when("OnMixed", off),
+                when("OnAllFalse", off),
             ];
             let node = self.point("logic_branch_listener", [0, 0, 8]);
             let node = node.with("targetname", self.name("listener"));
@@ -1244,6 +1281,23 @@ impl Builder<'_> {
         let area = self.block(-77, 11, 39);
         self.trigger("trigger_multiple", area, 8, settings, outputs);
     }
+    /// Portal that is already there. It starts closed, as in the original maps.
+    fn portal(&mut self, is_orange: bool) {
+        // On walls it is close to the floor, so that one can walk through it.
+        let lower = if matches!(self.side, Side::Up | Side::Down) {
+            0
+        } else {
+            8
+        };
+        let node = self
+            .point("prop_portal", self.off(0, 0, -lower))
+            .with("targetname", self.name("portal"))
+            .with("angles", self.angles(self.outwards()))
+            .with("PortalTwo", i32::from(is_orange))
+            .with("Activated", 0);
+        self.add(node);
+    }
+
     /// Steps level with the floor, which rise over a pit with an orange lamp.
     fn stairs(&mut self) {
         let start = -BLOCK_SIZE / 2;

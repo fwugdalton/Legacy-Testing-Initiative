@@ -203,6 +203,18 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let top = corner(face.cell) + Vec3::Z * f32::from(element.height);
         return [top - Vec3::Z * 0.08, top + Vec3::new(1.0, 1.0, 0.02)];
     }
+    if element.kind == ElementKind::Panel {
+        let out = f32::from(element.height);
+        // On the floor it is a solid pillar.
+        let back = if face.side == Side::Down {
+            0.0
+        } else {
+            out - 0.0625
+        };
+        let [a, b] = [back, out].map(|distance| crate::center(face) - normal(face) * distance);
+        let half = (Vec3::ONE - normal(face).abs()) * 0.5;
+        return [a.min(b) - half, a.max(b) + half];
+    }
     if element.kind.is_portal() {
         let (middle, right, up) = portal_shape(face, element.facing);
         let half = right.abs() + up.abs() + normal(face).abs() * 0.02;
@@ -225,7 +237,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::BluePortal
         | ElementKind::OrangePortal
         | ElementKind::Platform
-        | ElementKind::Lift => Vec3::ZERO,
+        | ElementKind::Lift
+        | ElementKind::Panel => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

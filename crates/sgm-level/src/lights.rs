@@ -174,7 +174,10 @@ impl Level {
             Some(element)
                 if matches!(
                     element.kind,
-                    ElementKind::Stairs | ElementKind::Platform | ElementKind::Lift
+                    ElementKind::Stairs
+                        | ElementKind::Platform
+                        | ElementKind::Lift
+                        | ElementKind::Panel
                 ) || element.kind.is_portal() =>
             {
                 return BTreeMap::new();
@@ -283,7 +286,7 @@ impl Level {
         while let Some(step) = current {
             current = previous.get(&step).copied();
             if let Some((face, _)) = current {
-                // The face of an exit or a portal is an opening, so the line stops before.
+                // Some faces are openings, so the line stops before.
                 if self.has_floor_for_lights(step.0) {
                     let back = step.1.opposite();
                     arms.entry(step.0).or_default().insert(back);
@@ -299,8 +302,12 @@ impl Level {
 
     /// Tells whether the middle of a face can hold lights.
     fn has_floor_for_lights(&self, face: Face) -> bool {
-        let is_opening =
-            |element: Element| element.kind == ElementKind::Exit || element.kind.is_portal();
+        let is_opening = |element: Element| {
+            matches!(
+                element.kind,
+                ElementKind::Exit | ElementKind::Lift | ElementKind::Panel
+            ) || element.kind.is_portal()
+        };
         !self.element(face).is_some_and(is_opening) && !self.is_stairs(face)
     }
 

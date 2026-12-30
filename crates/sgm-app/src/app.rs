@@ -51,7 +51,7 @@ enum Action {
     Turn,
     /// Sets how long the selected buttons stay down.
     Seconds(u8),
-    /// Sets how many blocks the selected lifts go up.
+    /// Sets how many blocks the selected lifts go up and the panels come out.
     Height(u8),
     /// Sets whether the selected lifts are of concrete.
     Concrete(bool),
@@ -844,9 +844,13 @@ impl App {
                 .response
                 .labelled_by(label.id);
         }
-        if kind == ElementKind::Lift {
+        if let ElementKind::Lift | ElementKind::Panel = kind {
             let name = |blocks| texts.with("lift-blocks", "blocks", blocks);
-            let label = ui.label(texts.get("lift-height"));
+            let label = ui.label(texts.get(if kind == ElementKind::Lift {
+                "lift-height"
+            } else {
+                "panel-reach"
+            }));
             egui::ComboBox::from_id_salt("lift-height")
                 .selected_text(name(height))
                 .show_ui(ui, |ui| {
@@ -872,6 +876,8 @@ impl App {
                 (ElementKind::Platform, _) => "platform-all",
                 (ElementKind::Lift, 0) => "lift-step",
                 (ElementKind::Lift, _) => "lift-all",
+                (ElementKind::Panel, 0) => "panel-out",
+                (ElementKind::Panel, _) => "panel-all",
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));

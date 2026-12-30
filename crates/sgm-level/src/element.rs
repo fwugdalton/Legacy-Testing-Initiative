@@ -56,6 +56,9 @@ pub enum ElementKind {
     /// Piston with a platform on top, which goes up to a higher floor. One leaves it
     /// the way it faces.
     Lift,
+    /// Piece of a wall that a piston pushes into the room, or of a floor that
+    /// rises as a solid pillar.
+    Panel,
 }
 
 /// Portal gun the player has at the start.
@@ -83,7 +86,8 @@ pub struct Element {
     /// other elements.
     #[serde(default)]
     pub seconds: u8,
-    /// How many blocks a lift goes up. Ignored by the other elements.
+    /// How many blocks a lift goes up or a panel comes out. Ignored by the other
+    /// elements.
     #[serde(default = "one")]
     pub height: u8,
     /// Whether a lift has a floor of concrete, which accepts portals, instead of
@@ -129,13 +133,9 @@ impl Element {
                 });
                 return (pit.collect(), Vec::new());
             }
-            ElementKind::Lift => {
-                // The pit, and below it the piston while the lift is down.
-                let below = |depth| Cell {
-                    z: face.cell.z.saturating_sub(depth),
-                    ..face.cell
-                };
-                let hole = (1..=i32::from(self.height) + 1).map(below);
+            ElementKind::Lift | ElementKind::Panel => {
+                // The pit, and behind it the piston while the element is in.
+                let hole = (1..=i32::from(self.height) + 1).map(|depth| beyond(face, depth));
                 return (hole.collect(), Vec::new());
             }
             ElementKind::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
@@ -165,7 +165,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -185,6 +185,7 @@ impl ElementKind {
         Self::OrangePortal,
         Self::Platform,
         Self::Lift,
+        Self::Panel,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -216,14 +217,28 @@ impl ElementKind {
         match self {
             Self::Entrance | Self::Exit | Self::Platform => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
+            Self::Panel => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             _ => matches!(side, Side::Down),
         }
     }
 }
 
-/// Highest a lift goes, in blocks. It is slow, so more would take too long.
+/// Highest a lift goes and farthest a panel comes out, in blocks. They are slow, so
+/// more would take too long.
 pub const MAX_LIFT: u8 = 4;
+
+/// A cell behind a face, or in front of it if the distance is not positive: zero
+/// is the open cell of the face.
+fn beyond(Face { cell, side }: Face, distance: i32) -> Cell {
+    let [dx, dy, dz] = side.normal();
+    // Saturating, because damaged files may have any number.
+    Cell::new(
+        cell.x.saturating_add(dx * distance),
+        cell.y.saturating_add(dy * distance),
+        cell.z.saturating_add(dz * distance),
+    )
+}
 
 /// The two pieces of floor that become stairs.
 fn stairs(face: Face, facing: Facing) -> [Face; 2] {
@@ -379,13 +394,11 @@ impl Level {
                     // People go up to the height of the next block.
                     self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
                 }),
-                ElementKind::Lift => {
-                    element.height > 0
-                        && (1..=i32::from(element.height)).all(|up| {
-                            // The last one is for the people on it.
-                            let z = face.cell.z.saturating_add(up);
-                            self.is_open(Cell { z, ..face.cell })
-                        })
+                ElementKind::Lift | ElementKind::Panel => {
+                    // The last one of a lift is for the people on it.
+                    let people = i32::from(kind == ElementKind::Lift);
+                    let last = i32::from(element.height) - 1 + people;
+                    element.height > 0 && (0..=last).all(|away| self.is_open(beyond(face, -away)))
                 }
                 ElementKind::Platform => {
                     // One block would leave it nowhere to go.
@@ -446,7 +459,8 @@ impl Level {
             | ElementKind::BallCatcher
             | ElementKind::BluePortal
             | ElementKind::OrangePortal
-            | ElementKind::Platform => return face,
+            | ElementKind::Platform
+            | ElementKind::Panel => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -681,6 +695,28 @@ mod tests {
         level.open_cell(Cell::new(1, 1, 2));
         level.open_cell(Cell::new(1, 1, -3));
         assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
+    }
+
+    #[test]
+    fn panels_need_room_to_come_out_and_to_go_in() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        let kind = ElementKind::Panel;
+        assert!(!level.can_place(face(1, 1, 1, Side::Up), kind, None));
+        for (place, limit) in [
+            (face(0, 1, 1, Side::West), 3),
+            (face(1, 1, 0, Side::Down), 2),
+        ] {
+            for height in 0..=4 {
+                let panel = Element {
+                    height,
+                    ..element(kind)
+                };
+                let fits = (1..=limit).contains(&height);
+                assert_eq!(level.has_room(place, panel), fits, "{place:?} {height}");
+            }
+        }
+        level.open_cell(Cell::new(-2, 1, 1));
+        assert!(!level.can_place(face(0, 1, 1, Side::West), kind, None));
     }
 
     #[test]

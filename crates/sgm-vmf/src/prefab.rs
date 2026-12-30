@@ -299,12 +299,17 @@ const fn pane([min, max]: [[i32; 3]; 2]) -> Brush {
     brush
 }
 
-/// Slab of concrete with orange stripes around it, [`material::HAZARD_HEIGHT`]
-/// high.
-const fn slab([min, max]: [[i32; 3]; 2]) -> Brush {
+/// Slab with orange stripes around it, [`material::HAZARD_HEIGHT`] thick. Only its
+/// front has the surface.
+fn slab([min, max]: [[i32; 3]; 2], front: Side, surface: Surface) -> Brush {
     let mut brush = Brush::plain(min, max, material::HAZARD);
-    brush.sides[4] = material::for_surface(Surface::Portal, Side::Up);
-    brush.sides[5] = material::PLATE;
+    for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+        if side == front {
+            *material = material::for_surface(surface, side);
+        } else if side == front.opposite() {
+            *material = material::PLATE;
+        }
+    }
     brush
 }
 
@@ -335,6 +340,8 @@ impl Builder<'_> {
         if element.kind == ElementKind::Stairs {
             // The doors that move the steps are closed when these are up.
             self.obey(buttons, &["step*"], ["Close", "Open"]);
+        } else if element.kind == ElementKind::Panel {
+            self.obey(buttons, &["panel"], ["Close", "Open"]);
         } else if element.kind.is_portal() {
             self.obey_portal(buttons);
         } else if element.kind == ElementKind::Platform {
@@ -369,6 +376,7 @@ impl Builder<'_> {
             ElementKind::OrangePortal => self.portal(true),
             ElementKind::Platform => self.platform(),
             ElementKind::Lift => self.lift(element, buttons.is_empty()),
+            ElementKind::Panel => self.panel(element.height),
         }
     }
 
@@ -1522,8 +1530,8 @@ impl Builder<'_> {
         let pillar = self.area([-16, -16, -pit], [16, 16, base]);
         let piece = if element.concrete {
             let floor = self.area([-half, -half, base], [half, half, top]);
-            self.tread(floor);
-            slab(floor)
+            self.show(floor, Side::Up, [Surface::Portal, Surface::NoPortal]);
+            slab(floor, Side::Up, Surface::Portal)
         } else {
             // The edges are hidden in the frame, which starts at 56.
             pane(self.area([-57, -57, top - 4], [57, 57, top]))
@@ -1567,6 +1575,57 @@ impl Builder<'_> {
             // Only people.
             self.trigger("trigger_multiple", area, 1, settings, outputs);
         }
+    }
+
+    /// Panel on a piston that comes out of a wall, as in the original maps, or a
+    /// solid pillar that rises from the floor.
+    fn panel(&mut self, blocks: u8) {
+        let half = BLOCK_SIZE / 2;
+        let out = i32::from(blocks) * BLOCK_SIZE;
+        // It goes this far into the solid blocks, past the bottom of its hole.
+        let root = 24;
+        let [a, b] = self.block(-16, 0, half);
+        self.dig(a, b);
+        let front = self.side.opposite();
+        let wall = self.wall;
+        // As with the stairs, the tools see it out.
+        let brushes = if self.side == Side::Down {
+            let [a, b] = self.block(-root, out, half);
+            let [min, max] = self.area(a, b);
+            self.show([min, max], front, [wall; 2]);
+            let mut brush = Brush::plain(min, max, material::NODRAW);
+            brush.sides = Side::ALL.map(|side| material::for_surface(wall, side));
+            vec![brush]
+        } else {
+            let [a, b] = self.block(out - material::HAZARD_HEIGHT, out, half);
+            let plate = self.area(a, b);
+            self.show(plate, front, [wall, Surface::NoPortal]);
+            let [a, b] = self.block(-root, out - material::HAZARD_HEIGHT, 16);
+            let [min, max] = self.area(a, b);
+            vec![
+                slab(plate, front, wall),
+                Brush::plain(min, max, material::PILLAR),
+            ]
+        };
+        let solids: Vec<Node> = brushes.iter().map(|brush| solid(brush, self.ids)).collect();
+        let inwards = if self.side == Side::Down { 90 } else { 0 };
+        let inwards = self.angles([inwards, 0, 0]);
+        let node = self
+            .point("func_door", self.off(out / 2, 0, 0))
+            .with("targetname", self.name("panel"))
+            // In, starting there, until it is level with the surface around it. The
+            // distance is the size of the whole thing without the lip and two more
+            // units, which the engine takes from every door.
+            .with("movedir", inwards)
+            .with("spawnflags", 1)
+            .with("lip", root - 2)
+            .with("speed", 50)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("noise1", "apc_engine_start")
+            .with("noise2", "apc_engine_stop")
+            .with_children(solids);
+        self.add(node);
     }
 
     /// Steps level with the floor, which rise over a pit with an orange lamp.
@@ -1614,7 +1673,7 @@ impl Builder<'_> {
             let top = step * height;
             let bottom = top - material::HAZARD_HEIGHT;
             let tread = self.area([front, start, bottom], [front + length, -start, top]);
-            self.tread(tread);
+            self.show(tread, Side::Up, [Surface::Portal, Surface::NoPortal]);
 
             // Fills what is under the step, so that nothing gets there.
             let filling = [[front, start, 0], [front + length, -start, bottom]];
@@ -1643,7 +1702,7 @@ impl Builder<'_> {
                 ];
                 node = connect(node, outputs);
             }
-            let mut solids = vec![solid(&slab(tread), self.ids)];
+            let mut solids = vec![solid(&slab(tread, Side::Up, Surface::Portal), self.ids)];
             // One pillar and two by turns, so that they are not all in a row.
             let pillars: &[i32] = if step % 2 == 0 { &[-32, 32] } else { &[0] };
             for y in pillars {
@@ -1656,9 +1715,10 @@ impl Builder<'_> {
         }
     }
 
-    /// Shows a step outside the game.
-    fn tread(&mut self, [min, max]: [[i32; 3]; 2]) {
-        for side in Side::ALL.into_iter().filter(|side| *side != Side::Down) {
+    /// Shows a box outside the game. The surfaces are the ones of the front and of
+    /// the other sides.
+    fn show(&mut self, [min, max]: [[i32; 3]; 2], front: Side, surfaces: [Surface; 2]) {
+        for side in Side::ALL {
             let axis = side.normal().iter().position(|part| *part != 0);
             let axis = axis.unwrap_or_default();
             let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
@@ -1674,11 +1734,7 @@ impl Builder<'_> {
                 corner(max[a], max[b]),
                 corner(min[a], max[b]),
             ];
-            let surface = if side == Side::Up {
-                Surface::Portal
-            } else {
-                Surface::NoPortal
-            };
+            let surface = surfaces[usize::from(side != front)];
             self.parts.look.panels.push(Panel {
                 corners,
                 side,

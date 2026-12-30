@@ -267,6 +267,13 @@
       "cell": "6 3 0",
       "side": "east",
       "facing": "north"
+    },
+    {
+      "kind": "panel",
+      "cell": "6 5 1",
+      "side": "east",
+      "facing": "east",
+      "height": 2
     }
   ],
   "connections": [

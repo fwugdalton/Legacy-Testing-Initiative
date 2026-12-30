@@ -17,14 +17,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sgm_level::{
-    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, MAX_BUTTONS, MAX_NUMBER, Side,
-    StartingGun, Surface,
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Light, MAX_BUTTONS, MAX_NUMBER,
+    Side, StartingGun, Surface,
 };
 
 use crate::brush::Brush;
 use crate::export::{Ids, entity, prism, side_node, side_points, solid};
 use crate::keyvalues::Node;
-use crate::lights::{DIGITS, first_frames};
+use crate::lights::{DIGITS, Sign, changing, first_frames};
 use crate::material;
 
 /// Start of the name of every cube, so that one filter recognizes them all.
@@ -122,22 +122,68 @@ pub const CHAMBER_SIGNS: [&str; MAX_NUMBER as usize + 1] = [
     "models/props_animsigns/signage_num19.mdl",
 ];
 
-/// Look of the sign of a chamber with all its lamps on.
-pub const CHAMBER_SIGN_SKIN: usize = 6;
+/// Look of the sign of a chamber with its lamps on and all its pictures gray.
+pub const CHAMBER_SIGN_SKIN: usize = 4;
 
 /// How the sign of a chamber flickers when it turns on: which look it has after how
 /// many tenths of a second.
-const FLICKER: [(i32, i32); 9] = [
-    (2, 3),
-    (4, 3),
-    (3, 4),
-    (4, 6),
-    (3, 8),
-    (4, 9),
-    (5, 11),
-    (5, 15),
-    (6, 18),
+const FLICKER: [(i32, i32); 6] = [(2, 3), (4, 3), (3, 4), (4, 6), (3, 8), (4, 9)];
+
+/// Pictures that turn on in the sign of a chamber: their place in its two rows of
+/// five, their material, and the elements any of which turns them on. The sign has
+/// none for the last two, so they take the places of the fountain and of the cake.
+pub const ICONS: [(i32, &str, &[ElementKind]); 8] = [
+    (
+        0,
+        "SIGNAGE/SIGNAGE_OVERLAY_BOXDISPENSER",
+        &[ElementKind::CubeDropper],
+    ),
+    (
+        1,
+        "SIGNAGE/SIGNAGE_OVERLAY_BOXHURT",
+        &[
+            ElementKind::Cube,
+            ElementKind::CompanionCube,
+            ElementKind::CubeDropper,
+        ],
+    ),
+    (
+        2,
+        "SIGNAGE/SIGNAGE_OVERLAY_ENERGYBALL",
+        &[ElementKind::BallLauncher],
+    ),
+    (
+        3,
+        "SIGNAGE/SIGNAGE_OVERLAY_CATCHER",
+        &[ElementKind::BallCatcher],
+    ),
+    (4, "SIGNAGE/SIGNAGE_OVERLAY_TOXIC", &[ElementKind::Goo]),
+    (
+        7,
+        "SIGNAGE/SIGNAGE_OVERLAY_TURRET",
+        &[ElementKind::Turret, ElementKind::RocketTurret],
+    ),
+    (
+        8,
+        "SIGNAGE/SIGNAGE_OVERLAY_INCINERATOR",
+        &[ElementKind::Incinerator],
+    ),
+    (
+        9,
+        "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE",
+        &[ElementKind::CompanionCube],
+    ),
 ];
+
+/// Where the pictures of the sign of a chamber are: the left of each column and the
+/// bottom of each row, from the middle of the sign.
+const ICON_PLACES: ([i32; 5], [i32; 2]) = ([-28, -13, 1, 16, 30], [-53, -67]);
+
+/// Edge of each of those pictures.
+const ICON_SIZE: i32 = 13;
+
+/// Room between the elevator and the chamber, by two corners.
+const LOBBY: [[i32; 3]; 2] = [[16, -176, 0], [176, 176, 240]];
 
 /// Half of the outline of a pillar, which has eight sides.
 const PILLAR: [[i32; 2]; 8] = [
@@ -169,6 +215,8 @@ pub struct Look {
     pub models: Vec<Model>,
     /// Pieces of wall.
     pub panels: Vec<Panel>,
+    /// Flat pictures.
+    pub signs: Vec<Sign>,
 }
 
 /// A model that is part of an element, placed in the world.
@@ -187,8 +235,9 @@ pub struct Model {
 /// Everything the elements of a level add to the map.
 #[derive(Default)]
 pub struct Parts {
-    /// Boxes to dig out of the solid blocks, by their two corners.
-    pub holes: Vec<[[i32; 3]; 2]>,
+    /// Boxes to dig out of the solid blocks, by their two corners, and what covers
+    /// their sides.
+    pub holes: Vec<([[i32; 3]; 2], Surface)>,
     /// Solids of the world that people can enter.
     pub liquids: Vec<Brush>,
     /// Entities.
@@ -231,6 +280,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             yaw: yaw(level, face, element),
             wall: level.surface(face),
             tiles: tiles(level, face, element),
+            icons: icons(level),
             prefix: names[&face].clone(),
         }
         .element(element, level.starting_gun, &buttons);
@@ -271,6 +321,14 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
     parts
 }
 
+/// Pictures of the elements a level has.
+fn icons(level: &Level) -> Vec<(i32, &'static str)> {
+    let used = ICONS
+        .into_iter()
+        .filter(|(_, _, kinds)| level.elements().any(|(_, e)| kinds.contains(&e.kind)));
+    used.map(|(place, material, _)| (place, material)).collect()
+}
+
 /// Returns what one element looks like.
 #[must_use]
 pub fn look(level: &Level, face: Face, element: Element) -> Look {
@@ -286,6 +344,7 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         yaw: yaw(level, face, element),
         wall: level.surface(face),
         tiles: tiles(level, face, element),
+        icons: icons(level),
         prefix: String::new(),
     }
     .element(element, StartingGun::None, &[]);
@@ -515,7 +574,9 @@ fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
         };
         let min = [x - edge(Side::West), y - edge(Side::South), z - bottom];
         let [east, north] = [x + edge(Side::East), y + edge(Side::North)];
-        parts.holes.push([min, [east, north, z]]);
+        parts
+            .holes
+            .push(([min, [east, north, z]], Surface::NoPortal));
         let mut liquid = Brush::plain(min, [east, north, z - top], material::NODRAW);
         liquid.sides[4] = material::GOO;
         parts.liquids.push(liquid);
@@ -700,6 +761,8 @@ struct Builder<'a> {
     wall: Surface,
     /// Blocks it fills, from [`tiles`].
     tiles: Vec<[i32; 2]>,
+    /// Pictures on the sign of the chamber, from [`ICONS`]: place and material.
+    icons: Vec<(i32, &'static str)>,
     /// Names of the other portals of the same color.
     rivals: Vec<String>,
     /// Start of the names of the entities, unique for each element.
@@ -744,7 +807,7 @@ impl Builder<'_> {
         }
         match element.kind {
             ElementKind::Start => self.player([0, 0, 1], 0, gun),
-            ElementKind::Entrance => self.entrance(gun),
+            ElementKind::Entrance => self.entrance(element, gun),
             ElementKind::Exit => self.exit(),
             ElementKind::Door => {
                 self.door(0, [Surface::Portal; 2]);
@@ -770,7 +833,6 @@ impl Builder<'_> {
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
             ElementKind::AngledPanel => self.angled_panel(element.slope()),
             ElementKind::Ramp => self.ramp(element.slope()),
-            ElementKind::ChamberSign => self.chamber_sign(element.number),
             ElementKind::Countdown => self.countdown(element),
             // These need the solids of the world.
             ElementKind::ExitSign => {}
@@ -836,7 +898,7 @@ impl Builder<'_> {
     /// Digs a box out of the solid blocks.
     fn dig(&mut self, a: [i32; 3], b: [i32; 3]) {
         let hole = self.area(a, b);
-        self.parts.holes.push(hole);
+        self.parts.holes.push((hole, Surface::NoPortal));
     }
 
     /// Text of a direction, relative to the element.
@@ -985,13 +1047,74 @@ impl Builder<'_> {
         ]
     }
 
-    /// Elevator that brings the player.
-    fn entrance(&mut self, gun: StartingGun) {
-        self.dig([0, -64, 0], [64, 64, 128]);
-        self.elevator(0);
-        self.player([192, 0, 24], 180, gun);
-        let node = self.point("logic_auto", [152, 0, 24]).with("spawnflags", 1);
+    /// Elevator that brings the player, and a small room with the sign of the chamber.
+    fn entrance(&mut self, element: Element, gun: StartingGun) {
+        let [near, far] = LOBBY;
+        // Of concrete, as in the original maps.
+        for (a, b) in [([0, -64, 0], [near[0], 64, 128]), (near, far)] {
+            let hole = self.area(a, b);
+            self.parts.holes.push((hole, Surface::Portal));
+        }
+        self.show_lobby();
+        let node = self
+            .point("light", [96, 0, 208])
+            .with("_light", "183 204 218 400")
+            .with("_lightHDR", "183 204 218 200")
+            .with("_lightscaleHDR", 1)
+            .with("_quadratic_attn", 1);
+        self.add(node);
+        self.chamber_sign(element.number);
+
+        let x = far[0];
+        self.dig([x, -64, 0], [x + 64, 64, 128]);
+        self.elevator(x);
+        self.player([x + 192, 0, 24], 180, gun);
+        let node = self
+            .point("logic_auto", [x + 152, 0, 24])
+            .with("spawnflags", 1);
         self.add(connect(node, self.open_cabin("OnMapSpawn", 2)));
+    }
+
+    /// Shows the inside of the room of the entrance outside the game, without its
+    /// ceiling, which would never be seen.
+    fn show_lobby(&mut self) {
+        let [[x0, y0, _], [x1, y1, top]] = LOBBY;
+        let mut pieces = vec![
+            ([x0, y0, 0], [x1, y1, 0]),
+            ([x0, y0, 0], [x1, y0, top]),
+            ([x0, y1, 0], [x1, y1, top]),
+            // The way to the chamber.
+            ([0, -64, 0], [x0, 64, 0]),
+        ];
+        for x in [x0, x1] {
+            // Around the openings.
+            pieces.extend([
+                ([x, y0, 0], [x, -64, top]),
+                ([x, 64, 0], [x, y1, top]),
+                ([x, -64, 128], [x, 64, top]),
+            ]);
+        }
+        let middle = self.at([96, 0, 120]);
+        for (a, b) in pieces {
+            let [min, max] = self.area(a, b);
+            let flat = (0..3).find(|axis| min[*axis] == max[*axis]).unwrap_or(2);
+            let inwards = (middle[flat] - min[flat]).signum();
+            let is = |side: &Side| side.normal()[flat] == inwards;
+            let side = Side::ALL.into_iter().find(is).unwrap_or(Side::Up);
+            let (a, b) = ((flat + 1) % 3, (flat + 2) % 3);
+            let corners = [(min, min), (max, min), (max, max), (min, max)];
+            let corners = corners.map(|(on_a, on_b)| {
+                let mut corner = min;
+                corner[a] = on_a[a];
+                corner[b] = on_b[b];
+                corner
+            });
+            self.parts.look.panels.push(Panel {
+                corners: corners.to_vec(),
+                side,
+                surface: Surface::Portal,
+            });
+        }
     }
 
     /// Door, short corridor and elevator that ends the level.
@@ -2495,25 +2618,55 @@ impl Builder<'_> {
         self.add(connect(node, done));
     }
 
-    /// Sign that turns on when somebody comes near.
+    /// Sign that turns on when somebody leaves the elevator, with the pictures of what
+    /// is in the level.
     fn chamber_sign(&mut self, number: u8) {
         let sign = self.name("sign");
         let path = CHAMBER_SIGNS[usize::from(number.min(MAX_NUMBER))];
+        let [[wall, _, _], [far, side, _]] = LOBBY;
+        // On the wall one sees from the elevator, beside the way out.
+        let [across, height] = [120, 128];
         let node = self
             .model(
                 "prop_dynamic",
                 path,
                 CHAMBER_SIGN_SKIN,
-                [-2, 0, 128],
-                [0, 180, 0],
+                [wall + 2, across, height],
+                [0; 3],
             )
             // Only the background is lit.
             .replace("skin", 1)
             .with("targetname", &sign);
         self.add(node);
+        let icons = self.name("icons");
+        let (columns, rows) = ICON_PLACES;
+        for (place, material) in self.icons.clone() {
+            let [column, row] = [place % 5, place / 5].map(|index| index as usize);
+            let front = wall + 4;
+            let corner = [front, across + columns[column], height + rows[row]];
+            let [min, max] = self.area(
+                corner,
+                [front, corner[1] + ICON_SIZE, corner[2] + ICON_SIZE],
+            );
+            let icon = Sign {
+                place: Light {
+                    side: self.side.opposite(),
+                    min,
+                    max,
+                    axis: None,
+                },
+                up: Side::Up,
+                depth: 1,
+                material,
+                frame: 0,
+            };
+            let node = changing(&icon, &icons, self.ids).replace("StartDisabled", 1);
+            self.add(node);
+            self.parts.look.signs.push(icon);
+        }
         let hum = self.name("hum");
         let node = self
-            .point("ambient_generic", [-20, 0, 128])
+            .point("ambient_generic", [wall + 20, across, height])
             .with("targetname", &hum)
             .with("message", "Portal.fluorescent_light_hum")
             .with("health", 10)
@@ -2524,12 +2677,20 @@ impl Builder<'_> {
             .with("spawnflags", 16);
         self.add(node);
         let mut lit = vec![output("OnStartTouch", &hum, "PlaySound", 0)];
-        lit.extend(FLICKER.map(|(skin, tenths)| {
-            let delay = format!("{}.{}", tenths / 10, tenths % 10);
-            ("OnStartTouch", format!("{sign},Skin,{skin},{delay},-1"))
-        }));
-        let near = [[-384, -192, 0], [0, 192, 128]];
-        self.trigger("trigger_once", near, 1, |node| node, lit);
+        let looks = FLICKER.map(|(skin, tenths)| (&sign, format!("Skin,{skin}"), tenths));
+        let pictures = [("Enable,", 11), ("Disable,", 13), ("Enable,", 18)];
+        let pictures = pictures.map(|(input, tenths)| (&icons, input.to_owned(), tenths));
+        lit.extend(
+            looks
+                .into_iter()
+                .chain(pictures)
+                .map(|(name, input, tenths)| {
+                    let delay = format!("{}.{}", tenths / 10, tenths % 10);
+                    ("OnStartTouch", format!("{name},{input},{delay},-1"))
+                }),
+        );
+        let room = [[wall, -side, 0], [far, side, 128]];
+        self.trigger("trigger_once", room, 1, |node| node, lit);
     }
 
     /// Position in the world, relative to the middle of the face: towards the edge
@@ -2680,6 +2841,31 @@ impl Builder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sign_shows_what_is_in_the_level() {
+        let mut level = Level::room("test", [3, 3, 1]);
+        let place = |x, side| Face {
+            cell: Cell::new(x, 1, 0),
+            side,
+        };
+        let entrance = Element::new(ElementKind::Entrance, Facing::East);
+        level.set_element(place(0, Side::West), Some(entrance));
+        let shown = |level: &Level| -> Vec<_> {
+            let signs = look(level, place(0, Side::West), entrance).signs;
+            signs.into_iter().map(|sign| sign.material).collect()
+        };
+        assert!(shown(&level).is_empty());
+        for (x, kind) in [
+            (0, ElementKind::RocketTurret),
+            (1, ElementKind::CompanionCube),
+        ] {
+            level.set_element(place(x, Side::Down), Some(Element::new(kind, Facing::East)));
+        }
+        let names = ["BOXHURT", "TURRET", "COMPANIONCUBE"];
+        let names = names.map(|name| format!("SIGNAGE/SIGNAGE_OVERLAY_{name}"));
+        assert_eq!(shown(&level), names);
+    }
 
     #[test]
     fn angled_panels_rise_away_from_their_face() {

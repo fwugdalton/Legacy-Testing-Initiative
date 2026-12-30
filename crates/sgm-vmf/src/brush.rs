@@ -34,8 +34,8 @@ impl Brush {
     }
 
     /// Returns what is left of the solid after digging a hole, which is given by
-    /// its two corners. The sides of the hole are covered with metal.
-    fn dig(self, min: [i32; 3], max: [i32; 3]) -> Vec<Self> {
+    /// its two corners. The sides of the hole get a surface.
+    fn dig(self, [min, max]: [[i32; 3]; 2], surface: Surface) -> Vec<Self> {
         if (0..3).any(|axis| max[axis] <= self.min[axis] || min[axis] >= self.max[axis]) {
             return vec![self];
         }
@@ -48,22 +48,18 @@ impl Brush {
             if rest.min[axis] < min[axis] {
                 let mut piece = rest.clone();
                 piece.max[axis] = min[axis];
-                piece.sides[positive] =
-                    material::for_surface(Surface::NoPortal, Side::ALL[positive]);
+                piece.sides[positive] = material::for_surface(surface, Side::ALL[positive]);
                 pieces.push(piece);
                 rest.min[axis] = min[axis];
-                rest.sides[negative] =
-                    material::for_surface(Surface::NoPortal, Side::ALL[negative]);
+                rest.sides[negative] = material::for_surface(surface, Side::ALL[negative]);
             }
             if rest.max[axis] > max[axis] {
                 let mut piece = rest.clone();
                 piece.min[axis] = max[axis];
-                piece.sides[negative] =
-                    material::for_surface(Surface::NoPortal, Side::ALL[negative]);
+                piece.sides[negative] = material::for_surface(surface, Side::ALL[negative]);
                 pieces.push(piece);
                 rest.max[axis] = max[axis];
-                rest.sides[positive] =
-                    material::for_surface(Surface::NoPortal, Side::ALL[positive]);
+                rest.sides[positive] = material::for_surface(surface, Side::ALL[positive]);
             }
         }
         pieces
@@ -99,25 +95,26 @@ impl From<Blocks> for Brush {
 
 /// Builds the brushes that enclose the open space of a level.
 ///
-/// `holes` are boxes to dig, given by their two corners in Source units. They
-/// must stay inside the blocks reserved by the elements.
+/// `holes` are boxes to dig, given by their two corners in Source units and by what
+/// covers their sides. They must stay inside the blocks reserved by the elements.
 #[must_use]
-pub fn build(level: &Level, holes: &[[[i32; 3]; 2]]) -> Vec<Brush> {
+pub fn build(level: &Level, holes: &[([[i32; 3]; 2], Surface)]) -> Vec<Brush> {
     let mut brushes: Vec<Brush> = merged(level).into_iter().map(Brush::from).collect();
-    for [min, max] in holes {
+    for (hole, surface) in holes {
+        let [min, max] = hole;
         // What was hidden may become a side of the hole.
         for brush in &mut brushes {
             if (0..3).all(|axis| brush.min[axis] <= max[axis] && brush.max[axis] >= min[axis]) {
                 for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
                     if *material == material::NODRAW {
-                        *material = material::for_surface(Surface::NoPortal, side);
+                        *material = material::for_surface(*surface, side);
                     }
                 }
             }
         }
         brushes = brushes
             .into_iter()
-            .flat_map(|brush| brush.dig(*min, *max))
+            .flat_map(|brush| brush.dig(*hole, *surface))
             .collect();
     }
     brushes
@@ -294,7 +291,8 @@ mod tests {
         let holes = [
             [[-64, 128, 0], [0, 256, 128]],
             [[-100, 100, 0], [-64, 280, 128]],
-        ];
+        ]
+        .map(|hole| (hole, Surface::NoPortal));
         for brush in build(&level, &holes) {
             for (material, side) in brush.sides.iter().zip(Side::ALL) {
                 // A thin layer outside this side of the brush.
@@ -305,7 +303,7 @@ mod tests {
                 } else {
                     (min[axis], max[axis]) = (min[axis] - 1, min[axis]);
                 }
-                let exposed = holes.iter().any(|hole| {
+                let exposed = holes.iter().any(|(hole, _)| {
                     (0..3).all(|axis| min[axis] < hole[1][axis] && max[axis] > hole[0][axis])
                 });
                 assert!(
@@ -325,13 +323,20 @@ mod tests {
         };
         let brush = Brush::plain([0; 3], [10; 3], "WALL");
         // Through one side, so there are five pieces around it.
-        let pieces = brush.clone().dig([-5, 2, 2], [6, 8, 8]);
+        let pieces = brush
+            .clone()
+            .dig([[-5, 2, 2], [6, 8, 8]], Surface::NoPortal);
         assert_eq!(pieces.len(), 5);
         assert_eq!(pieces.iter().map(volume).sum::<i32>(), 1000 - 6 * 6 * 6);
         // The end of the hole is covered, and the rest of the wall is not.
         assert_eq!(pieces[0].min, [6, 0, 0]);
         assert_eq!(pieces[0].sides[0], "WALL");
         assert_ne!(pieces[0].sides[1], "WALL");
-        assert_eq!(brush.clone().dig([10, 0, 0], [20, 10, 10]), [brush]);
+        assert_eq!(
+            brush
+                .clone()
+                .dig([[10, 0, 0], [20, 10, 10]], Surface::NoPortal),
+            [brush]
+        );
     }
 }

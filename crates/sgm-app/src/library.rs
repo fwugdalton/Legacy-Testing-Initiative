@@ -40,6 +40,7 @@ impl Library {
         };
         let mut signs = HashMap::new();
         let still = [sgm_vmf::SIGN].into_iter().chain(sgm_vmf::EXIT_SIGN);
+        let still = still.chain(sgm_vmf::ICONS.map(|(_, material, _)| material));
         let still = still.map(|material| (material, 0));
         let clocks = SECONDS.into_iter().flat_map(|seconds| {
             let clock = Element::new(ElementKind::Countdown, Facing::East);
@@ -110,7 +111,7 @@ impl Library {
         if element.kind == ElementKind::ExitSign {
             vertices.extend(self.model(&sgm_vmf::exit_frame(face)));
         }
-        for sign in sgm_vmf::signs(face, element) {
+        for sign in look.signs.into_iter().chain(sgm_vmf::signs(face, element)) {
             vertices.extend(self.square(&sign));
         }
         vertices

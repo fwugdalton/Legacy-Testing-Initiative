@@ -292,7 +292,7 @@ pub fn sign(place: &Light, name: &str, ids: &mut Ids) -> [Node; 2] {
 }
 
 /// Writes a sign that other entities can change.
-fn changing(sign: &Sign, name: &str, ids: &mut Ids) -> Node {
+pub fn changing(sign: &Sign, name: &str, ids: &mut Ids) -> Node {
     let Light { min, max, .. } = sign.place;
     let middle = [0, 1, 2].map(|axis| i32::midpoint(min[axis], max[axis]));
     let node = entity("func_brush", middle, ids)

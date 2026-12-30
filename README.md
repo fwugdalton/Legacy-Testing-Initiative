@@ -56,3 +56,8 @@ cargo test -p sgm-compile -- --ignored
 # After an intended change in the generated VMF. Review the diff.
 UPDATE_GOLDEN=1 cargo test -p sgm-vmf
 ```
+
+## License
+
+[MIT](LICENSE). The license covers this program only, not Portal or any of its
+files.

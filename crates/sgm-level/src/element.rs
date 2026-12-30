@@ -59,6 +59,9 @@ pub enum ElementKind {
     /// Piece of a wall that a piston pushes into the room, or of a floor that
     /// rises as a solid pillar.
     Panel,
+    /// Piece of floor that is a pool of toxic liquid. The ones side by side are the
+    /// same pool.
+    Goo,
 }
 
 /// Portal gun the player has at the start.
@@ -138,7 +141,9 @@ impl Element {
                 let hole = (1..=i32::from(self.height) + 1).map(|depth| beyond(face, depth));
                 return (hole.collect(), Vec::new());
             }
-            ElementKind::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
+            ElementKind::BallCatcher | ElementKind::Goo => {
+                return (vec![face.cell.neighbor(face.side)], Vec::new());
+            }
             _ => return (Vec::new(), Vec::new()),
         };
         let [dx, dy, _] = face.side.normal();
@@ -165,7 +170,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -186,6 +191,7 @@ impl ElementKind {
         Self::Platform,
         Self::Lift,
         Self::Panel,
+        Self::Goo,
     ];
 
     /// Tells whether the element is where the player appears.

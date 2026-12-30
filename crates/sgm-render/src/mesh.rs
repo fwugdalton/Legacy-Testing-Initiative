@@ -203,6 +203,10 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let top = corner(face.cell) + Vec3::Z * f32::from(element.height);
         return [top - Vec3::Z * 0.08, top + Vec3::new(1.0, 1.0, 0.02)];
     }
+    if element.kind == ElementKind::Goo {
+        let base = corner(face.cell);
+        return [base, base + Vec3::new(1.0, 1.0, 0.01)];
+    }
     if element.kind == ElementKind::Panel {
         let out = f32::from(element.height);
         // On the floor it is a solid pillar.
@@ -238,7 +242,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::OrangePortal
         | ElementKind::Platform
         | ElementKind::Lift
-        | ElementKind::Panel => Vec3::ZERO,
+        | ElementKind::Panel
+        | ElementKind::Goo => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

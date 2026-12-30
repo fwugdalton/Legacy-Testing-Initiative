@@ -27,6 +27,9 @@ pub const PIT_FRAME: &str = "METAL/METALWALL061F";
 /// Metal of a pit, which glows at the bottom. It is 256 units high.
 pub const PIT_GLOW: &str = "METAL/METALWALL048C_GRADIENT";
 
+/// Surface of the toxic goo. It makes the brush liquid.
+pub const GOO: &str = "NATURE/HAZARD_LIQUID";
+
 /// Glass on the platforms. The model is only their frame.
 pub const GLASS: &str = "GLASS/GLASSWINDOW_FROSTED_003";
 

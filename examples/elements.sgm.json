@@ -269,6 +269,12 @@
       "facing": "north"
     },
     {
+      "kind": "goo",
+      "cell": "6 5 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
       "kind": "panel",
       "cell": "6 5 1",
       "side": "east",

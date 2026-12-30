@@ -62,6 +62,9 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         solids.push(solid(&brush, &mut ids));
         brushes.push((brush, first_side));
     }
+    for brush in &elements.liquids {
+        solids.push(solid(brush, &mut ids));
+    }
     let world = Node::new("world")
         .with("id", world_id)
         .with("mapversion", 1)

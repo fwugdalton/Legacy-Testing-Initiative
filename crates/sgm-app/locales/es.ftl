@@ -86,7 +86,7 @@ button-seconds = { $seconds ->
    *[other] { $seconds } segundos
 }
 panel-elements = Elementos
-elements-hint = Arrastra un elemento a la sala, o selecciona una cara y haz clic en el elemento.
+elements-hint = Arrastra un elemento a la sala, o selecciona una o más caras y haz clic en el elemento.
 element-start = Inicio
 element-entrance = Ascensor de entrada
 element-exit = Salida
@@ -107,6 +107,7 @@ element-orange-portal = Portal fijo: naranja
 element-platform = Plataforma móvil
 element-lift = Plataforma elevadora
 element-panel = Panel o pilar móvil
+element-goo = Líquido tóxico
 fit-entrance = El ascensor de entrada necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 3 de fondo y 2 de alto, más el suelo.
 fit-exit = La salida necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 4 de fondo y 3 de alto, más el suelo.
 fit-door = La puerta necesita un pasillo de un bloque de ancho y uno de alto.
@@ -119,6 +120,7 @@ fit-portal = El portal necesita una cara libre que acepte portales.
 fit-platform = La plataforma necesita una pared libre con otra enfrente, al menos dos bloques entre ellas y un bloque libre encima de todo el camino.
 fit-lift = La plataforma elevadora necesita un suelo libre, bloques libres encima hasta donde sube y uno más, y terreno sólido debajo con un bloque más de profundidad de lo que sube.
 fit-panel = Un panel necesita una pared y un pilar necesita un suelo, con bloques libres delante hasta donde avanza y bloques sólidos detrás, uno más que esa distancia.
+fit-goo = El líquido tóxico necesita una cara de suelo libre con terreno sólido debajo.
 fit-floor = Este elemento necesita una cara de suelo libre.
 starting-gun = Portal gun al inicio
 gun-none = Ninguna

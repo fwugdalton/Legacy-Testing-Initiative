@@ -76,6 +76,18 @@ const STEP: [i32; 2] = [32, 16];
 /// How far below the floor the grate and the lamp in that pit are.
 const PIT_DEPTHS: [i32; 2] = [112, 240];
 
+/// Corners of the round parts of an incinerator, for a radius of 64.
+const OCTAGON: [[i32; 2]; 8] = [
+    [64, 27],
+    [27, 64],
+    [-27, 64],
+    [-64, 27],
+    [-64, -27],
+    [-27, -64],
+    [27, -64],
+    [64, -27],
+];
+
 /// Half of the outline of a pillar, which has eight sides.
 const PILLAR: [[i32; 2]; 8] = [
     [6, 2],
@@ -239,8 +251,20 @@ fn reach(level: &Level, face: Face) -> i32 {
 const fn needs_filter(kind: ElementKind) -> bool {
     matches!(
         kind,
-        ElementKind::FloorButton | ElementKind::CubeDropper | ElementKind::Goo
+        ElementKind::FloorButton
+            | ElementKind::CubeDropper
+            | ElementKind::Goo
+            | ElementKind::Incinerator
     )
+}
+
+/// Destroys the cube that touches a trigger.
+fn destroy() -> Vec<(&'static str, String)> {
+    vec![
+        // The ones from a dropper ask for another one.
+        output("OnStartTouch", "!activator", "FireUser1", 0),
+        ("OnStartTouch", "!activator,Kill,,0.1,-1".to_owned()),
+    ]
 }
 
 /// Fills the pools of toxic goo, which kills people and destroys cubes.
@@ -313,23 +337,18 @@ fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
         .with("damagetype", 1_048_576)
         .with("nodmgforce", 1)
         .with_children(deadly);
-    let destroy = entity("trigger_multiple", [0; 3], ids)
+    let cubes = entity("trigger_multiple", [0; 3], ids)
         .with("spawnflags", 8)
         .with("StartDisabled", 0)
         .with("wait", 1)
         .with("filtername", CUBE_FILTER)
         .with_children(destroying);
-    let outputs = [
-        // The ones from a dropper ask for another one.
-        output("OnStartTouch", "!activator", "FireUser1", 0),
-        ("OnStartTouch", "!activator,Kill,,0.1,-1".to_owned()),
-    ];
     let quality = entity("water_lod_control", [0; 3], ids)
         .with("cheapwaterstartdistance", 1000)
         .with("cheapwaterenddistance", 2000);
     parts
         .entities
-        .extend([hurt, connect(destroy, outputs), quality]);
+        .extend([hurt, connect(cubes, destroy()), quality]);
 }
 
 /// Middle of a face in Source units. For walls, at the height of the floor.
@@ -357,9 +376,8 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         | (_, ElementKind::PedestalButton)
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
         | (_, ElementKind::BluePortal | ElementKind::OrangePortal)
-        | (_, ElementKind::EmancipationGrid | ElementKind::Stairs | ElementKind::Lift) => {
-            element.facing.yaw()
-        }
+        | (_, ElementKind::EmancipationGrid | ElementKind::Stairs | ElementKind::Lift)
+        | (_, ElementKind::Incinerator) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
 }
@@ -470,6 +488,8 @@ impl Builder<'_> {
             self.obey_portal(buttons);
         } else if element.kind == ElementKind::Platform {
             self.obey_platform(buttons);
+        } else if element.kind == ElementKind::Incinerator {
+            self.obey_incinerator(buttons);
         } else if element.kind == ElementKind::Lift {
             // Without buttons, it goes up when somebody steps on it.
             if !buttons.is_empty() {
@@ -503,6 +523,7 @@ impl Builder<'_> {
             ElementKind::Panel => self.panel(element.height),
             // The ones side by side are built together.
             ElementKind::Goo => {}
+            ElementKind::Incinerator => self.incinerator(),
         }
     }
 
@@ -948,6 +969,25 @@ impl Builder<'_> {
                 format!("{beam},Width,4,0,-1"),
             ],
         );
+    }
+
+    /// Opens the hatch and lights the fire while all of the buttons are down.
+    fn obey_incinerator(&mut self, buttons: &[String]) {
+        let [lid, hatch, fire, sound] =
+            ["lid", "hatch", "fire", "creak"].map(|part| self.name(part));
+        let moves = |lids: &str, animation: &str, flames: &str| {
+            [
+                format!("{lid},{lids},,0,-1"),
+                format!("{hatch},SetAnimation,{animation},0,-1"),
+                format!("{fire},{flames},,0,-1"),
+                format!("{sound},PlaySound,,0,-1"),
+            ]
+        };
+        let (on, off) = (
+            moves("Open", "open", "Start"),
+            moves("Close", "close", "Stop"),
+        );
+        self.listen(buttons, &on, &off);
     }
 
     /// Sends the first input to some parts while all of the buttons are down, and
@@ -1865,6 +1905,156 @@ impl Builder<'_> {
             }
             self.add(node.with_children(solids));
         }
+    }
+
+    /// Hatch over a pit with fire, which kills people and destroys cubes.
+    fn incinerator(&mut self) {
+        // From here on, everything is around the middle of the four blocks.
+        let half = BLOCK_SIZE / 2;
+        self.origin = self.at([half, half, 0]);
+        let [_, lamp] = PIT_DEPTHS;
+        let (hole, pit) = (66, 76);
+        self.dig([-hole, -hole, -16], [hole, hole, 0]);
+        self.dig([-pit, -pit, -lamp], [pit, pit, -16]);
+
+        // The hatch leans this way: height of its lower side at some distance from the
+        // middle. All of its parts are parallel to it.
+        let lean = |[x, y]: [i32; 2], up: i32| [x, y, 46 + up - x * 7 / 15];
+        let corner = |index: usize, [x, y]: [i32; 2]| {
+            let [a, b] = OCTAGON[index % OCTAGON.len()];
+            [a * x / 64, b * y / 64]
+        };
+
+        // Floor around the round hole.
+        let floor = material::for_surface(self.wall, Side::Up);
+        let mut solids = Vec::new();
+        for [x, y] in [[1, 1], [-1, 1], [-1, -1], [1, -1]] {
+            let ends = [0, -16].map(|z| {
+                [[hole, hole], [hole, 28], [28, hole]].map(|[a, b]| self.at([a * x, b * y, z]))
+            });
+            let materials = [floor, material::NODRAW, material::NODRAW];
+            solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+        }
+        // What stops people and cubes: the tube, and the edge of the hatch.
+        for index in 0..OCTAGON.len() {
+            let piece = |inner: [i32; 2], outer: [i32; 2]| {
+                [
+                    corner(index, inner),
+                    corner(index + 1, inner),
+                    corner(index + 1, outer),
+                    corner(index, outer),
+                ]
+            };
+            let tube = piece([64; 2], [72; 2]);
+            let edge = piece([64; 2], [88, 98]);
+            let bottoms = [tube.map(|[x, y]| [x, y, 0]), edge.map(|at| lean(at, 0))];
+            let tops = [tube.map(|at| lean(at, 8)), edge.map(|at| lean(at, 18))];
+            for (bottom, top) in bottoms.into_iter().zip(tops) {
+                let ends = [bottom, top].map(|end| end.map(|at| self.at(at)));
+                let materials = [material::INVISIBLE; 3];
+                solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+            }
+        }
+        // The pit. The light of the lamp stays in it even with the hatch closed.
+        for (low, high, half, material) in [
+            (-lamp, 1 - lamp, pit, material::ORANGE_LAMP),
+            (-20, -19, pit - 2, material::BLOCK_LIGHT),
+        ] {
+            let [min, max] = self.area([-half, -half, low], [half, half, high]);
+            solids.push(solid(&Brush::plain(min, max, material), self.ids));
+        }
+        for end in [-pit, pit - 1] {
+            for (a, b) in [
+                ([end, -pit, -lamp], [end + 1, pit, -16]),
+                ([-pit, end, -lamp], [pit, end + 1, -16]),
+            ] {
+                let [min, max] = self.area(a, b);
+                let wall = Brush::plain(min, max, material::PIT_GLOW);
+                solids.push(glow(&wall, Side::Down, self.ids));
+            }
+        }
+        self.detail(solids);
+
+        // The model has no solid shape, so two hidden doors under it hold what is on
+        // the hatch.
+        for side in [1, -1] {
+            let lid = [[-64, 0], [64, 0], [64, 48], [-64, 48]].map(|[x, y]| [x, y * side]);
+            let ends = [-4, 5].map(|up| lid.map(|at| self.at(lean(at, up))));
+            let materials = [material::NODRAW; 3];
+            let lid = prism([&ends[0], &ends[1]], materials, self.ids);
+            let away = self.angles([0, 180 - 90 * side, 0]);
+            let node = self
+                .point("func_door", [0, 24 * side, 46])
+                .with("targetname", self.name("lid"))
+                .with("movedir", away)
+                .with("speed", 500)
+                // Goes 64 units, all the way out of the hole.
+                .with("lip", 48 - 64)
+                .with("wait", -1)
+                .with("dmg", 20)
+                .with("spawnflags", 0)
+                .with_children([lid]);
+            self.add(node);
+        }
+        let hatch = self.name("hatch");
+        let path = "models/props_bts/glados_aperturedoor.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, [0, 0, 51], [0, 90, 0])
+            .replace("solid", 0)
+            .with("targetname", hatch);
+        self.add(node);
+        let fire = self.name("fire");
+        let node = self
+            .point("info_particle_system", [0, 0, 48])
+            .with("targetname", fire)
+            .with("angles", "0 0 0")
+            .with("effect_name", "fire_incinerator_door")
+            .with("start_active", 0);
+        self.add(node);
+        self.sound("creak", "Portalgun.pedestal_rotate", [0, 0, 48]);
+
+        // As in the original maps, cubes do not slide off the hatch, and the ones
+        // that sleep on it wake up to fall when it opens.
+        let near = [[-64, -64], [64, -64], [64, 64], [-64, 64]];
+        let push = self.angles([24, 180, 0]);
+        for class in ["trigger_push", "trigger_multiple"] {
+            let ends = [14, 22].map(|up| near.map(|at| self.at(lean(at, up))));
+            let area = prism([&ends[0], &ends[1]], [material::TRIGGER; 3], self.ids);
+            let node = self
+                .point(class, [0, 0, 64])
+                .with("spawnflags", 8)
+                .with("StartDisabled", 0)
+                .with("filtername", CUBE_FILTER);
+            let node = if class == "trigger_push" {
+                node.with("speed", 40).with("pushdir", &push)
+            } else {
+                let wake = output("OnTrigger", "!activator", "Wake", 0);
+                connect(node.with("wait", 1), [wake])
+            };
+            self.add(node.with_children([area]));
+        }
+        let area = [[-pit, -pit, -lamp], [pit, pit, -32]];
+        let settings = |node: Node| {
+            node.with("StartDisabled", 0)
+                .with("damage", 100)
+                .with("damagecap", 100)
+                .with("damagemodel", 0)
+                // Fire.
+                .with("damagetype", 8)
+                .with("nodmgforce", 1)
+        };
+        self.trigger("trigger_hurt", area, 1, settings, Vec::new());
+        let area = [[-pit, -pit, -lamp], [pit, pit, 48 - lamp]];
+        let settings = |node: Node| {
+            node.with("StartDisabled", 0)
+                .with("wait", 1)
+                .with("filtername", CUBE_FILTER)
+        };
+        self.trigger("trigger_multiple", area, 8, settings, destroy());
+        // Portals would open in the floor under the hatch.
+        let area = [[-96, -96, 0], [96, 96, 2]];
+        let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
+        self.add(node);
     }
 
     /// Shows a box outside the game. The surfaces are the ones of the front and of

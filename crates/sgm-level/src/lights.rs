@@ -175,6 +175,7 @@ impl Level {
                 if matches!(
                     element.kind,
                     ElementKind::Stairs
+                        | ElementKind::Incinerator
                         | ElementKind::Platform
                         | ElementKind::Lift
                         | ElementKind::Panel
@@ -308,12 +309,12 @@ impl Level {
                 ElementKind::Exit | ElementKind::Lift | ElementKind::Panel
             ) || element.kind.is_portal()
         };
-        !self.element(face).is_some_and(is_opening) && !self.is_stairs(face)
+        !self.element(face).is_some_and(is_opening) && !self.is_opening(face)
     }
 
     /// Cost of taking a line over a face, or `None` if something is in the way.
     fn light_cost(&self, face: Face) -> Option<i32> {
-        if self.is_stairs(face) {
+        if self.is_opening(face) {
             return None;
         }
         let place = match face.side {

@@ -887,6 +887,8 @@ impl App {
                 (ElementKind::Lift, _) => "lift-all",
                 (ElementKind::Panel, 0) => "panel-out",
                 (ElementKind::Panel, _) => "panel-all",
+                (ElementKind::Incinerator, 0) => "incinerator-open",
+                (ElementKind::Incinerator, _) => "incinerator-all",
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));

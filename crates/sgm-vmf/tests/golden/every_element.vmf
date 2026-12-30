@@ -10116,7 +10116,7 @@ entity
 	connections
 	{
 		"OnClose" "e10_glow,TurnOn,,0,-1"
-		"OnFullyOpen" "e10_glow,TurnOff,,0,-1"
+		"OnFullyClosed" "e10_glow,TurnOff,,0,-1"
 	}
 	solid
 	{

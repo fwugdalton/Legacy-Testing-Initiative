@@ -1312,7 +1312,9 @@ impl Builder<'_> {
                     .with("noise2", "apc_engine_stop");
                 let outputs = [
                     output("OnClose", &glow, "TurnOn", 0),
-                    output("OnFullyOpen", &glow, "TurnOff", 0),
+                    // The engine swaps this one with `OnFullyOpen` in doors that
+                    // start open, so it means that the steps are down.
+                    output("OnFullyClosed", &glow, "TurnOff", 0),
                 ];
                 node = connect(node, outputs);
             }

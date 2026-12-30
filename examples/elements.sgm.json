@@ -321,12 +321,6 @@
       "facing": "north"
     },
     {
-      "kind": "exit_sign",
-      "cell": "6 3 1",
-      "side": "east",
-      "facing": "north"
-    },
-    {
       "kind": "goo",
       "cell": "6 5 0",
       "side": "down",

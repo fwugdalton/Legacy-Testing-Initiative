@@ -158,13 +158,13 @@ pub fn light_strip(light: &Light, color: [f32; 4]) -> [ColorVertex; 6] {
 }
 
 /// Draws the front of a sign, `depth` units away from its surface. `place` is the
-/// area it takes there, and `up` is where its top is.
+/// area it takes there.
 #[must_use]
-pub fn sign(place: &Light, up: Side, depth: i32, material: u32) -> [SurfaceVertex; 6] {
+pub fn sign(place: &Light, depth: i32, material: u32) -> [SurfaceVertex; 6] {
     let color = [1.0; 4];
     let away = IVec3::from(place.side.normal()).as_vec3() * -(depth as f32 / BLOCK_SIZE as f32);
     let corners = light_strip(place, color).map(|vertex| vertex.position + away);
-    let up = IVec3::from(up.normal()).as_vec3();
+    let up = Vec3::Z;
     let right = IVec3::from(place.side.normal()).as_vec3().cross(up);
     let middle = (corners[0] + corners[2]) / 2.0;
     // From one side of the picture to the other, along one of its axes.
@@ -200,13 +200,6 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         min += rest.max(Vec3::ZERO);
         max += rest.min(Vec3::ZERO);
         return [min, max];
-    }
-    if element.kind == ElementKind::ExitSign {
-        // Flat, in the middle of its face, with two squares.
-        let away = normal(face).abs();
-        let half = (Vec3::ONE - away) * Vec3::new(0.28, 0.28, 0.13) + away * 0.02;
-        let middle = crate::center(face) - normal(face) * 0.02;
-        return [middle - half, middle + half];
     }
     if element.kind == ElementKind::Countdown {
         let away = normal(face).abs();
@@ -305,7 +298,6 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Grate
         | ElementKind::AngledPanel
         | ElementKind::Ramp
-        | ElementKind::ExitSign
         | ElementKind::Countdown => Vec3::ZERO,
     };
     let across = match face.side {

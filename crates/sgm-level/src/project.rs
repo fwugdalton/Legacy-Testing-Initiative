@@ -152,7 +152,10 @@ fn retire(project: &mut serde_json::Value) {
     {
         elements.retain(|element| {
             let kind = element.get("kind").and_then(serde_json::Value::as_str);
-            !matches!(kind, Some("catwalk" | "chamber_sign" | "picture"))
+            !matches!(
+                kind,
+                Some("catwalk" | "chamber_sign" | "exit_sign" | "picture")
+            )
         });
     }
 }

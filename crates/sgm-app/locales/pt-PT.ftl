@@ -130,7 +130,6 @@ element-security-camera = Câmara de segurança
 element-glass = Vidro
 element-grate = Grade metálica
 element-ramp = Rampa
-element-exit-sign = Placa de saída
 element-countdown = Contagem decrescente
 fit-entrance = O elevador de entrada precisa de uma parede com chão à frente e de blocos sólidos atrás: 3 de largura, 4 de profundidade e 2 de altura, mais o chão.
 fit-exit = A saída precisa de uma parede com chão à frente e de blocos sólidos atrás: 3 de largura, 4 de profundidade e 3 de altura, mais o chão.

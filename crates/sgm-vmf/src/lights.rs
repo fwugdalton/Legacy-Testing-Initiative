@@ -30,16 +30,11 @@ const SIGN_PIXELS: i32 = 128;
 /// How far the digits of a countdown stand out from the wall.
 const CLOCK_DEPTH: i32 = 5;
 
-/// Edge of the square a sign takes.
-const SIGN_SIZE: i32 = 32;
-
 /// Something flat to look at, for showing it outside the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sign {
     /// Area it takes on its surface.
     pub place: Light,
-    /// Where its top is.
-    pub up: Side,
     /// How far it stands out from the surface.
     pub depth: i32,
     /// What it shows.
@@ -69,26 +64,23 @@ pub fn first_frames(element: Element) -> [usize; 4] {
     }
 }
 
+/// How far the middle of the exit sign is over the middle of its block.
+const EXIT_SIGN_HEIGHT: i32 = 54;
+
 /// Materials of the exit sign: the arrow and the person who leaves.
-pub const EXIT_SIGN: [&str; 2] = ["SIGNAGE/SIGNAGE_ARROW", "SIGNAGE/SIGNAGE_EXIT"];
+const EXIT_SIGN: [&str; 2] = ["SIGNAGE/SIGNAGE_ARROW", "SIGNAGE/SIGNAGE_EXIT"];
 
-/// Direction that goes to the right for who looks at a surface on this side, given
-/// what is up for them.
-fn right_of(side: Side, up: Side) -> [i32; 3] {
-    let ([a, b, c], [x, y, z]) = (side.normal(), up.normal());
-    [b * z - c * y, c * x - a * z, a * y - b * x]
-}
-
-/// Square of a sign, moved some units to the right.
-fn square(face: Face, moved: i32) -> Light {
-    area(face, moved, [SIGN_SIZE; 2])
+/// Direction that goes to the right for who looks at a wall on this side.
+fn right_of(side: Side) -> [i32; 3] {
+    let [x, y, _] = side.normal();
+    [y, -x, 0]
 }
 
 /// Area in the middle of a face, moved some units to the right, with a width and a
 /// height.
 fn area(face: Face, moved: i32, [width, height]: [i32; 2]) -> Light {
     let Cell { x, y, z } = face.cell;
-    let right = right_of(face.side, Side::Up);
+    let right = right_of(face.side);
     let normal = face.side.normal();
     let half = BLOCK_SIZE / 2;
     let middle = [0, 1, 2].map(|axis| {
@@ -106,28 +98,37 @@ fn area(face: Face, moved: i32, [width, height]: [i32; 2]) -> Light {
     }
 }
 
-/// What the exit signs and the countdowns show, and where. A
-/// countdown has its digits first, in the order of [`DIGITS`].
+/// What the sign over an exit and the countdowns show, and where. A countdown has its
+/// digits first, in the order of [`DIGITS`].
 #[must_use]
 pub fn signs(face: Face, element: Element) -> Vec<Sign> {
-    let up = element.edge(face);
     match element.kind {
-        ElementKind::ExitSign => [(-18, up), (18, Side::Up)]
-            .into_iter()
-            .zip(EXIT_SIGN)
-            .map(|((moved, up), material)| Sign {
-                place: square(face, moved),
-                up,
-                depth: SIGN_DEPTH,
-                material,
-                frame: 0,
-            })
-            .collect(),
+        ElementKind::Exit => {
+            // In the space between the door and the block above. The arrow points to the
+            // door.
+            let part = |moved, size, depth, material| {
+                let mut place = area(face, moved, size);
+                for corner in [&mut place.min, &mut place.max] {
+                    corner[2] += EXIT_SIGN_HEIGHT;
+                }
+                Sign {
+                    place,
+                    depth,
+                    material,
+                    frame: 0,
+                }
+            };
+            let [arrow, leaving] = EXIT_SIGN;
+            vec![
+                part(-9, [16; 2], 4, arrow),
+                part(9, [16; 2], 4, leaving),
+                part(0, [38, 18], 3, SIGN_EDGE),
+            ]
+        }
         ElementKind::Countdown => {
             // As in testchmb_a_00.
             let part = |moved, size, material, frame| Sign {
                 place: area(face, moved, size),
-                up: Side::Up,
                 depth: CLOCK_DEPTH,
                 material,
                 frame,
@@ -218,31 +219,21 @@ pub fn spot(face: Face, name: &str, brushes: &[(Brush, u32)], ids: &mut Ids) -> 
         .replace("uv3", "64 -64 0")
 }
 
-/// Writes an exit sign, which never changes, given by its two squares.
-pub fn exit_sign(face: Face, signs: &[Sign], ids: &mut Ids) -> [Node; 2] {
+/// Writes signs that never change.
+pub fn still(signs: &[Sign], ids: &mut Ids) -> Node {
     let solids = signs.iter().map(|sign| square_solid(sign, ids)).collect();
-    [detail(solids, ids), frame_node(&exit_frame(face), ids)]
+    detail(solids, ids)
 }
 
 /// Writes what a countdown shows, given by its signs. The digits have names that
 /// begin with `prefix`, so that they can change.
 pub fn countdown(prefix: &str, signs: &[Sign], ids: &mut Ids) -> Vec<Node> {
     let (digits, dots) = signs.split_at(DIGITS.len().min(signs.len()));
-    let dots = dots.iter().map(|sign| square_solid(sign, ids)).collect();
-    let mut nodes = vec![detail(dots, ids)];
+    let mut nodes = vec![still(dots, ids)];
     for (sign, (name, _)) in digits.iter().zip(DIGITS) {
         nodes.push(changing(sign, &format!("{prefix}_{name}"), ids));
     }
     nodes
-}
-
-/// Frame around an exit sign.
-#[must_use]
-pub fn exit_frame(face: Face) -> Model {
-    Model {
-        path: "models/props/sign_frame02/sign_frame02.mdl",
-        ..sign_frame(&square(face, 0))
-    }
 }
 
 /// Writes a frame.
@@ -280,7 +271,6 @@ pub fn sign_frame(place: &Light) -> Model {
 pub fn sign(place: &Light, name: &str, ids: &mut Ids) -> [Node; 2] {
     let sign = Sign {
         place: *place,
-        up: Side::Up,
         depth: SIGN_DEPTH,
         material: SIGN,
         frame: 0,
@@ -319,26 +309,32 @@ fn square_solid(sign: &Sign, ids: &mut Ids) -> Node {
     let sides = Side::ALL.map(|side| {
         let points = side_points(&brush, side);
         if side == front {
-            let [u, v] = sign_axes(place, sign.up, sign.material);
+            let [u, v] = sign_axes(place, sign.material);
             side_node(points, side, sign.material, ids)
                 .replace("uaxis", u)
                 .replace("vaxis", v)
         } else if side == place.side {
             side_node(points, side, material::NODRAW, ids)
         } else {
-            side_node(points, side, SIGN_EDGE, ids)
+            // Thin ones have no edge to show.
+            let edge = if sign.depth > 1 {
+                SIGN_EDGE
+            } else {
+                material::NODRAW
+            };
+            side_node(points, side, edge, ids)
         }
     });
     solid.with_children(sides)
 }
 
-/// Position of the texture on the front of a sign, given where its top is: it goes
-/// from left to right for who looks at the wall, and from top to bottom.
-fn sign_axes(place: &Light, up: Side, material: &str) -> [String; 2] {
+/// Position of the texture on the front of a sign: it goes from left to right for who
+/// looks at the wall, and from top to bottom.
+fn sign_axes(place: &Light, material: &str) -> [String; 2] {
     let width = if material == DOTS { 16 } else { SIGN_PIXELS };
     let axes = [
-        (right_of(place.side, up), width),
-        (up.opposite().normal(), SIGN_PIXELS),
+        (right_of(place.side), width),
+        (Side::Down.normal(), SIGN_PIXELS),
     ];
     axes.map(|(axis, pixels)| {
         // It starts at the edge with the smallest value along that direction.
@@ -386,7 +382,7 @@ mod tests {
             axis: None,
         };
         // The left edge, at 300, and the top must give a multiple of 128.
-        let [u, v] = sign_axes(&place, Side::Up, SIGN);
+        let [u, v] = sign_axes(&place, SIGN);
         assert_eq!(u, "[0 -1 0 48] 0.25");
         assert_eq!(v, "[0 0 -1 0] 0.25");
         assert_eq!((-300 * 4 + 48) % 128, 0);
@@ -395,33 +391,29 @@ mod tests {
     }
 
     #[test]
-    fn exit_signs_are_like_the_original_ones() {
-        // The one of testchmb_a_07 at -316 -1120, with its arrow down.
+    fn the_exit_sign_is_over_the_door() {
         let face = Face {
             cell: Cell::new(2, 1, 0),
             side: Side::West,
         };
-        let element = Element::new(ElementKind::ExitSign, sgm_level::Facing::East);
-        let [arrow, exit] = signs(face, element).try_into().unwrap();
-        // To the left and to the right of who looks west.
+        let element = Element::new(ElementKind::Exit, sgm_level::Facing::East);
+        let [arrow, leaving, edge] = signs(face, element).try_into().unwrap();
+        // To the left and to the right of who looks west, over the frame of the door,
+        // which ends at 109, and inside the block.
         assert_eq!(
             (arrow.place.min, arrow.place.max),
-            ([256, 158, 48], [256, 190, 80])
+            ([256, 175, 110], [256, 191, 126])
         );
+        assert_eq!(leaving.place.min, [256, 193, 110]);
         assert_eq!(
-            (exit.place.min, exit.place.max),
-            ([256, 194, 48], [256, 226, 80])
+            (edge.place.min, edge.place.max),
+            ([256, 173, 109], [256, 211, 127])
         );
+        // The whole picture fits in the square.
         assert_eq!(
-            sign_axes(&exit.place, exit.up, exit.material)[0],
-            "[0 1 0 120] 0.25"
+            sign_axes(&arrow.place, arrow.material),
+            ["[0 1 0 8] 0.125", "[0 0 -1 112] 0.125"]
         );
-        assert_eq!(exit_frame(face).origin, [260, 192, 64]);
-        // Turned to the left.
-        let element = Element::new(ElementKind::ExitSign, sgm_level::Facing::North);
-        let [arrow, exit] = signs(face, element).try_into().unwrap();
-        assert_eq!((arrow.up, exit.up), (Side::South, Side::Up));
-        assert_eq!(right_of(face.side, arrow.up), [0, 0, 1]);
     }
 
     #[test]
@@ -444,7 +436,7 @@ mod tests {
         // The texture covers each of them once.
         let dots = signs[4];
         assert_eq!(dots.place.max, [53, 128, 69]);
-        let [u, v] = sign_axes(&dots.place, dots.up, dots.material);
+        let [u, v] = sign_axes(&dots.place, dots.material);
         assert_eq!(u, "[1 0 0 8] 0.125");
         assert_eq!(v, "[0 0 -1 115.2] 0.078125");
     }

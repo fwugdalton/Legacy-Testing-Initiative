@@ -131,7 +131,6 @@ element-security-camera = Security camera
 element-glass = Glass
 element-grate = Grate
 element-ramp = Ramp
-element-exit-sign = Exit sign
 element-countdown = Countdown
 fit-entrance = The entrance elevator needs a wall with floor in front, and solid blocks behind it: 3 wide, 4 deep and 2 high, plus the floor.
 fit-exit = The exit needs a wall with floor in front, and solid blocks behind it: 3 wide, 4 deep and 3 high, plus the floor.

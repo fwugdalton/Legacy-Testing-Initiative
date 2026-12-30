@@ -39,15 +39,16 @@ impl Library {
             side: Side::Down,
         };
         let mut signs = HashMap::new();
-        let still = [sgm_vmf::SIGN].into_iter().chain(sgm_vmf::EXIT_SIGN);
+        let still = [sgm_vmf::SIGN].into_iter();
         let still = still.chain(sgm_vmf::ICONS.map(|(_, material, _)| material));
         let still = still.map(|material| (material, 0));
-        let clocks = SECONDS.into_iter().flat_map(|seconds| {
-            let clock = Element::new(ElementKind::Countdown, Facing::East);
-            let signs = sgm_vmf::signs(face, Element { seconds, ..clock });
-            signs.into_iter().map(|sign| (sign.material, sign.frame))
-        });
-        for (material, frame) in still.chain(clocks) {
+        let clock = Element::new(ElementKind::Countdown, Facing::East);
+        let clocks = SECONDS.map(|seconds| Element { seconds, ..clock });
+        let exit = Element::new(ElementKind::Exit, Facing::East);
+        let others = clocks.into_iter().chain([exit]);
+        let others = others.flat_map(|element| sgm_vmf::signs(face, element));
+        let others = others.map(|sign| (sign.material, sign.frame));
+        for (material, frame) in still.chain(others) {
             if let Entry::Vacant(entry) = signs.entry((material, frame)) {
                 entry.insert(u32::try_from(images.len()).unwrap_or(0));
                 images.push(files.texture_frame(material, frame)?);
@@ -69,7 +70,7 @@ impl Library {
         let elements = ElementKind::ALL
             .map(|kind| sgm_vmf::look(&level, face, Element::new(kind, Facing::East)).models);
         let mut models = elements.concat();
-        models.extend([sgm_vmf::sign_frame(&place), sgm_vmf::exit_frame(face)]);
+        models.push(sgm_vmf::sign_frame(&place));
         models.extend(sgm_vmf::CHAMBER_SIGNS.map(|path| Model {
             path,
             skin: sgm_vmf::CHAMBER_SIGN_SKIN,
@@ -108,9 +109,6 @@ impl Library {
         for model in look.models {
             vertices.extend(self.model(&model));
         }
-        if element.kind == ElementKind::ExitSign {
-            vertices.extend(self.model(&sgm_vmf::exit_frame(face)));
-        }
         for sign in look.signs.into_iter().chain(sgm_vmf::signs(face, element)) {
             vertices.extend(self.square(&sign));
         }
@@ -122,7 +120,6 @@ impl Library {
         let mut vertices = self.model(&sgm_vmf::sign_frame(place));
         vertices.extend(self.square(&Sign {
             place: *place,
-            up: Side::Up,
             depth: sgm_vmf::SIGN_DEPTH,
             material: sgm_vmf::SIGN,
             frame: 0,
@@ -133,12 +130,7 @@ impl Library {
     /// Triangles of what a sign shows.
     fn square(&self, sign: &Sign) -> [SurfaceVertex; 6] {
         let index = self.signs.get(&(sign.material, sign.frame));
-        sgm_render::sign(
-            &sign.place,
-            sign.up,
-            sign.depth,
-            index.copied().unwrap_or(0),
-        )
+        sgm_render::sign(&sign.place, sign.depth, index.copied().unwrap_or(0))
     }
 
     /// Triangles of a model.

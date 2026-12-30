@@ -93,8 +93,8 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
             overlays.push(lights::spot(target, &name, &brushes, &mut ids));
         }
         let signs = lights::signs(face, element);
-        if element.kind == ElementKind::ExitSign {
-            overlays.extend(lights::exit_sign(face, &signs, &mut ids));
+        if element.kind == ElementKind::Exit {
+            overlays.push(lights::still(&signs, &mut ids));
         } else if element.kind == ElementKind::Countdown {
             overlays.extend(lights::countdown(&names[&face], &signs, &mut ids));
         }

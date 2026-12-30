@@ -49,7 +49,7 @@ const FRAME_COLOR: [f32; 4] = [0.6, 0.62, 0.64, 1.0];
 const GLASS_COLOR: [f32; 4] = [0.55, 0.75, 0.8, 0.3];
 const GRATE_COLOR: [f32; 4] = [0.12, 0.13, 0.14, 0.65];
 
-/// Color of the pillars of the lifts and the panels.
+/// Color of the pillars of the lifts and the panels, and of the handrails.
 const PILLAR_COLOR: [f32; 4] = [0.33, 0.35, 0.38, 1.0];
 
 /// Colors of the lines of lights: blue, as in the game before the button is
@@ -923,6 +923,9 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     for pane in sgm_vmf::panes(level).into_iter().flatten() {
         for bar in pane.frame {
             vertices.extend(sgm_render::solid_box(blocks(bar), FRAME_COLOR));
+        }
+        for bar in pane.rails {
+            vertices.extend(sgm_render::solid_box(blocks(bar), PILLAR_COLOR));
         }
         let color = match pane.kind {
             ElementKind::Glass => GLASS_COLOR,

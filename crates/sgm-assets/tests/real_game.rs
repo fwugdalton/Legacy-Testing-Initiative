@@ -5,6 +5,7 @@
 
 use sgm_assets::GameFiles;
 use sgm_compile::PortalInstall;
+use sgm_level::{Element, ElementKind, Facing, Level};
 use sgm_vmf::{SURFACE_MATERIALS, material_name};
 
 #[test]
@@ -26,5 +27,43 @@ fn every_surface_has_a_texture_and_the_right_portal_rule() {
             surface == sgm_level::Surface::NoPortal,
             "{name}"
         );
+    }
+}
+
+#[test]
+#[ignore = "needs Portal"]
+fn every_element_has_readable_models() {
+    let install = PortalInstall::detect().unwrap();
+    let files = GameFiles::open(install.root()).unwrap();
+    let mut level = Level::room("test", [6, 6, 3]);
+    let faces: Vec<_> = level.faces().collect();
+    for kind in ElementKind::ALL {
+        let facing = Facing::East;
+        let element = Element { kind, facing };
+        let place = faces
+            .iter()
+            .find(|face| level.can_place(**face, kind, None));
+        // Doors need a corridor, but their models do not.
+        let face = place.copied().unwrap_or(faces[0]);
+        level.set_element(face, None);
+        for model in sgm_vmf::look(&level, face, element).models {
+            let meshes = files.model(model.path, model.skin).unwrap();
+            let vertices = meshes.iter().flat_map(|mesh| &mesh.vertices);
+            // The largest one is the elevator shaft.
+            let limit = vertices
+                .flat_map(|vertex| vertex.position)
+                .fold(0.0f32, |limit, number| limit.max(number.abs()));
+            assert!((10.0..400.0).contains(&limit), "{}: {limit}", model.path);
+            if model.path.contains("door_reference") {
+                // The leaves are thin along the way through the door.
+                let vertices = meshes.iter().flat_map(|mesh| &mesh.vertices);
+                let depth = vertices.map(|vertex| vertex.position[0].abs());
+                assert!(depth.fold(0.0f32, f32::max) < 20.0, "{}", model.path);
+            }
+            for mesh in &meshes {
+                assert_eq!(mesh.vertices.len() % 3, 0);
+                files.texture(&mesh.material).unwrap();
+            }
+        }
     }
 }

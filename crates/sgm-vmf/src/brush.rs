@@ -1,75 +1,157 @@
-//! Merges the solid blocks around the open space into boxes.
+//! Merges the solid blocks around the open space into boxes, and digs into
+//! them the holes that elements need.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Side, Surface};
 
+use crate::material;
+
 /// Surface shown by each side of a block, in the order of [`Side::ALL`].
 /// `None` means the side touches another solid block and is never seen.
 type SideSurfaces = [Option<Surface>; 6];
 
-/// An axis-aligned solid made of one or more blocks.
+/// An axis-aligned solid, in Source units.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Brush {
-    /// Block with the smallest coordinates.
-    pub min: Cell,
-    /// Block with the largest coordinates, included in the brush.
-    pub max: Cell,
-    /// Visible surface of each side, in the order of [`Side::ALL`].
-    pub sides: SideSurfaces,
+    /// Corner with the smallest coordinates.
+    pub min: [i32; 3],
+    /// Corner with the largest coordinates.
+    pub max: [i32; 3],
+    /// Material of each side, in the order of [`Side::ALL`].
+    pub sides: [&'static str; 6],
 }
 
 impl Brush {
-    /// Corner with the smallest coordinates, in Source units.
+    /// Creates a solid with the same material on every side.
     #[must_use]
-    pub const fn min_units(&self) -> [i32; 3] {
-        [
-            self.min.x * BLOCK_SIZE,
-            self.min.y * BLOCK_SIZE,
-            self.min.z * BLOCK_SIZE,
-        ]
+    pub const fn plain(min: [i32; 3], max: [i32; 3], material: &'static str) -> Self {
+        Self {
+            min,
+            max,
+            sides: [material; 6],
+        }
     }
 
-    /// Corner with the largest coordinates, in Source units.
-    #[must_use]
-    pub const fn max_units(&self) -> [i32; 3] {
-        [
-            (self.max.x + 1) * BLOCK_SIZE,
-            (self.max.y + 1) * BLOCK_SIZE,
-            (self.max.z + 1) * BLOCK_SIZE,
-        ]
+    /// Returns what is left of the solid after digging a hole, which is given by
+    /// its two corners. The sides of the hole are covered with metal.
+    fn dig(self, min: [i32; 3], max: [i32; 3]) -> Vec<Self> {
+        if (0..3).any(|axis| max[axis] <= self.min[axis] || min[axis] >= self.max[axis]) {
+            return vec![self];
+        }
+        let mut pieces = Vec::new();
+        // Each step cuts off what sticks out of the hole on one side. Both sides
+        // of the cut are covered, because a later hole may remove one of them.
+        let mut rest = self;
+        for axis in 0..3 {
+            let (positive, negative) = (axis * 2, axis * 2 + 1);
+            if rest.min[axis] < min[axis] {
+                let mut piece = rest.clone();
+                piece.max[axis] = min[axis];
+                piece.sides[positive] =
+                    material::for_surface(Surface::NoPortal, Side::ALL[positive]);
+                pieces.push(piece);
+                rest.min[axis] = min[axis];
+                rest.sides[negative] =
+                    material::for_surface(Surface::NoPortal, Side::ALL[negative]);
+            }
+            if rest.max[axis] > max[axis] {
+                let mut piece = rest.clone();
+                piece.min[axis] = max[axis];
+                piece.sides[negative] =
+                    material::for_surface(Surface::NoPortal, Side::ALL[negative]);
+                pieces.push(piece);
+                rest.max[axis] = max[axis];
+                rest.sides[positive] =
+                    material::for_surface(Surface::NoPortal, Side::ALL[positive]);
+            }
+        }
+        pieces
+    }
+}
+
+/// Solid blocks that form a box and can become one brush.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Blocks {
+    /// Block with the smallest coordinates.
+    min: Cell,
+    /// Block with the largest coordinates, included in the box.
+    max: Cell,
+    /// Visible surface of each side, in the order of [`Side::ALL`].
+    sides: SideSurfaces,
+}
+
+impl From<Blocks> for Brush {
+    fn from(Blocks { min, max, sides }: Blocks) -> Self {
+        let mut materials = [material::NODRAW; 6];
+        for ((material, side), shown) in materials.iter_mut().zip(Side::ALL).zip(sides) {
+            if let Some(surface) = shown {
+                *material = material::for_surface(surface, side);
+            }
+        }
+        Self {
+            min: [min.x, min.y, min.z].map(|block| block * BLOCK_SIZE),
+            max: [max.x, max.y, max.z].map(|block| (block + 1) * BLOCK_SIZE),
+            sides: materials,
+        }
     }
 }
 
 /// Builds the brushes that enclose the open space of a level.
 ///
+/// `holes` are boxes to dig, given by their two corners in Source units. They
+/// must stay inside the blocks reserved by the elements.
+#[must_use]
+pub fn build(level: &Level, holes: &[[[i32; 3]; 2]]) -> Vec<Brush> {
+    let mut brushes: Vec<Brush> = merged(level).into_iter().map(Brush::from).collect();
+    for [min, max] in holes {
+        // What was hidden may become a side of the hole.
+        for brush in &mut brushes {
+            if (0..3).all(|axis| brush.min[axis] <= max[axis] && brush.max[axis] >= min[axis]) {
+                for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+                    if *material == material::NODRAW {
+                        *material = material::for_surface(Surface::NoPortal, side);
+                    }
+                }
+            }
+        }
+        brushes = brushes
+            .into_iter()
+            .flat_map(|brush| brush.dig(*min, *max))
+            .collect();
+    }
+    brushes
+}
+
+/// Groups the solid blocks around the open space into boxes.
+///
 /// Every solid block that touches an open cell is included, even if only by an
 /// edge or a corner. That makes the shell watertight by construction.
-#[must_use]
-pub fn build(level: &Level) -> Vec<Brush> {
+fn merged(level: &Level) -> Vec<Blocks> {
     let mut pending = shell(level);
-    let mut brushes = Vec::new();
+    let mut boxes = Vec::new();
     while let Some((&start, &sides)) = pending.first_key_value() {
-        let mut brush = Brush {
+        let mut blocks = Blocks {
             min: start,
             max: start,
             sides,
         };
         // Grow along each axis for as long as the whole next layer fits.
         for side in [Side::East, Side::North, Side::Up] {
-            while let Some(grown) = grow(&brush, side, &pending) {
-                brush = grown;
+            while let Some(grown) = grow(&blocks, side, &pending) {
+                blocks = grown;
             }
         }
-        for cell in cells(brush.min, brush.max) {
+        for cell in cells(blocks.min, blocks.max) {
             pending.remove(&cell);
         }
-        brushes.push(brush);
+        boxes.push(blocks);
     }
-    brushes
+    boxes
 }
 
-/// Finds the solid blocks around the open cells and what each side shows.
+/// Finds the solid blocks around the open cells, the ones the elements need, and
+/// what each side shows.
 fn shell(level: &Level) -> BTreeMap<Cell, SideSurfaces> {
     let solids: BTreeSet<Cell> = level
         .open_cells()
@@ -79,6 +161,10 @@ fn shell(level: &Level) -> BTreeMap<Cell, SideSurfaces> {
                 Cell::new(c.x + 1, c.y + 1, c.z + 1),
             )
         })
+        .chain(level.elements().flat_map(|(face, element)| {
+            let (taken, support) = element.kind.footprint(face);
+            taken.into_iter().chain(support)
+        }))
         .filter(|cell| !level.is_open(*cell))
         .collect();
     solids
@@ -97,21 +183,21 @@ fn shell(level: &Level) -> BTreeMap<Cell, SideSurfaces> {
         .collect()
 }
 
-/// Extends the brush by one layer, or returns `None` if the layer does not fit.
-fn grow(brush: &Brush, side: Side, pending: &BTreeMap<Cell, SideSurfaces>) -> Option<Brush> {
-    let max = brush.max.neighbor(side);
-    // The new layer has the shape of the brush, flattened along `side`.
+/// Extends the box by one layer, or returns `None` if the layer does not fit.
+fn grow(blocks: &Blocks, side: Side, pending: &BTreeMap<Cell, SideSurfaces>) -> Option<Blocks> {
+    let max = blocks.max.neighbor(side);
+    // The new layer has the shape of the box, flattened along `side`.
     let min = match side {
-        Side::East | Side::West => Cell::new(max.x, brush.min.y, brush.min.z),
-        Side::North | Side::South => Cell::new(brush.min.x, max.y, brush.min.z),
-        Side::Up | Side::Down => Cell::new(brush.min.x, brush.min.y, max.z),
+        Side::East | Side::West => Cell::new(max.x, blocks.min.y, blocks.min.z),
+        Side::North | Side::South => Cell::new(blocks.min.x, max.y, blocks.min.z),
+        Side::Up | Side::Down => Cell::new(blocks.min.x, blocks.min.y, max.z),
     };
-    let mut sides = brush.sides;
+    let mut sides = blocks.sides;
     for cell in cells(min, max) {
         sides = merge(sides, *pending.get(&cell)?)?;
     }
-    Some(Brush {
-        min: brush.min,
+    Some(Blocks {
+        min: blocks.min,
         max,
         sides,
     })
@@ -160,7 +246,7 @@ mod tests {
     fn brushes_fill_the_shell_exactly_once() {
         let level = sample();
         let mut covered = BTreeSet::new();
-        for brush in build(&level) {
+        for brush in merged(&level) {
             for cell in cells(brush.min, brush.max) {
                 assert!(!level.is_open(cell), "brush covers open cell {cell:?}");
                 assert!(covered.insert(cell), "overlap at {cell:?}");
@@ -172,7 +258,7 @@ mod tests {
     #[test]
     fn merging_preserves_every_visible_surface() {
         let level = sample();
-        for brush in build(&level) {
+        for brush in merged(&level) {
             for cell in cells(brush.min, brush.max) {
                 for (side, shown) in Side::ALL.into_iter().zip(brush.sides) {
                     let face = Face {
@@ -189,6 +275,55 @@ mod tests {
 
     #[test]
     fn plain_room_needs_only_six_brushes() {
-        assert_eq!(build(&Level::room("test", [5, 4, 3])).len(), 6);
+        assert_eq!(build(&Level::room("test", [5, 4, 3]), &[]).len(), 6);
+    }
+
+    #[test]
+    fn holes_have_no_invisible_sides() {
+        // Two holes that share a side, like a passage and its elevator shaft,
+        // and that also end where the blocks do.
+        let level = Level::room("test", [3, 3, 2]);
+        let holes = [
+            [[-64, 128, 0], [0, 256, 128]],
+            [[-100, 100, 0], [-64, 280, 128]],
+        ];
+        for brush in build(&level, &holes) {
+            for (material, side) in brush.sides.iter().zip(Side::ALL) {
+                // A thin layer outside this side of the brush.
+                let (mut min, mut max) = (brush.min, brush.max);
+                let axis = (0..3).find(|axis| side.normal()[*axis] != 0).unwrap();
+                if side.normal()[axis] > 0 {
+                    (min[axis], max[axis]) = (max[axis], max[axis] + 1);
+                } else {
+                    (min[axis], max[axis]) = (min[axis] - 1, min[axis]);
+                }
+                let exposed = holes.iter().any(|hole| {
+                    (0..3).all(|axis| min[axis] < hole[1][axis] && max[axis] > hole[0][axis])
+                });
+                assert!(
+                    !exposed || *material != material::NODRAW,
+                    "{brush:?} {side:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn digging_leaves_everything_but_the_hole() {
+        let volume = |brush: &Brush| -> i32 {
+            (0..3)
+                .map(|axis| brush.max[axis] - brush.min[axis])
+                .product()
+        };
+        let brush = Brush::plain([0; 3], [10; 3], "WALL");
+        // Through one side, so there are five pieces around it.
+        let pieces = brush.clone().dig([-5, 2, 2], [6, 8, 8]);
+        assert_eq!(pieces.len(), 5);
+        assert_eq!(pieces.iter().map(volume).sum::<i32>(), 1000 - 6 * 6 * 6);
+        // The end of the hole is covered, and the rest of the wall is not.
+        assert_eq!(pieces[0].min, [6, 0, 0]);
+        assert_eq!(pieces[0].sides[0], "WALL");
+        assert_ne!(pieces[0].sides[1], "WALL");
+        assert_eq!(brush.clone().dig([10, 0, 0], [20, 10, 10]), [brush]);
     }
 }

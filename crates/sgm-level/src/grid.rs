@@ -160,6 +160,17 @@ impl Facing {
         }
     }
 
+    /// The side of a block in this direction.
+    #[must_use]
+    pub const fn side(self) -> Side {
+        match self {
+            Self::East => Side::East,
+            Self::North => Side::North,
+            Self::West => Side::West,
+            Self::South => Side::South,
+        }
+    }
+
     /// The direction after a quarter turn to the left.
     #[must_use]
     pub const fn turned_left(self) -> Self {

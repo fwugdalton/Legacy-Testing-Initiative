@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use sgm_level::{BLOCK_SIZE, Cell, Level, Problem, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
 use crate::material;
+use crate::prefab;
 
 /// Distance between a light and the ceiling, in Source units.
 const LIGHT_DROP: i32 = 24;
@@ -21,11 +22,11 @@ pub struct ExportError(pub Vec<Problem>);
 
 /// Hands out the unique identifiers every VMF object needs.
 #[derive(Default)]
-struct Ids(u32);
+pub struct Ids(u32);
 
 impl Ids {
     /// Returns the next unused identifier.
-    const fn next(&mut self) -> u32 {
+    pub const fn next(&mut self) -> u32 {
         self.0 += 1;
         self.0
     }
@@ -37,12 +38,14 @@ impl Ids {
 ///
 /// Returns the list of problems when the level does not pass validation.
 pub fn export(level: &Level) -> Result<String, ExportError> {
-    let problems = level.validate();
+    let mut problems = level.validate();
+    problems.retain(|problem| problem.is_blocking());
     if !problems.is_empty() {
         return Err(ExportError(problems));
     }
 
     let mut ids = Ids::default();
+    let elements = prefab::build(level, &mut ids);
     let version = Node::new("versioninfo")
         .with("editorversion", 400)
         .with("editorbuild", 0)
@@ -58,7 +61,7 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         .with("maxpropscreenwidth", -1)
         .with("skyname", "sky_day01_01")
         .with_children(
-            brush::build(level)
+            brush::build(level, &elements.holes)
                 .iter()
                 .map(|brush| solid(brush, &mut ids)),
         );
@@ -66,23 +69,15 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
     let mut out = String::new();
     version.write(&mut out);
     world.write(&mut out);
-    for entity in entities(level, &mut ids) {
+    for entity in elements.entities.iter().chain(&entities(level, &mut ids)) {
         entity.write(&mut out);
     }
     Ok(out)
 }
 
-/// Creates the point entities: player start, lights and cubemaps.
+/// Creates the lights and the cubemaps of the rooms.
 fn entities(level: &Level, ids: &mut Ids) -> Vec<Node> {
     let mut nodes = Vec::new();
-    if let Some(start) = level.player_start {
-        // One unit above the floor, so the player never starts inside it.
-        let origin = point_in(start.cell, 1);
-        nodes.push(
-            entity("info_player_start", origin, ids)
-                .with("angles", format_args!("0 {} 0", start.facing.yaw())),
-        );
-    }
     for cell in spread(level, Side::Up) {
         // Color and brightness taken from the lights of the original maps.
         nodes.push(
@@ -107,7 +102,10 @@ fn entities(level: &Level, ids: &mut Ids) -> Vec<Node> {
 fn spread(level: &Level, side: Side) -> BTreeSet<Cell> {
     let mut chosen = BTreeSet::new();
     for cell in level.open_cells() {
-        if level.is_open(cell.neighbor(side)) {
+        // An element in the ceiling would block the light.
+        if level.is_open(cell.neighbor(side))
+            || side == Side::Up && level.element(Face { cell, side }).is_some()
+        {
             continue;
         }
         let served = (-1..=1).any(|dx| {
@@ -123,8 +121,8 @@ fn spread(level: &Level, side: Side) -> BTreeSet<Cell> {
     chosen
 }
 
-/// Creates a point entity with the fields they all share.
-fn entity(class: &'static str, [x, y, z]: [i32; 3], ids: &mut Ids) -> Node {
+/// Creates an entity with the fields they all share.
+pub fn entity(class: &'static str, [x, y, z]: [i32; 3], ids: &mut Ids) -> Node {
     Node::new("entity")
         .with("id", ids.next())
         .with("classname", class)
@@ -141,111 +139,114 @@ const fn point_in(cell: Cell, height: i32) -> [i32; 3] {
 }
 
 /// Writes one brush with its six sides.
-fn solid(brush: &Brush, ids: &mut Ids) -> Node {
+pub fn solid(brush: &Brush, ids: &mut Ids) -> Node {
     let id = ids.next();
-    let sides = Side::ALL.into_iter().zip(brush.sides).map(|(side, shown)| {
-        let (plane, u_axis, v_axis) = side_geometry(brush, side);
-        Node::new("side")
-            .with("id", ids.next())
-            .with("plane", plane)
-            .with(
-                "material",
-                shown.map_or(material::NODRAW, |surface| {
-                    material::for_surface(surface, side)
-                }),
-            )
-            .with(
-                "uaxis",
-                format_args!("[{u_axis} 0] {}", material::TEXTURE_SCALE),
-            )
-            .with(
-                "vaxis",
-                format_args!("[{v_axis} 0] {}", material::TEXTURE_SCALE),
-            )
-            .with("rotation", 0)
-            .with("lightmapscale", 16)
-            .with("smoothing_groups", 0)
-    });
+    let sides = Side::ALL
+        .into_iter()
+        .zip(brush.sides)
+        .map(|(side, material)| side_node(side_points(brush, side), side, material, ids));
     // Collected first because the closure above borrows `ids`.
     let sides: Vec<_> = sides.collect();
     Node::new("solid").with("id", id).with_children(sides)
 }
 
-/// Returns the plane and the texture axes of one side of a brush.
+/// Writes a solid that has the same outline at both ends.
 ///
-/// The three points must turn clockwise when seen from outside the brush,
-/// otherwise `vbsp` takes the inside for the outside.
-fn side_geometry(brush: &Brush, side: Side) -> (String, &'static str, &'static str) {
-    let [x0, y0, z0] = brush.min_units();
-    let [x1, y1, z1] = brush.max_units();
-    let (points, u_axis, v_axis) = match side {
-        Side::Up => (
-            [[x0, y1, z1], [x1, y1, z1], [x1, y0, z1]],
-            "1 0 0",
-            "0 -1 0",
-        ),
-        Side::Down => (
-            [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0]],
-            "1 0 0",
-            "0 -1 0",
-        ),
-        Side::West => (
-            [[x0, y1, z1], [x0, y0, z1], [x0, y0, z0]],
-            "0 1 0",
-            "0 0 -1",
-        ),
-        Side::East => (
-            [[x1, y1, z0], [x1, y0, z0], [x1, y0, z1]],
-            "0 1 0",
-            "0 0 -1",
-        ),
-        Side::North => (
-            [[x1, y1, z1], [x0, y1, z1], [x0, y1, z0]],
-            "1 0 0",
-            "0 0 -1",
-        ),
-        Side::South => (
-            [[x1, y0, z0], [x0, y0, z0], [x0, y0, z1]],
-            "1 0 0",
-            "0 0 -1",
-        ),
+/// The ends are convex and list their corners in the same order. The sides
+/// between them are not drawn.
+pub fn prism(ends: [&[[i32; 3]]; 2], materials: [&'static str; 2], ids: &mut Ids) -> Node {
+    let id = ids.next();
+    let [front, back] = ends;
+    let mut planes = vec![
+        ([front[0], front[1], front[2]], materials[0]),
+        ([back[0], back[1], back[2]], materials[1]),
+    ];
+    for (index, corner) in front.iter().enumerate() {
+        let next = front[(index + 1) % front.len()];
+        planes.push(([*corner, next, back[index]], material::NODRAW));
+    }
+    let corners = front.iter().chain(back);
+    let count = (front.len() + back.len()) as i32;
+    let sum = [0, 1, 2].map(|axis| corners.clone().map(|corner| corner[axis]).sum::<i32>());
+    let sides = planes.into_iter().map(|([a, b, c], material)| {
+        // Which way the points turn depends on where the solid is.
+        let normal = normal([a, b, c]);
+        let inwards: i32 = (0..3)
+            .map(|axis| normal[axis] * (sum[axis] - count * a[axis]))
+            .sum();
+        let points = if inwards > 0 { [a, c, b] } else { [a, b, c] };
+        // The texture is projected along the axis closest to the normal.
+        let side = Side::ALL
+            .into_iter()
+            .max_by_key(|side| -> i32 {
+                (0..3).map(|axis| side.normal()[axis] * normal[axis]).sum()
+            })
+            .unwrap_or(Side::Up);
+        side_node(points, side, material, ids)
+    });
+    let sides: Vec<_> = sides.collect();
+    Node::new("solid").with("id", id).with_children(sides)
+}
+
+/// Direction a plane faces, given by three points in the order the engine uses.
+fn normal([a, b, c]: [[i32; 3]; 3]) -> [i32; 3] {
+    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    // Clockwise winding: the outward normal is v x u.
+    [
+        v[1] * u[2] - v[2] * u[1],
+        v[2] * u[0] - v[0] * u[2],
+        v[0] * u[1] - v[1] * u[0],
+    ]
+}
+
+/// Writes one side of a solid. `side` chooses the direction of the texture.
+fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
+    let (u_axis, v_axis) = match side {
+        Side::Up | Side::Down => ("1 0 0", "0 -1 0"),
+        Side::East | Side::West => ("0 1 0", "0 0 -1"),
+        Side::North | Side::South => ("1 0 0", "0 0 -1"),
     };
     let plane = points.map(|[x, y, z]| format!("({x} {y} {z})")).join(" ");
-    (plane, u_axis, v_axis)
+    let scale = material::TEXTURE_SCALE;
+    Node::new("side")
+        .with("id", ids.next())
+        .with("plane", plane)
+        .with("material", material)
+        .with("uaxis", format_args!("[{u_axis} 0] {scale}"))
+        .with("vaxis", format_args!("[{v_axis} 0] {scale}"))
+        .with("rotation", 0)
+        .with("lightmapscale", 16)
+        .with("smoothing_groups", 0)
+}
+
+/// Returns three points of one side of a brush.
+///
+/// They must turn clockwise when seen from outside the brush, otherwise `vbsp`
+/// takes the inside for the outside.
+const fn side_points(brush: &Brush, side: Side) -> [[i32; 3]; 3] {
+    let [x0, y0, z0] = brush.min;
+    let [x1, y1, z1] = brush.max;
+    match side {
+        Side::Up => [[x0, y1, z1], [x1, y1, z1], [x1, y0, z1]],
+        Side::Down => [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0]],
+        Side::West => [[x0, y1, z1], [x0, y0, z1], [x0, y0, z0]],
+        Side::East => [[x1, y1, z0], [x1, y0, z0], [x1, y0, z1]],
+        Side::North => [[x1, y1, z1], [x0, y1, z1], [x0, y1, z0]],
+        Side::South => [[x1, y0, z0], [x0, y0, z0], [x0, y0, z1]],
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Reads the three points of a plane back from its text.
-    fn parse_plane(text: &str) -> [[i64; 3]; 3] {
-        let numbers: Vec<i64> = text
-            .split(|c: char| "() ".contains(c))
-            .filter(|part| !part.is_empty())
-            .map(|part| part.parse().unwrap())
-            .collect();
-        [0, 3, 6].map(|i| [numbers[i], numbers[i + 1], numbers[i + 2]])
-    }
-
     #[test]
     fn every_plane_faces_outwards() {
-        let brush = Brush {
-            min: Cell::new(-1, 2, 0),
-            max: Cell::new(3, 2, 1),
-            sides: [None; 6],
-        };
+        let brush = Brush::plain([-128, 256, 0], [512, 384, 256], material::NODRAW);
         for side in Side::ALL {
-            let [a, b, c] = parse_plane(&side_geometry(&brush, side).0);
-            let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-            let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-            // Clockwise winding: the outward normal is v x u.
-            let normal = [
-                (v[1] * u[2] - v[2] * u[1]).signum(),
-                (v[2] * u[0] - v[0] * u[2]).signum(),
-                (v[0] * u[1] - v[1] * u[0]).signum(),
-            ];
-            assert_eq!(normal, side.normal().map(i64::from), "{side:?}");
+            let normal = normal(side_points(&brush, side)).map(i32::signum);
+            assert_eq!(normal, side.normal(), "{side:?}");
         }
     }
 

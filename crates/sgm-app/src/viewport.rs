@@ -4,16 +4,27 @@ use std::collections::BTreeSet;
 
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
-use sgm_assets::Image;
-use sgm_level::{Cell, Document, Face, Level, MAX_COORDINATE};
+use sgm_level::{Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_COORDINATE, Side};
 use sgm_render::glam::{Vec2, Vec3};
-use sgm_render::{Camera, MATERIAL_COUNT, Ray, Renderer};
+use sgm_render::{Camera, ColorVertex, Ray, Renderer};
+
+use crate::library::Library;
 
 /// Color of the face under the mouse: blue, as the first portal.
 const HOVER_COLOR: [f32; 4] = [0.1, 0.45, 1.0, 0.25];
 
 /// Color of the selected faces: orange, as the second portal.
 const SELECTION_COLOR: [f32; 4] = [1.0, 0.35, 0.02, 0.4];
+
+/// Color of the place where a dragged element would go, or of the face under the
+/// mouse if it does not fit there.
+const FIT_COLORS: [[f32; 4]; 2] = [[0.1, 1.0, 0.25, 0.45], [1.0, 0.05, 0.05, 0.45]];
+
+/// Color of the player: orange, like the jumpsuit of the test subject.
+const PLAYER_COLOR: [f32; 4] = [0.95, 0.42, 0.08, 1.0];
+
+/// Color of the elements while the models of the game are not available.
+const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
 
 /// Color of the arrow that moves the selection.
 const ARROW_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 170, 60);
@@ -44,6 +55,8 @@ enum Gesture {
     },
     /// Pushing or pulling the selection.
     Move(Movement),
+    /// Taking the element of a face to another place.
+    Carry(Face),
     /// Turning the camera, when the drag starts outside the level.
     Orbit,
 }
@@ -86,6 +99,10 @@ pub struct Viewport {
     rect: egui::Rect,
     /// `None` in tests that run without a graphics card.
     screen: Option<Screen>,
+    /// Models of the game, if it was found.
+    library: Option<Library>,
+    /// Where the element being dragged would land, and whether it fits there.
+    landing: Option<(Face, bool)>,
 }
 
 impl Viewport {
@@ -104,14 +121,19 @@ impl Viewport {
                 state,
                 texture: None,
             }),
+            library: None,
+            landing: None,
         }
     }
 
-    /// Uses the textures of the game.
-    pub fn set_materials(&mut self, materials: &[Image; MATERIAL_COUNT]) {
+    /// Uses the textures and the models of the game.
+    pub fn set_library(&mut self, mut library: Library) {
         if let Some(screen) = &mut self.screen {
-            screen.renderer.set_materials(materials);
+            screen.renderer.set_materials(&library.images);
         }
+        // The graphics card has its own copy now.
+        library.images = Vec::new();
+        self.library = Some(library);
     }
 
     /// Selected faces.
@@ -135,7 +157,19 @@ impl Viewport {
     fn upload(&mut self, level: &Level) {
         self.faces = level.faces().collect();
         if let Some(screen) = &mut self.screen {
-            let vertices = sgm_render::surfaces(level, &self.faces);
+            // An elevator or a dropper opens a hole in its face.
+            let whole: Vec<Face> = self
+                .faces
+                .iter()
+                .copied()
+                .filter(|face| face.side == Side::Down || level.element(*face).is_none())
+                .collect();
+            let mut vertices = sgm_render::surfaces(level, &whole);
+            if let Some(library) = &self.library {
+                for (face, element) in level.elements() {
+                    vertices.extend(library.element(level, face, element));
+                }
+            }
             screen.renderer.set_surfaces(&vertices);
         }
     }
@@ -185,12 +219,49 @@ impl Viewport {
             self.refresh(document.level());
         }
 
-        self.hovered = match (response.hover_pos(), &self.gesture) {
-            (Some(pos), None) => self.pick(rect, pos),
+        let changed = self.drop_element(&response, document) || changed;
+
+        self.hovered = match (response.hover_pos(), &self.gesture, self.landing) {
+            (Some(pos), None, None) => self.pick(rect, pos, document.level()),
             _ => None,
         };
         self.paint(ui, rect, document);
         changed
+    }
+
+    /// Handles an element dragged from the palette. Returns whether the document
+    /// changed.
+    fn drop_element(&mut self, response: &egui::Response, document: &mut Document) -> bool {
+        let level = document.level();
+        let landing = |view: &Self, kind| {
+            let pos = response.ctx.pointer_latest_pos()?;
+            let (_, face) = sgm_render::pick(&view.faces, &view.ray(response.rect, pos))?;
+            let face = level.landing(face, kind);
+            Some((face, level.can_place(face, kind, None)))
+        };
+        if let Some(kind) = response.dnd_hover_payload::<ElementKind>() {
+            self.landing = landing(self, *kind);
+        } else if !matches!(self.gesture, Some(Gesture::Carry(_))) {
+            self.landing = None;
+        }
+        if let Some(kind) = response.dnd_release_payload::<ElementKind>()
+            && let Some((face, true)) = landing(self, *kind)
+        {
+            let element = Element {
+                kind: *kind,
+                facing: Facing::East,
+            };
+            self.landing = None;
+            self.selection = [face].into();
+            let changed = document.edit(|level| {
+                level.place(face, element);
+            });
+            if changed {
+                self.refresh(document.level());
+            }
+            return changed;
+        }
+        false
     }
 
     /// Turns, slides and zooms.
@@ -233,19 +304,31 @@ impl Viewport {
         if response.drag_started_by(PointerButton::Primary)
             && let Some(press) = press
         {
-            self.gesture = Some(self.begin(rect, press, extend));
+            self.gesture = Some(self.begin(rect, press, extend, document.level()));
         }
         if let Some(pos) = response.interact_pointer_pos()
             && response.dragged_by(PointerButton::Primary)
         {
             self.drag(rect, pos, document.level());
         }
-        if response.drag_stopped_by(PointerButton::Primary)
-            && let Some(Gesture::Move(movement)) = self.gesture.take()
-            && let Some((level, faces)) = movement.preview
-        {
-            self.selection = faces;
-            return document.edit(|current| *current = level);
+        if response.drag_stopped_by(PointerButton::Primary) {
+            match self.gesture.take() {
+                Some(Gesture::Move(movement)) => {
+                    if let Some((level, faces)) = movement.preview {
+                        self.selection = faces;
+                        return document.edit(|current| *current = level);
+                    }
+                }
+                Some(Gesture::Carry(from)) => {
+                    if let Some((to, true)) = self.landing.take() {
+                        self.selection = [to].into();
+                        return document.edit(|level| {
+                            level.move_element(from, to);
+                        });
+                    }
+                }
+                _ => {}
+            }
         }
         // Also covers a release that happened while another window had focus.
         if !ctx.input(|input| input.pointer.primary_down()) {
@@ -255,7 +338,7 @@ impl Viewport {
         if let Some(pos) = response.interact_pointer_pos()
             && response.clicked()
         {
-            let face = self.pick(rect, pos);
+            let face = self.pick(rect, pos, document.level());
             match face {
                 Some(face) if response.double_clicked() => {
                     self.selection = document.level().wall(face);
@@ -272,11 +355,18 @@ impl Viewport {
     }
 
     /// Decides what a drag that starts at `press` does.
-    fn begin(&self, rect: egui::Rect, press: Pos2, extend: bool) -> Gesture {
+    fn begin(&self, rect: egui::Rect, press: Pos2, extend: bool, level: &Level) -> Gesture {
         let on_arrow = self
-            .arrow(rect)
+            .arrow(rect, level)
             .filter(|(_, _, [from, to])| distance_to_segment(press, *from, *to) < ARROW_REACH);
-        let face = self.pick(rect, press);
+        let face = self.pick(rect, press, level);
+        if let Some(face) = face
+            && on_arrow.is_none()
+            && !extend
+            && level.element(face).is_some()
+        {
+            return Gesture::Carry(face);
+        }
         let grabbed = face.filter(|face| !extend && self.selection.contains(face));
         let axis = match (on_arrow, grabbed) {
             (Some((origin, axis, _)), _) => Some((origin, axis)),
@@ -334,6 +424,15 @@ impl Viewport {
                     self.upload(&level);
                 }
             }
+            Some(Gesture::Carry(from)) => {
+                let from = *from;
+                self.selection = [from].into();
+                self.landing = level.element(from).and_then(|element| {
+                    let (_, face) = sgm_render::pick(&self.faces, &ray)?;
+                    let face = level.landing(face, element.kind);
+                    Some((face, level.can_place(face, element.kind, Some(from))))
+                });
+            }
             Some(Gesture::Orbit) | None => {}
         }
     }
@@ -344,9 +443,19 @@ impl Viewport {
             .ray(to_vec2(pos - rect.min), to_vec2(rect.size()))
     }
 
-    /// Face under a point of the window.
-    fn pick(&self, rect: egui::Rect, pos: Pos2) -> Option<Face> {
-        sgm_render::pick(&self.faces, &self.ray(rect, pos))
+    /// Face under a point of the window. An element counts as the face it is
+    /// attached to.
+    fn pick(&self, rect: egui::Rect, pos: Pos2, level: &Level) -> Option<Face> {
+        let ray = self.ray(rect, pos);
+        level
+            .elements()
+            .filter_map(|(face, element)| {
+                let corners = sgm_render::element_box(face, turned(level, face, element));
+                Some((ray.distance_to_box(corners)?, face))
+            })
+            .chain(sgm_render::pick(&self.faces, &ray))
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))
+            .map(|(_, face)| face)
     }
 
     /// Place in the window of a point of the level, for tests that use the mouse.
@@ -365,9 +474,13 @@ impl Viewport {
     /// The arrow that moves the selection: where it starts, which way the faces
     /// point, and its two ends in the window.
     ///
-    /// There is no arrow if the selected faces point to different directions.
-    fn arrow(&self, rect: egui::Rect) -> Option<(Vec3, Vec3, [Pos2; 2])> {
+    /// There is no arrow if the selected faces point to different directions, or
+    /// over a lone element, where it would get in the way of dragging it.
+    fn arrow(&self, rect: egui::Rect, level: &Level) -> Option<(Vec3, Vec3, [Pos2; 2])> {
         let first = self.selection.first()?;
+        if self.selection.len() == 1 && level.element(*first).is_some() {
+            return None;
+        }
         if self.selection.iter().any(|face| face.side != first.side) {
             return None;
         }
@@ -391,12 +504,28 @@ impl Viewport {
             _ => document.level(),
         };
         if let Some(screen) = &mut self.screen {
-            let mut overlay = level.player_start.map_or_else(Vec::new, sgm_render::player);
+            let mut overlay = markers(level, self.library.is_some());
             overlay.extend(sgm_render::highlight(&self.selection, SELECTION_COLOR));
             overlay.extend(sgm_render::highlight(&self.hovered, HOVER_COLOR));
+            // An element is covered as well, because it hides its own face.
+            for (faces, color) in [
+                (&self.selection, SELECTION_COLOR),
+                (&self.hovered.into_iter().collect(), HOVER_COLOR),
+            ] {
+                for face in faces {
+                    if let Some(element) = level.element(*face) {
+                        let corners = sgm_render::element_box(*face, turned(level, *face, element));
+                        overlay.extend(sgm_render::solid_box(corners, color));
+                    }
+                }
+            }
+            if let Some((face, fits)) = &self.landing {
+                let color = FIT_COLORS[usize::from(!fits)];
+                overlay.extend(sgm_render::highlight([face], color));
+            }
             screen.draw(&painter, rect, &self.camera, &overlay);
         }
-        if let Some((_, _, [from, to])) = self.arrow(rect) {
+        if let Some((_, _, [from, to])) = self.arrow(rect, document.level()) {
             let grabbed = matches!(self.gesture, Some(Gesture::Move(_)));
             let hovered = ui
                 .input(|input| input.pointer.hover_pos())
@@ -468,6 +597,41 @@ impl Screen {
             painter.image(id, rect, whole, egui::Color32::WHITE);
         }
     }
+}
+
+/// The element, looking the way it does in the game. A door always closes its
+/// corridor.
+fn turned(level: &Level, face: Face, element: Element) -> Element {
+    match element.kind {
+        ElementKind::Door => Element {
+            facing: level.door_facing(face.cell, element.facing),
+            ..element
+        },
+        _ => element,
+    }
+}
+
+/// Draws what has no model: the player, and every other element if the models
+/// of the game are not available.
+fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
+    let mut vertices = Vec::new();
+    for (face, element) in level.elements() {
+        let is_player = element.kind == ElementKind::Start;
+        if has_models && !is_player {
+            continue;
+        }
+        let color = if is_player {
+            PLAYER_COLOR
+        } else {
+            ELEMENT_COLOR
+        };
+        let corners = sgm_render::element_box(face, turned(level, face, element));
+        vertices.extend(sgm_render::solid_box(corners, color));
+        if is_player {
+            vertices.extend(sgm_render::direction(face, element.facing, color));
+        }
+    }
+    vertices
 }
 
 /// Converts between the vector types of the two libraries.

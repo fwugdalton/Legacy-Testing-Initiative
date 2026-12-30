@@ -1,7 +1,10 @@
 //! An open level with its unlimited undo history.
 
+use std::collections::BTreeSet;
+
+use crate::element::{Element, StartingGun};
 use crate::grid::Cell;
-use crate::level::{Face, Level, PlayerStart, Surface};
+use crate::level::{Face, Level, Surface};
 
 /// A level being edited.
 ///
@@ -33,12 +36,33 @@ struct Swap<T> {
 #[derive(Debug, Clone, Default)]
 struct Change {
     name: Option<Swap<String>>,
-    player_start: Option<Swap<Option<PlayerStart>>>,
+    starting_gun: Option<Swap<StartingGun>>,
     /// Cells that went from solid to open.
     opened: Vec<Cell>,
     /// Cells that went from open to solid.
     closed: Vec<Cell>,
     surfaces: Vec<(Face, Swap<Surface>)>,
+    elements: Vec<(Face, Swap<Option<Element>>)>,
+}
+
+/// Compares what two levels have on their faces. `list` gives the faces worth
+/// looking at, and `value` what is on one of them.
+fn swaps<T: PartialEq>(
+    list: impl Fn(&Level) -> BTreeSet<Face>,
+    value: impl Fn(&Level, Face) -> T,
+    [before, after]: [&Level; 2],
+) -> Vec<(Face, Swap<T>)> {
+    (&list(before) | &list(after))
+        .into_iter()
+        .map(|face| {
+            let swap = Swap {
+                before: value(before, face),
+                after: value(after, face),
+            };
+            (face, swap)
+        })
+        .filter(|(_, swap)| swap.before != swap.after)
+        .collect()
 }
 
 impl Change {
@@ -52,33 +76,23 @@ impl Change {
                 .filter(|cell| !other.is_open(*cell))
                 .collect()
         };
-        let mut surfaces: Vec<_> = before
-            .painted_faces()
-            .chain(after.painted_faces())
-            .map(|(face, _)| {
-                let swap = Swap {
-                    before: before.surface(face),
-                    after: after.surface(face),
-                };
-                (face, swap)
-            })
-            .filter(|(_, swap)| swap.before != swap.after)
-            .collect();
-        // Faces painted in both states appear twice.
-        surfaces.sort_unstable_by_key(|(face, _)| *face);
-        surfaces.dedup_by_key(|(face, _)| *face);
+        let painted = |level: &Level| level.painted_faces().map(|(f, _)| f).collect();
+        let surfaces = swaps(painted, Level::surface, [before, after]);
+        let holding = |level: &Level| level.elements().map(|(f, _)| f).collect();
+        let elements = swaps(holding, Level::element, [before, after]);
         Some(Self {
             name: (before.name != after.name).then(|| Swap {
                 before: before.name.clone(),
                 after: after.name.clone(),
             }),
-            player_start: (before.player_start != after.player_start).then_some(Swap {
-                before: before.player_start,
-                after: after.player_start,
+            starting_gun: (before.starting_gun != after.starting_gun).then_some(Swap {
+                before: before.starting_gun,
+                after: after.starting_gun,
             }),
             opened: missing(after, before),
             closed: missing(before, after),
             surfaces,
+            elements,
         })
     }
 
@@ -91,8 +105,8 @@ impl Change {
         if let Some(swap) = &self.name {
             level.name.clone_from(pick(swap, forward));
         }
-        if let Some(swap) = &self.player_start {
-            level.player_start = *pick(swap, forward);
+        if let Some(swap) = &self.starting_gun {
+            level.starting_gun = *pick(swap, forward);
         }
         let (open, close) = if forward {
             (&self.opened, &self.closed)
@@ -107,6 +121,9 @@ impl Change {
         }
         for (face, swap) in &self.surfaces {
             level.set_surface(*face, *pick(swap, forward));
+        }
+        for (face, swap) in &self.elements {
+            level.set_element(*face, *pick(swap, forward));
         }
     }
 }
@@ -146,7 +163,7 @@ impl Document {
     pub fn edit(&mut self, change: impl FnOnce(&mut Level)) -> bool {
         let mut after = self.level.clone();
         change(&mut after);
-        after.prune_surfaces();
+        after.prune();
         let Some(change) = Change::between(&self.level, &after) else {
             return false;
         };
@@ -222,7 +239,11 @@ mod tests {
                 level.move_faces(&wall, 2);
             },
             &|level| level.name = "renamed".to_owned(),
-            &|level| level.player_start = None,
+            &|level| {
+                let start = level.elements().next().unwrap().0;
+                level.set_element(start, None);
+                level.starting_gun = StartingGun::Full;
+            },
             &|level| {
                 level.move_faces(&[face].into(), -1);
                 level.close_cell(Cell::new(0, 0, 0));

@@ -12,6 +12,7 @@
 
 mod app;
 mod autosave;
+mod library;
 mod messages;
 mod play;
 mod settings;

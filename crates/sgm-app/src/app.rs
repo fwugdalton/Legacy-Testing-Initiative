@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
-use sgm_assets::{AssetError, GameFiles, Image};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
-use sgm_level::{Cell, Document, Level, PlayerStart, Problem, Side, Surface};
-use sgm_render::MATERIAL_COUNT;
+use sgm_level::{
+    Cell, Document, Element, ElementKind, Face, Facing, Level, Problem, Side, StartingGun, Surface,
+};
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
+use crate::library::Library;
 use crate::messages;
 use crate::play::{Job, Request};
 use crate::settings::Settings;
@@ -40,8 +41,15 @@ enum Action {
     Paint(Surface),
     /// Switches between the two surfaces.
     TogglePaint,
-    PlaceStart,
-    TurnStart,
+    /// Puts an element on the selected face.
+    Place(ElementKind),
+    /// Turns the selected elements.
+    Turn,
+    /// Removes the selected elements.
+    Delete,
+    Copy,
+    Paste,
+    StartingGun(StartingGun),
     Play,
     ChooseFolder,
     Language(Language),
@@ -86,8 +94,8 @@ const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 11] = [
     (plain(Key::Equals), Action::Push),
     (plain(Key::Minus), Action::Pull),
     (plain(Key::P), Action::TogglePaint),
-    (plain(Key::I), Action::PlaceStart),
-    (plain(Key::R), Action::TurnStart),
+    (plain(Key::R), Action::Turn),
+    (plain(Key::Delete), Action::Delete),
 ];
 
 /// Something that would lose unsaved changes.
@@ -165,7 +173,7 @@ impl App {
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
             install: find_portal(&settings),
-            document: Document::new(Level::room(texts.get("untitled"), NEW_ROOM)),
+            document: Document::new(new_level(&texts)),
             texts,
             settings,
             data,
@@ -185,7 +193,7 @@ impl App {
             title: String::new(),
             launch_game: true,
         };
-        app.load_materials();
+        app.load_library();
         app.replace(app.document.clone(), None);
         app
     }
@@ -195,11 +203,14 @@ impl App {
         self.notice = Some(self.texts.with(id, "reason", reason));
     }
 
-    /// Reads the textures of the game, if it was found.
-    fn load_materials(&mut self) {
+    /// Reads the textures and the models of the game, if it was found.
+    fn load_library(&mut self) {
         match &self.install {
-            Ok(install) => match read_materials(install) {
-                Ok(materials) => self.viewport.set_materials(&materials),
+            Ok(install) => match Library::read(install) {
+                Ok(library) => {
+                    self.viewport.set_library(library);
+                    self.viewport.refresh(self.document.level());
+                }
                 Err(error) => self.complain("error-textures", error.to_string()),
             },
             Err(error) => self.notice = Some(messages::install(&self.texts, error)),
@@ -297,8 +308,7 @@ impl App {
     fn depart(&mut self, departure: Departure) {
         match departure {
             Departure::New => {
-                let level = Level::room(self.texts.get("untitled"), NEW_ROOM);
-                self.replace(Document::new(level), None);
+                self.replace(Document::new(new_level(&self.texts)), None);
             }
             Departure::Open => self.ask(|dialog| dialog.pick_file().map(Picked::Open)),
             Departure::Quit => {
@@ -360,7 +370,7 @@ impl App {
                 self.save_settings();
                 self.notice = None;
                 self.install = find_portal(&self.settings);
-                self.load_materials();
+                self.load_library();
             }
         }
     }
@@ -382,23 +392,67 @@ impl App {
         match action {
             Action::Undo => self.document.can_undo(),
             Action::Redo => self.document.can_redo(),
-            Action::Push | Action::Pull | Action::Paint(_) | Action::TogglePaint => {
+            Action::Push | Action::Pull | Action::Paint(_) | Action::TogglePaint | Action::Copy => {
                 !selection.is_empty()
             }
-            Action::PlaceStart => self.selected_floor().is_some(),
-            Action::TurnStart => self.document.level().player_start.is_some(),
-            Action::Play => self.problems.is_empty() && self.job.is_none(),
+            Action::Paste => selection.len() == 1,
+            Action::Turn | Action::Delete => {
+                let level = self.document.level();
+                selection.iter().any(|face| level.element(*face).is_some())
+            }
+            Action::Play => {
+                self.job.is_none() && !self.problems.iter().any(|problem| problem.is_blocking())
+            }
             _ => true,
         }
     }
 
-    /// Cell above the only selected face, if that face is a floor.
-    fn selected_floor(&self) -> Option<Cell> {
+    /// The selected face, if it is the only one.
+    fn selected_face(&self) -> Option<Face> {
         let selection = self.viewport.selection();
-        selection
-            .first()
-            .filter(|face| selection.len() == 1 && face.side == Side::Down)
-            .map(|face| face.cell)
+        selection.first().filter(|_| selection.len() == 1).copied()
+    }
+
+    /// Places an element on the selected face. Explains it if there is no room.
+    fn place(&mut self, kind: ElementKind) {
+        let Some(selected) = self.selected_face() else {
+            self.notice = Some(self.texts.get("elements-hint"));
+            return;
+        };
+        let level = self.document.level();
+        let face = level.landing(selected, kind);
+        if !level.can_place(face, kind, None) {
+            self.notice = Some(self.texts.get(messages::fit(kind)));
+            return;
+        }
+        let facing = Facing::East;
+        self.edit(|level| {
+            level.place(face, Element { kind, facing });
+        });
+        self.viewport.select([face].into());
+    }
+
+    /// Changes or removes the elements of the selected faces.
+    fn change_elements(&mut self, change: impl Fn(Element) -> Option<Element>) {
+        let faces = self.viewport.selection().clone();
+        self.edit(|level| {
+            for face in faces {
+                let element = level.element(face).and_then(&change);
+                level.set_element(face, element);
+            }
+        });
+    }
+
+    /// Pastes copied faces on the selected one.
+    fn paste(&mut self, text: &str) {
+        let Some(face) = self.selected_face() else {
+            return;
+        };
+        let mut pasted = [].into();
+        self.edit(|level| pasted = level.paste(text, face));
+        if !pasted.is_empty() {
+            self.viewport.select(pasted);
+        }
     }
 
     /// Does what the user asked for.
@@ -439,19 +493,23 @@ impl App {
                     Surface::Portal
                 });
             }
-            Action::PlaceStart => {
-                if let Some(cell) = self.selected_floor() {
-                    self.edit(|level| {
-                        let facing = level.player_start.map(|s| s.facing).unwrap_or_default();
-                        level.player_start = Some(PlayerStart { cell, facing });
-                    });
+            Action::Place(kind) => self.place(kind),
+            Action::Turn => self.change_elements(|element| {
+                Some(Element {
+                    facing: element.facing.turned_left(),
+                    ..element
+                })
+            }),
+            Action::Delete => self.change_elements(|_| None),
+            Action::Copy => {
+                let selection = self.viewport.selection();
+                if let Some(text) = self.document.level().copy(selection) {
+                    self.ctx.copy_text(text);
                 }
             }
-            Action::TurnStart => self.edit(|level| {
-                if let Some(start) = &mut level.player_start {
-                    start.facing = start.facing.turned_left();
-                }
-            }),
+            // The answer arrives as an event, see `clipboard`.
+            Action::Paste => self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+            Action::StartingGun(gun) => self.edit(|level| level.starting_gun = gun),
             Action::Play => self.play(),
             Action::ChooseFolder => {
                 self.ask(|dialog| dialog.pick_folder().map(Picked::PortalFolder));
@@ -552,6 +610,20 @@ impl App {
         })
     }
 
+    /// Handles the clipboard, which the system reports as events and not keys.
+    fn clipboard(&mut self, ctx: &egui::Context) {
+        if self.is_blocked() || ctx.text_edit_focused() {
+            return;
+        }
+        for event in ctx.input(|input| input.events.clone()) {
+            match event {
+                egui::Event::Copy => self.run(Action::Copy),
+                egui::Event::Paste(text) => self.paste(&text),
+                _ => {}
+            }
+        }
+    }
+
     /// Menu item or button for an action, with its shortcut.
     fn button(&self, ui: &mut egui::Ui, text: &str, action: Action) -> Option<Action> {
         let mut button = egui::Button::new(self.texts.get(text));
@@ -571,7 +643,6 @@ impl App {
                 Action::Pull => Some("hint-pull"),
                 Action::Paint(Surface::Portal) => Some("hint-portal-surface"),
                 Action::Paint(Surface::NoPortal) => Some("hint-no-portal-surface"),
-                Action::PlaceStart => Some("hint-place-start"),
                 Action::Play => Some("hint-play"),
                 _ => None,
             };
@@ -615,7 +686,10 @@ impl App {
                 ("action-undo", Action::Undo),
                 ("action-redo", Action::Redo),
                 ("action-clear-selection", Action::Escape),
-                ("action-turn-start", Action::TurnStart),
+                ("action-copy", Action::Copy),
+                ("action-paste", Action::Paste),
+                ("action-turn", Action::Turn),
+                ("action-delete", Action::Delete),
             ],
         );
         section(ui, "menu-view", &[("action-frame", Action::Frame)]);
@@ -652,8 +726,8 @@ impl App {
                 ("action-no-portal-surface", Action::Paint(Surface::NoPortal)),
             ],
             &[
-                ("action-place-start", Action::PlaceStart),
-                ("action-turn-start", Action::TurnStart),
+                ("action-turn", Action::Turn),
+                ("action-delete", Action::Delete),
             ],
         ];
         for group in groups {
@@ -663,6 +737,38 @@ impl App {
             ui.separator();
         }
         chosen.or(self.button(ui, "action-play", Action::Play))
+    }
+
+    /// Panel with the elements, to drag into the view or to click.
+    fn palette(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let texts = &self.texts;
+        let mut chosen = None;
+        ui.add_space(6.0);
+        ui.heading(texts.get("panel-elements"));
+        for kind in ElementKind::ALL {
+            let button = egui::Button::new(texts.get(messages::element(kind)))
+                .sense(egui::Sense::click_and_drag())
+                .min_size(egui::vec2(ui.available_width(), 26.0));
+            let response = ui.add(button).on_hover_text(texts.get(messages::fit(kind)));
+            response.dnd_set_drag_payload(kind);
+            if response.clicked() {
+                chosen = Some(Action::Place(kind));
+            }
+        }
+        ui.weak(texts.get("elements-hint"));
+        ui.add_space(10.0);
+        ui.heading(texts.get("starting-gun"));
+        let current = self.document.level().starting_gun;
+        for (text, gun) in [
+            ("gun-none", StartingGun::None),
+            ("gun-blue", StartingGun::Blue),
+            ("gun-full", StartingGun::Full),
+        ] {
+            if ui.radio(current == gun, texts.get(text)).clicked() {
+                chosen = Some(Action::StartingGun(gun));
+            }
+        }
+        chosen
     }
 
     /// Panel with information about the level.
@@ -690,19 +796,20 @@ impl App {
             ui.label(texts.get("problems-none"));
         }
         for problem in &self.problems {
-            let text = egui::RichText::new(messages::problem(texts, *problem))
-                .color(ui.visuals().warn_fg_color);
+            let mut text = egui::RichText::new(messages::problem(texts, *problem));
+            if problem.is_blocking() {
+                text = text.color(ui.visuals().warn_fg_color);
+            }
             match problem {
                 // Clicking shows where the problem is.
                 Problem::OutOfBounds(cell)
-                | Problem::PlayerStartInSolid(cell)
-                | Problem::PlayerStartWithoutFloor(cell)
+                | Problem::Misplaced(Face { cell, .. }, _)
                 | Problem::Unreachable(cell) => {
                     if ui.link(text).clicked() {
                         self.viewport.look_at(*cell);
                     }
                 }
-                Problem::Empty | Problem::MissingPlayerStart => {
+                Problem::Empty | Problem::MissingStart | Problem::MissingExit => {
                     ui.label(text);
                 }
             }
@@ -715,6 +822,9 @@ impl App {
             "control-add",
             "control-wall",
             "control-move",
+            "control-carry",
+            "control-keys",
+            "control-copy",
             "control-orbit",
             "control-pan",
             "control-zoom",
@@ -867,6 +977,12 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
             });
+        egui::Panel::left("elements")
+            .default_size(200.0)
+            .show(ui, |ui| {
+                let chosen = egui::ScrollArea::vertical().show(ui, |ui| self.palette(ui));
+                action = action.or(chosen.inner);
+            });
         egui::CentralPanel::no_frame().show(ui, |ui| {
             if self.viewport.show(ui, &mut self.document) {
                 self.changed();
@@ -875,6 +991,7 @@ impl eframe::App for App {
         if let Some(action) = action {
             self.run(action);
         }
+        self.clipboard(&ctx);
 
         self.show_recovery(&ctx);
         self.show_confirmation(&ctx);
@@ -895,17 +1012,18 @@ fn find_portal(settings: &Settings) -> Result<PortalInstall, InstallError> {
     }
 }
 
-/// Reads the textures in the order the renderer expects.
-fn read_materials(install: &PortalInstall) -> Result<[Image; MATERIAL_COUNT], AssetError> {
-    let files = GameFiles::open(install.root())?;
-    let mut images = Vec::with_capacity(MATERIAL_COUNT);
-    for (surface, side) in sgm_vmf::SURFACE_MATERIALS {
-        images.push(files.texture(sgm_vmf::material_name(surface, side))?);
+/// The level a new project starts with: a room with a way in and a way out.
+fn new_level(texts: &Texts) -> Level {
+    let mut level = Level::room(texts.get("untitled"), NEW_ROOM);
+    level.starting_gun = StartingGun::Full;
+    for (kind, cell, side) in [
+        (ElementKind::Entrance, Cell::new(0, 2, 0), Side::West),
+        (ElementKind::Exit, Cell::new(3, 5, 0), Side::North),
+    ] {
+        let facing = Facing::East;
+        level.place(Face { cell, side }, Element { kind, facing });
     }
-    // The two lists have the same length, so this conversion cannot fail.
-    images
-        .try_into()
-        .map_err(|_| AssetError::Unsupported(String::new()))
+    level
 }
 
 /// Adds the extension of our projects if the user did not type it.

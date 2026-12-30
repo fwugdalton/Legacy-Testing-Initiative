@@ -5,14 +5,17 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::grid::{Cell, Side};
-use crate::level::{Face, Level, PlayerStart, Surface};
+use crate::element::{Element, ElementKind, StartingGun};
+use crate::grid::{Cell, Facing, Side};
+use crate::level::{Face, Level, Surface};
 
 /// Value of the `format` field, used to recognize our own files.
 pub const FORMAT_NAME: &str = "super-glados-maker";
 
 /// Newest version of the project format this build can read and write.
-pub const FORMAT_VERSION: u32 = 1;
+///
+/// Version 1 had a `player_start` instead of elements.
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -38,16 +41,22 @@ struct Header {
     version: u32,
 }
 
-/// Version 1 of the document, exactly as stored on disk.
+/// The document, exactly as stored on disk.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ProjectV1 {
+struct Project {
     format: String,
     version: u32,
     name: String,
+    /// Only in version 1.
+    #[serde(default, skip_serializing)]
     player_start: Option<PlayerStart>,
+    #[serde(default)]
+    starting_gun: StartingGun,
     open_cells: Vec<Cell>,
     surfaces: Vec<PaintedFace>,
+    #[serde(default)]
+    elements: Vec<PlacedElement>,
 }
 
 /// A face whose surface differs from the default.
@@ -59,6 +68,24 @@ struct PaintedFace {
     surface: Surface,
 }
 
+/// Where the player appeared in version 1.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlayerStart {
+    cell: Cell,
+    facing: Facing,
+}
+
+/// An element and the face it is attached to.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlacedElement {
+    kind: ElementKind,
+    cell: Cell,
+    side: Side,
+    facing: Facing,
+}
+
 impl Level {
     /// Serializes the level as a project document.
     ///
@@ -66,11 +93,12 @@ impl Level {
     ///
     /// Fails only if the JSON encoder fails.
     pub fn to_json(&self) -> Result<String, ProjectError> {
-        let project = ProjectV1 {
+        let project = Project {
             format: FORMAT_NAME.to_owned(),
             version: FORMAT_VERSION,
             name: self.name.clone(),
-            player_start: self.player_start,
+            player_start: None,
+            starting_gun: self.starting_gun,
             open_cells: self.open_cells().collect(),
             surfaces: self
                 .painted_faces()
@@ -79,6 +107,17 @@ impl Level {
                     side,
                     surface,
                 })
+                .collect(),
+            elements: self
+                .elements()
+                .map(
+                    |(Face { cell, side }, Element { kind, facing })| PlacedElement {
+                        kind,
+                        cell,
+                        side,
+                        facing,
+                    },
+                )
                 .collect(),
         };
         let mut json = serde_json::to_string_pretty(&project)?;
@@ -99,14 +138,18 @@ impl Level {
         if header.format != FORMAT_NAME {
             return Err(ProjectError::WrongFormat);
         }
-        // Future versions add a migration step for each older version here.
-        if header.version != FORMAT_VERSION {
+        if !(1..=FORMAT_VERSION).contains(&header.version) {
             return Err(ProjectError::UnsupportedVersion(header.version));
         }
 
-        let project = ProjectV1::deserialize(value)?;
+        let project = Project::deserialize(value)?;
         let mut level = Self::new(project.name);
-        level.player_start = project.player_start;
+        level.starting_gun = project.starting_gun;
+        if let Some(PlayerStart { cell, facing }) = project.player_start {
+            let kind = ElementKind::Start;
+            let side = Side::Down;
+            level.set_element(Face { cell, side }, Some(Element { kind, facing }));
+        }
         for cell in project.open_cells {
             level.open_cell(cell);
         }
@@ -117,6 +160,15 @@ impl Level {
         } in project.surfaces
         {
             level.set_surface(Face { cell, side }, surface);
+        }
+        for PlacedElement {
+            kind,
+            cell,
+            side,
+            facing,
+        } in project.elements
+        {
+            level.set_element(Face { cell, side }, Some(Element { kind, facing }));
         }
         Ok(level)
     }
@@ -172,6 +224,7 @@ mod tests {
             },
             Surface::NoPortal,
         );
+        level.starting_gun = StartingGun::Blue;
         level
     }
 
@@ -180,6 +233,17 @@ mod tests {
         let level = sample();
         let json = level.to_json().unwrap();
         assert_eq!(Level::from_json(&json).unwrap(), level);
+    }
+
+    #[test]
+    fn version_1_is_still_readable() {
+        let old = r#"{
+            "format": "super-glados-maker", "version": 1, "name": "test",
+            "player_start": { "cell": "0 0 0", "facing": "east" },
+            "open_cells": ["0 0 0"], "surfaces": []
+        }"#;
+        let level = Level::from_json(old).unwrap();
+        assert_eq!(level, Level::room("test", [1, 1, 1]));
     }
 
     #[test]

@@ -4,25 +4,34 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
+use crate::element::ElementKind;
 use crate::grid::{Cell, Side};
-use crate::level::Level;
+use crate::level::{Face, Level};
 
-/// Something that prevents the level from being compiled.
+/// Something wrong with the level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
     /// No cell was opened.
     Empty,
     /// A cell lies outside the area the engine supports.
     OutOfBounds(Cell),
-    /// The player start was not placed.
-    MissingPlayerStart,
-    /// The player start is inside a solid block.
-    PlayerStartInSolid(Cell),
-    /// There is no floor under the player start.
-    PlayerStartWithoutFloor(Cell),
+    /// There is no place for the player to appear.
+    MissingStart,
+    /// There is no exit. The level can still be tested.
+    MissingExit,
+    /// The element does not fit where it is.
+    Misplaced(Face, ElementKind),
     /// The cell belongs to a space the player start does not connect to.
     /// Only one cell is reported for each separate space.
     Unreachable(Cell),
+}
+
+impl Problem {
+    /// Tells whether the level cannot be compiled because of this.
+    #[must_use]
+    pub const fn is_blocking(self) -> bool {
+        !matches!(self, Self::MissingExit)
+    }
 }
 
 impl Level {
@@ -38,16 +47,23 @@ impl Level {
             .map(Problem::OutOfBounds)
             .collect();
 
-        let Some(start) = self.player_start.map(|start| start.cell) else {
-            problems.push(Problem::MissingPlayerStart);
+        problems.extend(
+            self.misplaced()
+                .into_iter()
+                .map(|(face, kind)| Problem::Misplaced(face, kind)),
+        );
+        let has_exit = self.elements().any(|(_, e)| e.kind == ElementKind::Exit);
+        if !has_exit {
+            problems.push(Problem::MissingExit);
+        }
+
+        let start = self.elements().find(|(_, e)| e.kind.is_start());
+        let Some(start) = start.map(|(face, _)| face.cell) else {
+            problems.push(Problem::MissingStart);
             return problems;
         };
         if !self.is_open(start) {
-            problems.push(Problem::PlayerStartInSolid(start));
             return problems;
-        }
-        if self.is_open(start.neighbor(Side::Down)) {
-            problems.push(Problem::PlayerStartWithoutFloor(start));
         }
 
         // Spaces without any entity count as "outside" for vbsp and vanish from
@@ -80,12 +96,32 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::element::Element;
     use crate::grid::{Facing, MAX_COORDINATE};
-    use crate::level::PlayerStart;
 
     #[test]
     fn plain_room_is_valid() {
-        assert_eq!(Level::room("test", [4, 4, 2]).validate(), []);
+        let mut level = Level::room("test", [4, 4, 2]);
+        assert_eq!(level.validate(), [Problem::MissingExit]);
+        assert!(!Problem::MissingExit.is_blocking());
+        let exit = Element {
+            kind: ElementKind::Exit,
+            facing: Facing::East,
+        };
+        let wall = Face {
+            cell: Cell::new(3, 1, 0),
+            side: Side::East,
+        };
+        assert!(level.place(wall, exit));
+        assert_eq!(level.validate(), []);
+
+        // Digging into the elevator shaft.
+        level.open_cell(Cell::new(6, 0, 1));
+        assert!(
+            level
+                .validate()
+                .contains(&Problem::Misplaced(wall, ElementKind::Exit))
+        );
     }
 
     #[test]
@@ -94,20 +130,23 @@ mod tests {
     }
 
     #[test]
-    fn player_start_must_exist_and_stand_on_a_floor() {
+    fn the_start_must_exist_and_stand_on_a_floor() {
         let mut level = Level::room("test", [2, 2, 2]);
-        level.player_start = None;
-        assert_eq!(level.validate(), [Problem::MissingPlayerStart]);
-
-        for (z, expected) in [
-            (1, Problem::PlayerStartWithoutFloor(Cell::new(0, 0, 1))),
-            (5, Problem::PlayerStartInSolid(Cell::new(0, 0, 5))),
-        ] {
-            level.player_start = Some(PlayerStart {
+        let (floor, start) = level.elements().next().unwrap();
+        level.set_element(floor, None);
+        assert_eq!(
+            level.validate(),
+            [Problem::MissingExit, Problem::MissingStart]
+        );
+        for z in [1, 5] {
+            let face = Face {
                 cell: Cell::new(0, 0, z),
-                facing: Facing::East,
-            });
-            assert_eq!(level.validate(), [expected]);
+                side: Side::Down,
+            };
+            let mut level = level.clone();
+            level.set_element(face, Some(start));
+            let expected = Problem::Misplaced(face, ElementKind::Start);
+            assert_eq!(level.validate(), [expected, Problem::MissingExit]);
         }
     }
 
@@ -118,7 +157,10 @@ mod tests {
         level.open_cell(Cell::new(11, 0, 0));
         assert_eq!(
             level.validate(),
-            [Problem::Unreachable(Cell::new(10, 0, 0))]
+            [
+                Problem::MissingExit,
+                Problem::Unreachable(Cell::new(10, 0, 0))
+            ]
         );
     }
 

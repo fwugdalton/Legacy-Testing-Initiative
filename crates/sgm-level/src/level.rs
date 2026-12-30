@@ -1,9 +1,10 @@
-//! The level itself: open cells, surfaces and the player start.
+//! The level itself: open cells, surfaces and elements.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::element::{Element, ElementKind, StartingGun};
 use crate::grid::{Cell, Facing, Side};
 
 /// Tells whether portals can be placed on a face.
@@ -28,16 +29,6 @@ pub struct Face {
     pub side: Side,
 }
 
-/// Where the player appears and which way they look.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlayerStart {
-    /// Open cell that holds the player.
-    pub cell: Cell,
-    /// Initial look direction.
-    pub facing: Facing,
-}
-
 /// A complete level.
 ///
 /// Ordered collections keep every export deterministic, which golden files and
@@ -46,12 +37,14 @@ pub struct PlayerStart {
 pub struct Level {
     /// Name shown to the user. It is not used as a file name directly.
     pub name: String,
-    /// Player start, or `None` while it was not placed yet.
-    pub player_start: Option<PlayerStart>,
+    /// Portal gun the player has at the start.
+    pub starting_gun: StartingGun,
     /// Cells that hold air. Everything else is solid.
     open: BTreeSet<Cell>,
     /// Faces whose surface differs from the default.
     surfaces: BTreeMap<Face, Surface>,
+    /// Elements, by the face they are attached to.
+    elements: BTreeMap<Face, Element>,
 }
 
 impl Level {
@@ -79,10 +72,17 @@ impl Level {
                 }
             }
         }
-        level.player_start = Some(PlayerStart {
+        let floor = Face {
             cell: Cell::new(0, depth / 2, 0),
-            facing: Facing::East,
-        });
+            side: Side::Down,
+        };
+        level.set_element(
+            floor,
+            Some(Element {
+                kind: ElementKind::Start,
+                facing: Facing::East,
+            }),
+        );
         level
     }
 
@@ -137,13 +137,37 @@ impl Level {
         }
     }
 
-    /// Forgets the paint of faces that no longer exist, so carving a place again
-    /// does not bring old surfaces back.
-    pub fn prune_surfaces(&mut self) {
+    /// Element attached to a face.
+    #[must_use]
+    pub fn element(&self, face: Face) -> Option<Element> {
+        self.elements.get(&face).copied()
+    }
+
+    /// Changes what is attached to a face, without checking if it fits.
+    /// [`Level::place`] does check.
+    pub fn set_element(&mut self, face: Face, element: Option<Element>) {
+        match element {
+            Some(element) => self.elements.insert(face, element),
+            None => self.elements.remove(&face),
+        };
+    }
+
+    /// Iterates over the elements in a stable order.
+    pub fn elements(&self) -> impl Iterator<Item = (Face, Element)> + '_ {
+        self.elements
+            .iter()
+            .map(|(face, element)| (*face, *element))
+    }
+
+    /// Forgets the paint and the elements of faces that no longer exist, so
+    /// carving a place again does not bring them back.
+    pub fn prune(&mut self) {
         let open = &self.open;
-        self.surfaces.retain(|face, _| {
+        let exists = |face: &Face| {
             open.contains(&face.cell) && !open.contains(&face.cell.neighbor(face.side))
-        });
+        };
+        self.surfaces.retain(|face, _| exists(face));
+        self.elements.retain(|face, _| exists(face));
     }
 
     /// Iterates over the faces whose surface differs from the default.

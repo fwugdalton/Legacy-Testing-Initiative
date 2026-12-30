@@ -44,7 +44,9 @@ fn surface_fragment(input: SurfaceOutput) -> @location(0) vec4<f32> {
     let line = 1.0 - clamp(min(pixels.x, pixels.y) - 0.5, 0.0, 1.0);
     // Far away the lines would merge into a solid color, so they fade out.
     let density = max(fwidth(input.uv).x, fwidth(input.uv).y);
-    let strength = line * 0.55 * (1.0 - smoothstep(0.05, 0.25, density));
+    // Only the first five materials cover blocks. The others are for models.
+    let on_block = select(0.0, 1.0, input.material < 5u);
+    let strength = on_block * line * 0.55 * (1.0 - smoothstep(0.05, 0.25, density));
 
     // The textures are dark because the game lights them. The factor makes up
     // for the missing lamps.

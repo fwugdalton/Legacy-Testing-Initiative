@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use sgm_level::{Cell, Face, Level, Side, Surface};
+use sgm_level::{Cell, ElementKind, Face, Level, Side, Surface};
 
 /// Fails if the map generated for `level` differs from the stored copy.
 fn check(name: &str, level: &Level) {
@@ -44,4 +44,17 @@ fn l_shaped_room_with_metal() {
         Surface::NoPortal,
     );
     check("l_shaped_room.vmf", &level);
+}
+
+#[test]
+fn chamber_with_every_element() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/elements.sgm.json");
+    let level = Level::load(&project).unwrap();
+    for kind in ElementKind::ALL {
+        // The entrance is already the start.
+        let used = level.elements().any(|(_, element)| element.kind == kind);
+        assert!(used || kind == ElementKind::Start, "{kind:?}");
+    }
+    assert_eq!(level.validate(), []);
+    check("every_element.vmf", &level);
 }

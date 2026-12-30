@@ -9,6 +9,12 @@ use sgm_level::{Side, Surface};
 /// Covers faces nobody can see. `vbsp` removes them from the final map.
 pub const NODRAW: &str = "TOOLS/TOOLSNODRAW";
 
+/// Invisible volume that detects what touches it.
+pub const TRIGGER: &str = "TOOLS/TOOLSTRIGGER";
+
+/// Solid that cannot be seen.
+pub const INVISIBLE: &str = "TOOLS/TOOLSINVISIBLE";
+
 /// Texture scale that maps one 512 pixel texture to one 128 unit block.
 pub const TEXTURE_SCALE: &str = "0.25";
 

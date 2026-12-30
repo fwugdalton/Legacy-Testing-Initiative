@@ -29,7 +29,7 @@ impl Level {
                 self.pull_once(&current)
             };
             let Some(next) = next else { break };
-            self.prune_surfaces();
+            self.prune();
             current = next;
             taken += steps.signum();
         }
@@ -64,15 +64,10 @@ impl Level {
                 }
             }
         }
-        // A player standing on a floor that went down goes with it.
-        if let Some(start) = &mut self.player_start {
-            for (face, _) in &carved {
-                if face.side == Side::Down && face.cell == start.cell.neighbor(Side::Down) {
-                    start.cell = face.cell;
-                    break;
-                }
-            }
-        }
+        self.carry_elements(faces, |face| Face {
+            cell: face.cell.neighbor(face.side),
+            side: face.side,
+        });
         Some(self.existing(carved.into_iter().map(|(face, _)| face)))
     }
 
@@ -105,15 +100,26 @@ impl Level {
             cell: face.cell.neighbor(face.side.opposite()),
             side: face.side,
         });
-        // A player caught by the advancing block is carried in front of it.
-        if let Some(mut start) = self.player_start
-            && let Some(face) = faces.iter().find(|face| face.cell == start.cell)
-        {
-            start.cell = start.cell.neighbor(face.side.opposite());
-            // Where there is no room for them, validation reports the problem.
-            if self.is_open(start.cell) {
-                start.cell = self.floor_below(start.cell);
-                self.player_start = Some(start);
+        self.carry_elements(faces, |face| Face {
+            cell: face.cell.neighbor(face.side.opposite()),
+            side: face.side,
+        });
+        // The elements on the other faces of a filled cell go ahead of it.
+        for pulled in faces {
+            for side in Side::ALL {
+                let from = Face {
+                    cell: pulled.cell,
+                    side,
+                };
+                let to = Face {
+                    cell: pulled.cell.neighbor(pulled.side.opposite()),
+                    side,
+                };
+                if self.has_face(to) && self.element(to).is_none() {
+                    let element = self.element(from);
+                    self.set_element(from, None);
+                    self.set_element(to, element);
+                }
             }
         }
         Some(self.existing(moved))
@@ -124,12 +130,20 @@ impl Level {
         faces.filter(|face| self.has_face(*face)).collect()
     }
 
-    /// Lowest open cell reached by falling from `cell`.
-    fn floor_below(&self, mut cell: Cell) -> Cell {
-        while self.is_open(cell.neighbor(Side::Down)) {
-            cell = cell.neighbor(Side::Down);
+    /// Takes the elements of moved faces to their new places.
+    fn carry_elements(&mut self, faces: &BTreeSet<Face>, moved: impl Fn(&Face) -> Face) {
+        // All are lifted first, because a new place may be the old one of
+        // another element.
+        let mut lifted = Vec::new();
+        for face in faces {
+            if let Some(element) = self.element(*face) {
+                self.set_element(*face, None);
+                lifted.push((moved(face), element));
+            }
         }
-        cell
+        for (face, element) in lifted {
+            self.set_element(face, Some(element));
+        }
     }
 
     /// Every face connected to `from` on the same plane: the whole wall.
@@ -191,6 +205,7 @@ impl Level {
 mod tests {
     use super::*;
     use crate::grid::MAX_COORDINATE;
+    use crate::validate::Problem;
 
     /// Shorthand for a face.
     fn face(x: i32, y: i32, z: i32, side: Side) -> Face {
@@ -209,7 +224,7 @@ mod tests {
         assert_eq!(steps, 3);
         assert_eq!(level.open_cells().len(), 10);
         assert!(moved.contains(&face(4, 1, 0, Side::East)));
-        assert_eq!(level.validate(), []);
+        assert_eq!(level.validate(), [Problem::MissingExit]);
     }
 
     #[test]
@@ -259,7 +274,7 @@ mod tests {
         assert!(moved.is_empty());
         assert_eq!(steps, 1);
         assert_eq!(level.open_cells().len(), 4);
-        assert_eq!(level.validate(), []);
+        assert_eq!(level.validate(), [Problem::MissingExit]);
     }
 
     #[test]
@@ -282,11 +297,11 @@ mod tests {
         let mut level = Level::room("test", [2, 2, 3]);
         let floor = level.wall(face(0, 0, 0, Side::Down));
         let (floor, _) = level.move_faces(&floor, 2);
-        let height = |level: &Level| level.player_start.unwrap().cell.z;
+        let height = |level: &Level| level.elements().next().unwrap().0.cell.z;
         assert_eq!(height(&level), -2);
         level.move_faces(&floor, -3);
         assert_eq!(height(&level), 1);
-        assert_eq!(level.validate(), []);
+        assert_eq!(level.validate(), [Problem::MissingExit]);
     }
 
     #[test]
@@ -294,8 +309,9 @@ mod tests {
         let mut level = Level::room("test", [3, 1, 1]);
         let wall = BTreeSet::from([face(0, 0, 0, Side::West)]);
         level.move_faces(&wall, -2);
-        assert_eq!(level.player_start.unwrap().cell, Cell::new(2, 0, 0));
-        assert_eq!(level.validate(), []);
+        let (start, _) = level.elements().next().unwrap();
+        assert_eq!(start, face(2, 0, 0, Side::Down));
+        assert_eq!(level.validate(), [Problem::MissingExit]);
     }
 
     #[test]

@@ -7,8 +7,9 @@ use wgpu::util::DeviceExt;
 use crate::camera::Camera;
 use crate::mesh::{ColorVertex, SurfaceVertex};
 
-/// How many materials the renderer uses, in this order: floor, ceiling and wall
-/// that accept portals, then floor and wall that reject them.
+/// How many materials the faces of a level use, in this order: floor, ceiling
+/// and wall that accept portals, then floor and wall that reject them. The
+/// materials of models come after them.
 pub const MATERIAL_COUNT: usize = 5;
 
 /// Width and height of every material, in pixels.
@@ -132,7 +133,7 @@ impl Renderer {
         );
         // Light gray accepts portals and dark brown rejects them, close to the
         // average colors of the real materials.
-        let plain = [
+        let plain: [_; MATERIAL_COUNT] = [
             [120, 126, 130],
             [120, 126, 130],
             [150, 155, 156],
@@ -159,7 +160,7 @@ impl Renderer {
     }
 
     /// Replaces the materials. See [`MATERIAL_COUNT`] for the order.
-    pub fn set_materials(&mut self, materials: &[Image; MATERIAL_COUNT]) {
+    pub fn set_materials(&mut self, materials: &[Image]) {
         self.bindings = bind(
             &self.device,
             &self.queue,
@@ -315,7 +316,7 @@ fn bind(
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
     view_buffer: &wgpu::Buffer,
-    materials: &[Image; MATERIAL_COUNT],
+    materials: &[Image],
 ) -> wgpu::BindGroup {
     let mip_level_count = MATERIAL_SIZE.ilog2() + 1;
     // Each material is followed by its reduced versions, which avoid flicker
@@ -338,7 +339,7 @@ fn bind(
             size: wgpu::Extent3d {
                 width: MATERIAL_SIZE,
                 height: MATERIAL_SIZE,
-                depth_or_array_layers: MATERIAL_COUNT as u32,
+                depth_or_array_layers: materials.len() as u32,
             },
             mip_level_count,
             sample_count: 1,

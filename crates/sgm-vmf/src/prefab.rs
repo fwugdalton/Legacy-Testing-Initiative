@@ -291,6 +291,14 @@ fn connect(node: Node, outputs: impl IntoIterator<Item = (&'static str, String)>
     node.with_children([connections])
 }
 
+/// Glass seen from above and from below, for the inside of a frame.
+const fn pane([min, max]: [[i32; 3]; 2]) -> Brush {
+    let mut brush = Brush::plain(min, max, material::NODRAW);
+    brush.sides[4] = material::GLASS;
+    brush.sides[5] = material::GLASS;
+    brush
+}
+
 /// Slab of concrete with orange stripes around it, [`material::HAZARD_HEIGHT`]
 /// high.
 const fn slab([min, max]: [[i32; 3]; 2]) -> Brush {
@@ -1359,12 +1367,9 @@ impl Builder<'_> {
         let far = -self.reach;
         let [train, go, beam, target] =
             ["train", "go", "beam", "target"].map(|part| self.name(part));
-        // The glass one stands on. The model is only its frame.
-        let [min, max] = self.area([-BLOCK_SIZE, -half, floor + 2], [0, half, floor + 6]);
-        let mut glass = Brush::plain(min, max, material::NODRAW);
-        glass.sides[4] = material::GLASS;
-        glass.sides[5] = material::GLASS;
-        let glass = solid(&glass, self.ids);
+        // The glass one stands on. The model is only its frame, which is 7 units wide.
+        let glass = self.area([-half - 58, -58, floor + 1], [58 - half, 58, floor + 5]);
+        let glass = solid(&pane(glass), self.ids);
         let node = self
             .point("func_tracktrain", [-half, 0, floor + 4])
             .with("targetname", &train)
@@ -1515,16 +1520,13 @@ impl Builder<'_> {
         // The pillar comes out of the wider one in the pit.
         let [pit, _] = PIT_DEPTHS;
         let pillar = self.area([-16, -16, -pit], [16, 16, base]);
-        let bottom = if element.concrete { base } else { top - 4 };
-        let floor = self.area([-half, -half, bottom], [half, half, top]);
         let piece = if element.concrete {
+            let floor = self.area([-half, -half, base], [half, half, top]);
             self.tread(floor);
             slab(floor)
         } else {
-            let mut glass = Brush::plain(floor[0], floor[1], material::NODRAW);
-            glass.sides[4] = material::GLASS;
-            glass.sides[5] = material::GLASS;
-            glass
+            // The edges are hidden in the frame, which starts at 56.
+            pane(self.area([-57, -57, top - 4], [57, 57, top]))
         };
         let solids = [Brush::plain(pillar[0], pillar[1], material::PILLAR), piece]
             .map(|brush| solid(&brush, self.ids));

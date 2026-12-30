@@ -158,7 +158,7 @@ pub fn light_strip(light: &Light, color: [f32; 4]) -> [ColorVertex; 6] {
 }
 
 /// Draws the front of a sign, `depth` units away from its surface. `place` is the
-/// square it takes there, and `up` is where its top is.
+/// area it takes there, and `up` is where its top is.
 #[must_use]
 pub fn sign(place: &Light, up: Side, depth: i32, material: u32) -> [SurfaceVertex; 6] {
     let color = [1.0; 4];
@@ -167,17 +167,15 @@ pub fn sign(place: &Light, up: Side, depth: i32, material: u32) -> [SurfaceVerte
     let up = IVec3::from(up.normal()).as_vec3();
     let right = IVec3::from(place.side.normal()).as_vec3().cross(up);
     let middle = (corners[0] + corners[2]) / 2.0;
-    // One of the sides is zero, because it is flat.
-    let edge = (0..3).map(|axis| place.max[axis] - place.min[axis]).max();
-    let size = edge.unwrap_or_default() as f32 / BLOCK_SIZE as f32;
-    corners.map(|position| {
-        let from_middle = (position - middle) / size;
-        SurfaceVertex {
-            position,
-            uv: Vec2::new(from_middle.dot(right) + 0.5, 0.5 - from_middle.dot(up)),
-            material,
-            light: 1.0,
-        }
+    // From one side of the picture to the other, along one of its axes.
+    let along = |position: Vec3, axis: Vec3| {
+        (position - middle).dot(axis) / (corners[2] - corners[0]).dot(axis).abs()
+    };
+    corners.map(|position| SurfaceVertex {
+        position,
+        uv: Vec2::new(0.5 + along(position, right), 0.5 - along(position, up)),
+        material,
+        light: 1.0,
     })
 }
 
@@ -211,6 +209,12 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
             half += (Vec3::ONE - away) * Vec3::new(0.15, 0.15, 0.0);
         }
         let middle = crate::center(face) - normal(face) * 0.02;
+        return [middle - half, middle + half];
+    }
+    if element.kind == ElementKind::Countdown {
+        let away = normal(face).abs();
+        let half = (Vec3::ONE - away) * Vec3::new(0.34, 0.34, 0.12) + away * 0.03;
+        let middle = crate::center(face) - normal(face) * 0.03;
         return [middle - half, middle + half];
     }
     if element.kind == ElementKind::SecurityCamera {
@@ -293,7 +297,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Catwalk
         | ElementKind::Ramp
         | ElementKind::ExitSign
-        | ElementKind::Picture => Vec3::ZERO,
+        | ElementKind::Picture
+        | ElementKind::Countdown => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

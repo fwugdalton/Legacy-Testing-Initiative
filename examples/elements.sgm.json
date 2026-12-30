@@ -190,6 +190,13 @@
       "facing": "north"
     },
     {
+      "kind": "countdown",
+      "cell": "0 4 1",
+      "side": "west",
+      "facing": "east",
+      "seconds": 10
+    },
+    {
       "kind": "turret",
       "cell": "0 5 0",
       "side": "down",

@@ -180,6 +180,7 @@ impl Level {
                         | ElementKind::Lift
                         | ElementKind::Panel
                         | ElementKind::RocketTurret
+                        | ElementKind::Countdown
                 ) || element.kind.is_portal() =>
             {
                 return BTreeMap::new();

@@ -27,7 +27,7 @@ const EXTENSION: &str = "sgm.json";
 const NEW_ROOM: [u8; 3] = [6, 6, 3];
 
 /// Choices for how long a pedestal button stays down. Zero means forever.
-const SECONDS: [u8; 9] = [0, 3, 5, 10, 15, 20, 30, 45, 60];
+pub const SECONDS: [u8; 9] = [0, 3, 5, 10, 15, 20, 30, 45, 60];
 
 /// Everything the user can ask for, from a menu, a button or the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -910,6 +910,13 @@ impl App {
                 .choose(ui, "button-time", seconds, SECONDS, name)
                 .map(Action::Seconds);
         }
+        if kind == ElementKind::Countdown {
+            let name = |seconds| texts.with("button-seconds", "seconds", seconds);
+            let options = SECONDS.into_iter().filter(|seconds| *seconds > 0);
+            chosen = self
+                .choose(ui, "countdown-time", seconds, options, name)
+                .map(Action::Seconds);
+        }
         if let ElementKind::Lift | ElementKind::Panel = kind {
             let text = match kind {
                 ElementKind::Lift => "lift-height",
@@ -935,12 +942,17 @@ impl App {
                 (ElementKind::Incinerator, _) => "incinerator-all",
                 (ElementKind::RocketTurret, 0) => "rocket-turret-on",
                 (ElementKind::RocketTurret, _) => "rocket-turret-all",
+                (ElementKind::Countdown, 0) => "countdown-always",
+                (ElementKind::Countdown, _) => "countdown-all",
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));
         }
         if kind == ElementKind::Incinerator {
             ui.label(texts.get("incinerator-burns"));
+        }
+        if kind == ElementKind::Countdown {
+            ui.label(texts.get("countdown-ends"));
         }
         if self.viewport.connecting().is_some() {
             ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));

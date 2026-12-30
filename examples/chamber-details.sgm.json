@@ -227,6 +227,13 @@
       "number": 7
     },
     {
+      "kind": "countdown",
+      "cell": "3 6 1",
+      "side": "north",
+      "facing": "east",
+      "seconds": 30
+    },
+    {
       "kind": "exit_sign",
       "cell": "4 0 1",
       "side": "south",
@@ -289,6 +296,16 @@
       "from": {
         "cell": "0 6 1",
         "side": "down"
+      },
+      "to": {
+        "cell": "3 6 1",
+        "side": "north"
+      }
+    },
+    {
+      "from": {
+        "cell": "3 6 1",
+        "side": "north"
       },
       "to": {
         "cell": "9 3 1",

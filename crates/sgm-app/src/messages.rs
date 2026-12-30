@@ -59,6 +59,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::ChamberSign => "element-chamber-sign",
         ElementKind::ExitSign => "element-exit-sign",
         ElementKind::Picture => "element-picture",
+        ElementKind::Countdown => "element-countdown",
     }
 }
 
@@ -105,7 +106,7 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Panel => "fit-panel",
         ElementKind::Goo => "fit-goo",
         ElementKind::Incinerator => "fit-incinerator",
-        ElementKind::SecurityCamera | ElementKind::ExitSign => "fit-wall",
+        ElementKind::SecurityCamera | ElementKind::ExitSign | ElementKind::Countdown => "fit-wall",
         ElementKind::ChamberSign => "fit-chamber-sign",
         ElementKind::Picture => "fit-face",
         ElementKind::Glass | ElementKind::Grate => "fit-pane",

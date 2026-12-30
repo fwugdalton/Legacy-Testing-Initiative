@@ -254,12 +254,6 @@
       "picture": "turret"
     },
     {
-      "kind": "turret",
-      "cell": "5 6 0",
-      "side": "down",
-      "facing": "south"
-    },
-    {
       "kind": "ramp",
       "cell": "6 1 0",
       "side": "down",

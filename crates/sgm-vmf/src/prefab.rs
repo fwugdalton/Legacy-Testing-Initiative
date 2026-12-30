@@ -32,6 +32,9 @@ const CUBE: &str = "box";
 /// Name of the filter that only lets cubes through.
 const CUBE_FILTER: &str = "filter_boxes";
 
+/// Name of the filter that only lets rockets through.
+const ROCKET_FILTER: &str = "filter_rockets";
+
 /// Start of the names of the turrets, which begins like the one of the cubes.
 const TURRET: &str = "boxturret";
 
@@ -190,24 +193,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
         .element(element, level.starting_gun, &buttons);
     }
     goo(level, &mut parts, ids);
-    let mut solids = Vec::new();
-    for pane in panes(level) {
-        let mut brush = Brush::plain(pane.middle[0], pane.middle[1], material::NODRAW);
-        for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
-            if side == pane.edge || side == pane.edge.opposite() {
-                *material = match pane.kind {
-                    ElementKind::Glass => material::GLASS,
-                    _ => material::GRATE,
-                };
-            }
-        }
-        let frame = pane.frame.into_iter();
-        let frame = frame.map(|[min, max]| Brush::plain(min, max, material::PANE_FRAME));
-        solids.extend(frame.chain([brush]).map(|brush| solid(&brush, ids)));
-    }
-    if !solids.is_empty() {
-        parts.entities.push(detail(solids, ids));
-    }
+    glass_and_grates(level, &mut parts, ids);
     if level.elements().any(|(_, e)| needs_filter(e.kind)) {
         parts.entities.push(
             entity("filter_activator_name", [0; 3], ids)
@@ -340,9 +326,9 @@ fn cut(area: &mut [[i32; 3]; 2], side: Side, thickness: i32) -> [[i32; 3]; 2] {
 }
 
 /// All the glass and the grates of a level. The ones side by side are joined, with
-/// one frame around them, as in the original maps.
+/// one frame around them, as in the original maps. Each list is one of those groups.
 #[must_use]
-pub fn panes(level: &Level) -> Vec<Pane> {
+pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
     let elements = level.elements().filter(|(_, e)| e.kind.is_pane());
     let all: BTreeSet<(ElementKind, Side, Cell)> = elements
         .flat_map(|(face, element)| {
@@ -350,14 +336,19 @@ pub fn panes(level: &Level) -> Vec<Pane> {
             blocks.map(move |cell| (element.kind, element.edge(face), cell))
         })
         .collect();
-    let pane = |&(kind, edge, cell): &(ElementKind, Side, Cell)| {
+    // Where the same glass or grate may continue.
+    let around = |(kind, edge, cell): (ElementKind, Side, Cell)| {
+        Side::ALL
+            .into_iter()
+            .filter(move |side| *side != edge && *side != edge.opposite())
+            .map(move |side| (side, (kind, edge, cell.neighbor(side))))
+    };
+    let pane = |place: (ElementKind, Side, Cell)| {
+        let (kind, edge, cell) = place;
         let min = [cell.x, cell.y, cell.z].map(|part| part * BLOCK_SIZE);
         let mut middle = cut(&mut [min, min.map(|part| part + BLOCK_SIZE)], edge, 4);
-        let ends = Side::ALL
-            .into_iter()
-            .filter(|side| *side != edge && *side != edge.opposite())
-            .filter(|side| !all.contains(&(kind, edge, cell.neighbor(*side))));
-        let frame = ends.map(|side| cut(&mut middle, side, 4)).collect();
+        let ends = around(place).filter(|(_, next)| !all.contains(next));
+        let frame = ends.map(|(side, _)| cut(&mut middle, side, 4)).collect();
         Pane {
             kind,
             edge,
@@ -365,7 +356,91 @@ pub fn panes(level: &Level) -> Vec<Pane> {
             frame,
         }
     };
-    all.iter().map(pane).collect()
+    let mut left = all.clone();
+    let mut groups = Vec::new();
+    while let Some(first) = left.pop_first() {
+        let mut group = vec![first];
+        let mut index = 0;
+        while let Some(place) = group.get(index).copied() {
+            group.extend(around(place).filter_map(|(_, next)| left.take(&next)));
+            index += 1;
+        }
+        groups.push(group.into_iter().map(pane).collect());
+    }
+    groups
+}
+
+/// Builds the glass and the grates. Glass breaks when a rocket hits it, and only
+/// then: turrets do not break the glass one hides behind.
+fn glass_and_grates(level: &Level, parts: &mut Parts, ids: &mut Ids) {
+    let mut fixed = Vec::new();
+    let mut has_glass = false;
+    for (index, group) in panes(level).into_iter().enumerate() {
+        let (mut glass, mut near) = (Vec::new(), Vec::new());
+        let middle = |[min, max]: [[i32; 3]; 2]| {
+            [0, 1, 2].map(|axis: usize| i32::midpoint(min[axis], max[axis]))
+        };
+        let at = group.first().map_or([0; 3], |pane| middle(pane.middle));
+        for pane in group {
+            let [mut min, mut max] = pane.middle;
+            let frame = pane.frame.into_iter();
+            let frame = frame.map(|[min, max]| Brush::plain(min, max, material::PANE_FRAME));
+            fixed.extend(frame.map(|brush| solid(&brush, ids)));
+            let is_glass = pane.kind == ElementKind::Glass;
+            let mut brush = Brush::plain(min, max, material::NODRAW);
+            for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+                if side == pane.edge || side == pane.edge.opposite() {
+                    *material = if is_glass {
+                        material::GLASS
+                    } else {
+                        material::GRATE
+                    };
+                }
+            }
+            if !is_glass {
+                fixed.push(solid(&brush, ids));
+                continue;
+            }
+            glass.push(solid(&brush, ids));
+            for (axis, part) in pane.edge.normal().into_iter().enumerate() {
+                min[axis] -= 16 * part.abs();
+                max[axis] += 16 * part.abs();
+            }
+            near.push(solid(&Brush::plain(min, max, material::TRIGGER), ids));
+        }
+        if glass.is_empty() {
+            continue;
+        }
+        has_glass = true;
+        let name = format!("window_{index}");
+        let window = entity("func_breakable", at, ids)
+            .with("targetname", &name)
+            // Only breaks when it is told to.
+            .with("spawnflags", 1)
+            .with("material", 0)
+            .with("health", 1)
+            .with_children(glass);
+        let hit = entity("trigger_once", at, ids)
+            // Everything, because rockets are none of the other choices.
+            .with("spawnflags", 64)
+            .with("StartDisabled", 0)
+            .with("filtername", ROCKET_FILTER)
+            .with_children(near);
+        // The rocket has to explode on the glass first, or it would fly through.
+        let shatter = ("OnStartTouch", format!("{name},Break,,0.1,-1"));
+        parts.entities.extend([window, connect(hit, [shatter])]);
+    }
+    if !fixed.is_empty() {
+        parts.entities.push(detail(fixed, ids));
+    }
+    if has_glass {
+        parts.entities.push(
+            entity("filter_activator_class", [0; 3], ids)
+                .with("targetname", ROCKET_FILTER)
+                .with("filterclass", "rocket_turret_projectile")
+                .with("Negated", 0),
+        );
+    }
 }
 
 /// Fills the pools of toxic goo, which kills people and destroys cubes.

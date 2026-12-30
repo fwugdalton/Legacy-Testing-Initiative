@@ -71,7 +71,8 @@ pub enum ElementKind {
     RocketTurret,
     /// Camera on a wall that follows people. It falls when a portal opens behind it.
     SecurityCamera,
-    /// Glass one block wide on an edge of any face, which nothing goes through.
+    /// Glass one block wide on an edge of any face, which nothing goes through until
+    /// a rocket breaks it.
     Glass,
     /// The same, but a grate, which portals can be fired through.
     Grate,

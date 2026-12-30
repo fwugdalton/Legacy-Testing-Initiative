@@ -204,13 +204,6 @@
       "angle": 45
     },
     {
-      "kind": "picture",
-      "cell": "0 6 1",
-      "side": "west",
-      "facing": "east",
-      "picture": "toxic"
-    },
-    {
       "kind": "orange_portal",
       "cell": "1 2 0",
       "side": "down",
@@ -260,24 +253,10 @@
       "facing": "north"
     },
     {
-      "kind": "picture",
-      "cell": "3 2 0",
-      "side": "down",
-      "facing": "south",
-      "picture": "fling1"
-    },
-    {
       "kind": "companion_cube",
       "cell": "3 4 0",
       "side": "down",
       "facing": "north"
-    },
-    {
-      "kind": "catwalk",
-      "cell": "3 6 1",
-      "side": "north",
-      "facing": "east",
-      "height": 2
     },
     {
       "kind": "ball_launcher",

@@ -207,13 +207,6 @@
       "facing": "east"
     },
     {
-      "kind": "catwalk",
-      "cell": "0 4 0",
-      "side": "west",
-      "facing": "east",
-      "height": 7
-    },
-    {
       "kind": "pedestal_button",
       "cell": "0 6 1",
       "side": "down",
@@ -240,20 +233,6 @@
       "facing": "east"
     },
     {
-      "kind": "picture",
-      "cell": "5 0 0",
-      "side": "south",
-      "facing": "east",
-      "picture": "cake"
-    },
-    {
-      "kind": "picture",
-      "cell": "5 5 0",
-      "side": "down",
-      "facing": "north",
-      "picture": "turret"
-    },
-    {
       "kind": "ramp",
       "cell": "6 1 0",
       "side": "down",
@@ -264,13 +243,6 @@
       "cell": "6 2 0",
       "side": "down",
       "facing": "east"
-    },
-    {
-      "kind": "picture",
-      "cell": "6 6 1",
-      "side": "north",
-      "facing": "east",
-      "picture": "box_dispenser"
     },
     {
       "kind": "exit_sign",

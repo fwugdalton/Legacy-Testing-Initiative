@@ -5,7 +5,7 @@ use std::collections::hash_map::Entry;
 
 use sgm_assets::{AssetError, GameFiles, Image, ModelVertex};
 use sgm_compile::PortalInstall;
-use sgm_level::{Cell, Element, ElementKind, Face, Facing, Level, Light, Picture, Side};
+use sgm_level::{Cell, Element, ElementKind, Face, Facing, Level, Light, Side};
 use sgm_render::SurfaceVertex;
 use sgm_vmf::{Model, Sign};
 
@@ -39,9 +39,8 @@ impl Library {
             side: Side::Down,
         };
         let mut signs = HashMap::new();
-        let pictures = Picture::ALL.map(sgm_vmf::picture_material);
         let still = [sgm_vmf::SIGN].into_iter().chain(sgm_vmf::EXIT_SIGN);
-        let still = still.chain(pictures).map(|material| (material, 0));
+        let still = still.map(|material| (material, 0));
         let clocks = SECONDS.into_iter().flat_map(|seconds| {
             let clock = Element::new(ElementKind::Countdown, Facing::East);
             let signs = sgm_vmf::signs(face, Element { seconds, ..clock });

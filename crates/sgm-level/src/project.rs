@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::{Element, ElementKind, Picture, StartingGun, one};
+use crate::element::{Element, ElementKind, StartingGun, one};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
@@ -99,9 +99,6 @@ struct PlacedElement {
     angle: u16,
     #[serde(default, skip_serializing_if = "is_zero")]
     number: u8,
-    /// Only for pictures.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    picture: Option<Picture>,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -134,6 +131,19 @@ const fn no_angle(angle: &u16) -> bool {
 )]
 const fn is_one(height: &u8) -> bool {
     *height == one()
+}
+
+/// Takes out the elements that no longer exist, so that files with them still open.
+fn retire(project: &mut serde_json::Value) {
+    if let Some(elements) = project
+        .get_mut("elements")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        elements.retain(|element| {
+            let kind = element.get("kind").and_then(serde_json::Value::as_str);
+            !matches!(kind, Some("catwalk" | "picture"))
+        });
+    }
 }
 
 impl Level {
@@ -170,7 +180,6 @@ impl Level {
                     concrete: element.concrete,
                     angle: element.angle,
                     number: element.number,
-                    picture: (element.kind == ElementKind::Picture).then_some(element.picture),
                     logic: None,
                 })
                 .collect(),
@@ -189,7 +198,7 @@ impl Level {
     pub fn from_json(json: &str) -> Result<Self, ProjectError> {
         // The header is read first, so a newer file gives a version error
         // instead of a confusing complaint about unknown fields.
-        let value: serde_json::Value = serde_json::from_str(json)?;
+        let mut value: serde_json::Value = serde_json::from_str(json)?;
         let header = Header::deserialize(&value).map_err(|_| ProjectError::WrongFormat)?;
         if header.format != FORMAT_NAME {
             return Err(ProjectError::WrongFormat);
@@ -198,6 +207,7 @@ impl Level {
             return Err(ProjectError::UnsupportedVersion(header.version));
         }
 
+        retire(&mut value);
         let project = Project::deserialize(value)?;
         let mut level = Self::new(project.name);
         level.starting_gun = project.starting_gun;
@@ -227,7 +237,6 @@ impl Level {
             concrete,
             angle,
             number,
-            picture,
             ..
         } in project.elements
         {
@@ -239,7 +248,6 @@ impl Level {
                 concrete,
                 angle,
                 number,
-                picture: picture.unwrap_or_default(),
             };
             level.set_element(Face { cell, side }, Some(element));
         }
@@ -326,12 +334,6 @@ mod tests {
         level.set_element(button, Some(element));
         let element = Element::new(ElementKind::Door, Facing::East);
         level.set_element(door, Some(element));
-        let picture = Element {
-            picture: Picture::Toxic,
-            ..Element::new(ElementKind::Picture, Facing::North)
-        };
-        let (cell, side) = (door.cell, Side::Up);
-        level.set_element(Face { cell, side }, Some(picture));
         assert!(level.toggle_connection(button, door));
         level
     }
@@ -341,6 +343,21 @@ mod tests {
         let level = sample();
         let json = level.to_json().unwrap();
         assert_eq!(Level::from_json(&json).unwrap(), level);
+    }
+
+    #[test]
+    fn retired_elements_are_left_out() {
+        let old = r#"{
+            "format": "super-glados-maker", "version": 4, "name": "test",
+            "open_cells": ["0 0 0"], "surfaces": [], "elements": [
+                { "kind": "catwalk", "cell": "0 0 0", "side": "west", "facing": "east" },
+                { "kind": "picture", "cell": "0 0 0", "side": "up", "facing": "east", "picture": "cake" },
+                { "kind": "cube", "cell": "0 0 0", "side": "down", "facing": "east" }
+            ]
+        }"#;
+        let level = Level::from_json(old).unwrap();
+        let kinds: Vec<_> = level.elements().map(|(_, element)| element.kind).collect();
+        assert_eq!(kinds, [ElementKind::Cube]);
     }
 
     #[test]

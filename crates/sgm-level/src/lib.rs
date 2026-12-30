@@ -16,7 +16,7 @@ mod sculpt;
 mod validate;
 
 pub use document::Document;
-pub use element::{Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_PANE, Picture, StartingGun};
+pub use element::{Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_PANE, StartingGun};
 pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, starts_section};
 pub use level::{Face, Level, Surface};
 pub use lights::{Light, Line};

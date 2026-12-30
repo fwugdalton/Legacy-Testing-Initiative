@@ -201,13 +201,10 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         max += rest.min(Vec3::ZERO);
         return [min, max];
     }
-    if let ElementKind::Picture | ElementKind::ExitSign = element.kind {
-        // Flat, in the middle of its face. The sign has two squares.
+    if element.kind == ElementKind::ExitSign {
+        // Flat, in the middle of its face, with two squares.
         let away = normal(face).abs();
-        let mut half = (Vec3::ONE - away) * 0.13 + away * 0.02;
-        if element.kind == ElementKind::ExitSign {
-            half += (Vec3::ONE - away) * Vec3::new(0.15, 0.15, 0.0);
-        }
+        let half = (Vec3::ONE - away) * Vec3::new(0.28, 0.28, 0.13) + away * 0.02;
         let middle = crate::center(face) - normal(face) * 0.02;
         return [middle - half, middle + half];
     }
@@ -294,10 +291,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::SecurityCamera
         | ElementKind::Glass
         | ElementKind::Grate
-        | ElementKind::Catwalk
         | ElementKind::Ramp
         | ElementKind::ExitSign
-        | ElementKind::Picture
         | ElementKind::Countdown => Vec3::ZERO,
     };
     let across = match face.side {

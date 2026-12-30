@@ -1,10 +1,10 @@
 //! Writes the lines of lights that go from each button to what it opens, and the
-//! signs and pictures on the walls.
+//! signs on the walls.
 //!
 //! They are the same overlays the original maps use. All the pieces of a line
 //! have one name, so that one entity turns them on and off together.
 
-use sgm_level::{BLOCK_SIZE, Cell, Element, ElementKind, Face, Light, Picture, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Element, ElementKind, Face, Light, Side};
 
 use crate::brush::Brush;
 use crate::export::{Ids, entity, side_node, side_points};
@@ -30,7 +30,7 @@ const SIGN_PIXELS: i32 = 128;
 /// How far the digits of a countdown stand out from the wall.
 const CLOCK_DEPTH: i32 = 5;
 
-/// Edge of the square a picture or a sign takes.
+/// Edge of the square a sign takes.
 const SIGN_SIZE: i32 = 32;
 
 /// Something flat to look at, for showing it outside the game.
@@ -66,33 +66,6 @@ pub fn first_frames(element: Element) -> [usize; 4] {
     match element.countdown() {
         60 => [0, 59, 59, 9],
         seconds => [1, 59 - usize::from(seconds), 59, 9],
-    }
-}
-
-/// Material of a picture.
-#[must_use]
-pub const fn picture_material(picture: Picture) -> &'static str {
-    match picture {
-        Picture::Arrow => "SIGNAGE/SIGNAGE_OVERLAY_ARROW",
-        Picture::BoxDispenser => "SIGNAGE/SIGNAGE_OVERLAY_BOXDISPENSER",
-        Picture::BoxHurt => "SIGNAGE/SIGNAGE_OVERLAY_BOXHURT",
-        Picture::Cake => "SIGNAGE/SIGNAGE_OVERLAY_CAKE",
-        Picture::Catcher => "SIGNAGE/SIGNAGE_OVERLAY_CATCHER",
-        Picture::EnergyBall => "SIGNAGE/SIGNAGE_OVERLAY_ENERGYBALL",
-        Picture::CompanionCube => "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE",
-        Picture::BrokenHeart => "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE_BROKEN",
-        Picture::Incinerator => "SIGNAGE/SIGNAGE_OVERLAY_INCINERATOR",
-        Picture::Toxic => "SIGNAGE/SIGNAGE_OVERLAY_TOXIC",
-        Picture::Turret => "SIGNAGE/SIGNAGE_OVERLAY_TURRET",
-        Picture::Fling1 => "SIGNAGE/SIGNAGE_OVERLAY_FLING1",
-        Picture::Fling2 => "SIGNAGE/SIGNAGE_OVERLAY_FLING2",
-        Picture::Midair1 => "SIGNAGE/SIGNAGE_OVERLAY_MIDAIR1",
-        Picture::Midair2 => "SIGNAGE/SIGNAGE_OVERLAY_MIDAIR2",
-        Picture::Fountain => "SIGNAGE/SIGNAGE_OVERLAY_FOUNTAIN",
-        Picture::Dots1 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS1",
-        Picture::Dots2 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS2",
-        Picture::Dots3 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS3",
-        Picture::Dots4 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS4",
     }
 }
 
@@ -133,19 +106,12 @@ fn area(face: Face, moved: i32, [width, height]: [i32; 2]) -> Light {
     }
 }
 
-/// What the pictures, the exit signs and the countdowns show, and where. A
+/// What the exit signs and the countdowns show, and where. A
 /// countdown has its digits first, in the order of [`DIGITS`].
 #[must_use]
 pub fn signs(face: Face, element: Element) -> Vec<Sign> {
     let up = element.edge(face);
     match element.kind {
-        ElementKind::Picture => vec![Sign {
-            place: square(face, 0),
-            up,
-            depth: 0,
-            material: picture_material(element.picture),
-            frame: 0,
-        }],
         ElementKind::ExitSign => [(-18, up), (18, Side::Up)]
             .into_iter()
             .zip(EXIT_SIGN)
@@ -250,20 +216,6 @@ pub fn spot(face: Face, name: &str, brushes: &[(Brush, u32)], ids: &mut Ids) -> 
         .replace("uv1", "-64 64 0")
         .replace("uv2", "64 64 0")
         .replace("uv3", "64 -64 0")
-}
-
-/// Writes a picture, which is painted on its surface.
-pub fn picture(sign: &Sign, brushes: &[(Brush, u32)], ids: &mut Ids) -> Node {
-    let text = |[x, y, z]: [i32; 3]| format!("{x} {y} {z}");
-    let half = SIGN_SIZE / 2;
-    overlay(&sign.place, "", brushes, ids)
-        .replace("material", sign.material)
-        .replace("BasisU", text(right_of(sign.place.side, sign.up)))
-        .replace("BasisV", text(sign.up.normal()))
-        .replace("uv0", text([-half, -half, 0]))
-        .replace("uv1", text([-half, half, 0]))
-        .replace("uv2", text([half, half, 0]))
-        .replace("uv3", text([half, -half, 0]))
 }
 
 /// Writes an exit sign, which never changes, given by its two squares.

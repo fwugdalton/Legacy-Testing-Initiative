@@ -924,9 +924,6 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
         for bar in pane.frame {
             vertices.extend(sgm_render::solid_box(blocks(bar), FRAME_COLOR));
         }
-        for bar in pane.rails {
-            vertices.extend(sgm_render::solid_box(blocks(bar), PILLAR_COLOR));
-        }
         let color = match pane.kind {
             ElementKind::Glass => GLASS_COLOR,
             _ => GRATE_COLOR,

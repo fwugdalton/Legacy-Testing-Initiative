@@ -34,6 +34,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::CubeDropper => "element-cube-dropper",
         ElementKind::BlueGunPedestal => "element-blue-gun-pedestal",
         ElementKind::FullGunPedestal => "element-full-gun-pedestal",
+        ElementKind::EmancipationGrid => "element-emancipation-grid",
     }
 }
 
@@ -44,6 +45,7 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Exit => "fit-exit",
         ElementKind::Door => "fit-door",
         ElementKind::CubeDropper => "fit-cube-dropper",
+        ElementKind::EmancipationGrid => "fit-emancipation-grid",
         _ => "fit-floor",
     }
 }

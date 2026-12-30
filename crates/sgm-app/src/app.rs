@@ -438,9 +438,8 @@ impl App {
             self.notice = Some(self.texts.get(messages::fit(kind)));
             return;
         }
-        let facing = Facing::East;
         self.edit(|level| {
-            level.place(face, Element::new(kind, facing));
+            level.place(face, level.suited(face, kind));
         });
         self.viewport.select([face].into());
     }

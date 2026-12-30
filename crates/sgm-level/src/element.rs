@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level};
 
+/// Largest distance between the walls that hold an emancipation grid, in blocks.
+const MAX_GRID_WIDTH: usize = 8;
+
 /// Everything that can be placed in a level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,6 +36,9 @@ pub enum ElementKind {
     BlueGunPedestal,
     /// Pedestal with a portal gun that fires both portals.
     FullGunPedestal,
+    /// Field that destroys cubes and portals, from wall to wall and from the
+    /// floor to the ceiling. One walks through it the way it faces.
+    EmancipationGrid,
 }
 
 /// Portal gun the player has at the start.
@@ -76,7 +82,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -88,6 +94,7 @@ impl ElementKind {
         Self::CubeDropper,
         Self::BlueGunPedestal,
         Self::FullGunPedestal,
+        Self::EmancipationGrid,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -153,9 +160,64 @@ impl ElementKind {
 }
 
 impl Level {
+    /// Blocks an emancipation grid fills, or `None` if there are no walls on both
+    /// sides to hold it.
+    #[must_use]
+    pub fn grid(&self, face: Face, facing: Facing) -> Option<Vec<Cell>> {
+        let run = |from: Cell, side: Side| {
+            std::iter::successors(Some(from), move |cell| Some(cell.neighbor(side)))
+                // Damaged files may have blocks where there is no next one.
+                .take_while(|cell| cell.in_bounds() && self.is_open(*cell))
+        };
+        let left = facing.turned_left().side();
+        let row: Vec<Cell> = run(face.cell, left)
+            .chain(run(face.cell, left.opposite()).skip(1))
+            .take(MAX_GRID_WIDTH + 1)
+            .collect();
+        (row.len() <= MAX_GRID_WIDTH).then(|| {
+            // Each column has its own floor and ceiling.
+            row.into_iter()
+                .flat_map(|cell| run(cell, Side::Up).chain(run(cell, Side::Down).skip(1)))
+                .collect()
+        })
+    }
+
+    /// Faces where nothing else can be because of an element.
+    pub(crate) fn covered(&self, face: Face, element: Element) -> BTreeSet<Face> {
+        let mut faces = BTreeSet::from([face]);
+        if element.kind == ElementKind::EmancipationGrid {
+            let through = element.facing.side();
+            for cell in self.grid(face, element.facing).unwrap_or_default() {
+                let sides = Side::ALL.into_iter();
+                let sides = sides.filter(|side| *side != through && *side != through.opposite());
+                faces.extend(sides.map(|side| Face { cell, side }));
+            }
+        }
+        faces
+    }
+
+    /// A new element for this face, looking the way it usually makes sense
+    /// there.
+    #[must_use]
+    pub fn suited(&self, face: Face, kind: ElementKind) -> Element {
+        let width = |facing: &Facing| {
+            self.grid(face, *facing)
+                .map_or(usize::MAX, |cells| cells.len())
+        };
+        let facing = match kind {
+            // Closes the way where it is narrower.
+            ElementKind::EmancipationGrid => [Facing::East, Facing::North]
+                .into_iter()
+                .min_by_key(width)
+                .unwrap_or(Facing::East),
+            _ => Facing::East,
+        };
+        Element::new(kind, facing)
+    }
+
     /// Tells whether an element fits on a face, without looking at the ones
     /// already there.
-    fn has_room(&self, face: Face, kind: ElementKind) -> bool {
+    fn has_room(&self, face: Face, Element { kind, facing, .. }: Element) -> bool {
         let walled = |a: Side, b: Side| {
             !self.is_open(face.cell.neighbor(a)) && !self.is_open(face.cell.neighbor(b))
         };
@@ -174,6 +236,7 @@ impl Level {
                     walled(Side::Up, Side::Down)
                         && (walled(Side::East, Side::West) || walled(Side::North, Side::South))
                 }
+                ElementKind::EmancipationGrid => self.grid(face, facing).is_some(),
                 _ => true,
             }
     }
@@ -184,14 +247,23 @@ impl Level {
     /// it is the one being moved.
     #[must_use]
     pub fn can_place(&self, face: Face, kind: ElementKind, moving: Option<Face>) -> bool {
+        let moved = moving.and_then(|from| self.element(from));
+        let element = moved.unwrap_or_else(|| self.suited(face, kind));
+        self.fits(face, element, moving)
+    }
+
+    /// Does the same as [`Level::can_place`] for an element that already exists.
+    fn fits(&self, face: Face, element: Element, moving: Option<Face>) -> bool {
+        let kind = element.kind;
         let (taken, support) = kind.footprint(face);
-        self.has_room(face, kind)
+        let covered = self.covered(face, element);
+        self.has_room(face, element)
             && self.elements().all(|(other_face, other)| {
                 if Some(other_face) == moving || kind.excludes(other.kind) {
                     return true;
                 }
                 let (other_taken, other_support) = other.kind.footprint(other_face);
-                other_face != face
+                self.covered(other_face, other).is_disjoint(&covered)
                     && !taken
                         .iter()
                         .any(|cell| other_taken.contains(cell) || other_support.contains(cell))
@@ -221,7 +293,7 @@ impl Level {
     /// Places an element, replacing the one a level can only have once. Returns
     /// whether there was a place for it.
     pub fn place(&mut self, face: Face, element: Element) -> bool {
-        if !self.can_place(face, element.kind, None) {
+        if !self.fits(face, element, None) {
             return false;
         }
         let replaced: Vec<Face> = self
@@ -242,7 +314,7 @@ impl Level {
         let Some(element) = self.element(from) else {
             return false;
         };
-        if !self.can_place(to, element.kind, Some(from)) {
+        if !self.fits(to, element, Some(from)) {
             return false;
         }
         self.relocate(&[(from, to)]);
@@ -269,17 +341,21 @@ impl Level {
         // The first of two elements that overlap keeps the place.
         let mut taken = BTreeSet::new();
         let mut supporting = BTreeSet::new();
+        let mut covered = BTreeSet::new();
         self.elements()
             .filter(|(face, element)| {
                 let (own, support) = element.kind.footprint(*face);
-                let free = !own
-                    .iter()
-                    .any(|cell| taken.contains(cell) || supporting.contains(cell))
+                let faces = self.covered(*face, *element);
+                let free = faces.is_disjoint(&covered)
+                    && !own
+                        .iter()
+                        .any(|cell| taken.contains(cell) || supporting.contains(cell))
                     && !support.iter().any(|cell| taken.contains(cell));
-                let fits = free && self.has_room(*face, element.kind);
+                let fits = free && self.has_room(*face, *element);
                 if fits {
                     taken.extend(own);
                     supporting.extend(support);
+                    covered.extend(faces);
                 }
                 !fits
             })
@@ -353,6 +429,30 @@ mod tests {
         let cube = face(2, 2, 0, Side::Down);
         assert!(level.place(cube, element(ElementKind::Cube)));
         assert!(!level.place(cube, element(ElementKind::FloorButton)));
+    }
+
+    #[test]
+    fn grids_go_from_wall_to_wall() {
+        let mut level = Level::room("test", [9, 5, 2]);
+        let place = face(4, 2, 0, Side::Down);
+        // Across the narrow side. The other one is too long.
+        let grid = level.suited(place, ElementKind::EmancipationGrid);
+        assert_eq!(grid.facing, Facing::East);
+        assert_eq!(level.grid(place, Facing::North), None);
+        // A pit in one of the columns.
+        level.open_cell(Cell::new(4, 0, -1));
+        assert_eq!(level.grid(place, Facing::East).unwrap().len(), 11);
+
+        // Nothing can be on the floor under it, whichever comes first.
+        let cube = face(4, 4, 0, Side::Down);
+        assert!(level.place(cube, element(ElementKind::Cube)));
+        assert!(!level.place(place, grid));
+        assert!(level.move_element(cube, face(5, 4, 0, Side::Down)));
+        assert!(level.place(place, grid));
+        assert!(!level.place(cube, element(ElementKind::Cube)));
+        // One more column still fits, but not on top of another element.
+        level.set_element(cube, Some(element(ElementKind::Cube)));
+        assert_eq!(level.misplaced(), [(cube, ElementKind::Cube)]);
     }
 
     #[test]

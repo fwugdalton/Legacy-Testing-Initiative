@@ -94,12 +94,16 @@ impl Level {
     pub fn lights(&self) -> BTreeMap<Connection, Line> {
         let mut signs: BTreeMap<Face, Vec<Slot>> = BTreeMap::new();
         let mut lines: BTreeMap<Connection, Line> = BTreeMap::new();
+        let elements = self.elements();
+        let covered: BTreeSet<Face> = elements
+            .flat_map(|(face, element)| self.covered(face, element))
+            .collect();
         for connection in self.connections() {
             let Connection { from, to } = connection;
             // The free slots of each wall, and how good the best one is.
             let mut free = BTreeMap::new();
             let mut goals = BTreeMap::new();
-            for (face, (slots, distance)) in self.sign_places(to) {
+            for (face, (slots, distance)) in self.sign_places(to, &covered) {
                 let taken = signs.get(&face).map_or(&[][..], Vec::as_slice);
                 let slots: Vec<Slot> = slots
                     .into_iter()
@@ -151,8 +155,9 @@ impl Level {
     }
 
     /// Walls near a door where signs can be, with their slots from the best to
-    /// the worst, and how many blocks away from the door they are.
-    fn sign_places(&self, to: Face) -> BTreeMap<Face, (Vec<Slot>, i32)> {
+    /// the worst, and how many blocks away from the door they are. `covered` are
+    /// the faces that are not free.
+    fn sign_places(&self, to: Face, covered: &BTreeSet<Face>) -> BTreeMap<Face, (Vec<Slot>, i32)> {
         // Where one stands in front of the door, and the way to it from there.
         let fronts = match self.element(to) {
             Some(element) if element.kind == ElementKind::Door => {
@@ -185,7 +190,7 @@ impl Level {
                     (Face { cell: front, side }, towards.opposite())
                 }
             });
-            let is_free = |face: &Face| self.has_face(*face) && self.element(*face).is_none();
+            let is_free = |face: &Face| self.has_face(*face) && !covered.contains(face);
             let walls: Vec<_> = walls.filter(|(face, _)| is_free(face)).collect();
             // More rows only if the blocks that touch the door need them.
             let columns = COLUMNS[0].len() * walls.len().max(1);

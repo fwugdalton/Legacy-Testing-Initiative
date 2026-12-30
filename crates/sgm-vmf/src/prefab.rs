@@ -4,7 +4,8 @@
 //! and delays below were read from the original maps: `testchmb_a_02` for the
 //! button, the door, the elevator and the dropper, `testchmb_a_08_advanced` for
 //! the end of the level, `testchmb_a_07` for the pedestal, and `testchmb_a_10`
-//! and `testchmb_a_13` for the pedestal button.
+//! and `testchmb_a_13` for the pedestal button, and `testchmb_a_10` for the
+//! emancipation grid.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -127,6 +128,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             origin: origin(face),
             yaw: yaw(level, face, element),
             wall: level.surface(face),
+            tiles: tiles(level, face, element),
             prefix: names[&face].clone(),
         }
         .element(element, level.starting_gun, &buttons);
@@ -152,10 +154,26 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         origin: origin(face),
         yaw: yaw(level, face, element),
         wall: level.surface(face),
+        tiles: tiles(level, face, element),
         prefix: String::new(),
     }
     .element(element, StartingGun::None, &[]);
     parts.look
+}
+
+/// Blocks filled by an emancipation grid: how far each one is to the left and up,
+/// in Source units.
+fn tiles(level: &Level, face: Face, element: Element) -> Vec<[i32; 2]> {
+    if element.kind != ElementKind::EmancipationGrid {
+        return Vec::new();
+    }
+    let [dx, dy, _] = element.facing.turned_left().side().normal();
+    let cells = level.grid(face, element.facing).unwrap_or_default();
+    let distance = |Cell { x, y, z }: Cell| {
+        let left = (x - face.cell.x) * dx + (y - face.cell.y) * dy;
+        [left, z - face.cell.z].map(|blocks| blocks * BLOCK_SIZE)
+    };
+    cells.into_iter().map(distance).collect()
 }
 
 /// Tells whether the element reacts to cubes only.
@@ -186,7 +204,8 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         // The other elements look the same from every side, except for these.
         (_, ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube)
         | (_, ElementKind::PedestalButton)
-        | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal) => element.facing.yaw(),
+        | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
+        | (_, ElementKind::EmancipationGrid) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
 }
@@ -218,6 +237,8 @@ struct Builder<'a> {
     yaw: i32,
     /// Surface of the face the element is on.
     wall: Surface,
+    /// Blocks it fills, from [`tiles`].
+    tiles: Vec<[i32; 2]>,
     /// Start of the names of the entities, unique for each element.
     prefix: String,
 }
@@ -243,6 +264,7 @@ impl Builder<'_> {
             ElementKind::CubeDropper => self.dropper(),
             ElementKind::BlueGunPedestal => self.pedestal(false),
             ElementKind::FullGunPedestal => self.pedestal(true),
+            ElementKind::EmancipationGrid => self.grid(),
         }
     }
 
@@ -918,5 +940,33 @@ impl Builder<'_> {
         ];
         let area = [[-96, -96, 0], [96, 96, 52]];
         self.trigger("trigger_once", area, 1, |node| node, outputs);
+    }
+    /// Field that destroys cubes and portals, with a post at each end.
+    fn grid(&mut self) {
+        let tiles = std::mem::take(&mut self.tiles);
+        let mut solids = Vec::new();
+        for [y, z] in &tiles {
+            let [min, max] = self.area([-1, y - 64, *z], [1, y + 64, z + 128]);
+            solids.push(solid(&Brush::plain(min, max, material::TRIGGER), self.ids));
+            let node = self
+                .point("info_particle_system", [0, *y, z + 64])
+                .with("angles", self.angles([0, 270, 0]))
+                .with("effect_name", "portal_cleanser")
+                .with("start_active", 1);
+            self.add(node);
+            for (side, yaw) in [(-1, 0), (1, 180)] {
+                if !tiles.contains(&[y + side * BLOCK_SIZE, *z]) {
+                    let post = "models/props/portal_cleanser_1.mdl";
+                    self.scenery(post, [0, y + side * 54, z + 64], yaw);
+                }
+            }
+        }
+        let node = self
+            .point("trigger_portal_cleanser", [0, 0, 64])
+            // Players and everything else, except debris.
+            .with("spawnflags", 65)
+            .with("StartDisabled", 0)
+            .with_children(solids);
+        self.add(node);
     }
 }

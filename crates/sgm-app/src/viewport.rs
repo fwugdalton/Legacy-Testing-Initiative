@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use sgm_level::{
-    Cell, Connection, Document, Element, ElementKind, Face, Facing, Level, Line, MAX_COORDINATE,
-    Side,
+    Cell, Connection, Document, Element, ElementKind, Face, Level, Line, MAX_COORDINATE, Side,
 };
 use sgm_render::glam::{Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
@@ -28,6 +27,9 @@ const PLAYER_COLOR: [f32; 4] = [0.95, 0.42, 0.08, 1.0];
 
 /// Color of the elements while the models of the game are not available.
 const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
+
+/// Color of an emancipation grid.
+const GRID_COLOR: [f32; 4] = [0.45, 0.8, 1.0, 0.3];
 
 /// Colors of the lines of lights: blue, as in the game before the button is
 /// pressed, and orange for the ones of the selected element.
@@ -281,11 +283,10 @@ impl Viewport {
         if let Some(kind) = response.dnd_release_payload::<ElementKind>()
             && let Some((face, true)) = landing(self, *kind)
         {
-            let element = Element::new(*kind, Facing::East);
             self.landing = None;
             self.selection = [face].into();
             let changed = document.edit(|level| {
-                level.place(face, element);
+                level.place(face, level.suited(face, *kind));
             });
             if changed {
                 self.refresh(document.level());
@@ -680,11 +681,18 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
     }
 }
 
-/// Draws what has no model: the player, and every other element if the models
+/// Draws what has no model: the player, the field of the emancipation grids, and every other element if the models
 /// of the game are not available.
 fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     for (face, element) in level.elements() {
+        if element.kind == ElementKind::EmancipationGrid {
+            for cell in level.grid(face, element.facing).unwrap_or_default() {
+                let corners = sgm_render::element_box(Face { cell, ..face }, element);
+                vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
+            }
+            continue;
+        }
         let is_player = element.kind == ElementKind::Start;
         if has_models && !is_player {
             continue;

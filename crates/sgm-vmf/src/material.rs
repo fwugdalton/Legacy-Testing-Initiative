@@ -18,8 +18,21 @@ pub const INVISIBLE: &str = "TOOLS/TOOLSINVISIBLE";
 /// Stops the light, and nothing else.
 pub const BLOCK_LIGHT: &str = "TOOLS/TOOLSBLOCKLIGHT";
 
-/// Lamp under the grate of the stairs. The tools make it shine.
+/// Lamp at the bottom of pits. The tools make it shine.
 pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
+
+/// Frame around a pit, 16 units high.
+pub const PIT_FRAME: &str = "METAL/METALWALL061F";
+
+/// Walls of a pit.
+pub const PIT_WALL: &str = "METAL/METALWALL_BTS_006A";
+
+/// Walls that glow near the lamp. The glow is at the top of the texture, so it
+/// goes upside down.
+pub const PIT_GLOW: &str = "METAL/METALWALL_BTS_006B_GRADIENT";
+
+/// Pillar that glows near the lamp.
+pub const PILLAR_GLOW: &str = "METAL/METAL_LIFT001_GRADIENT";
 
 /// Glass on the platforms. The model is only their frame.
 pub const GLASS: &str = "GLASS/GLASSWINDOW_FROSTED_003";

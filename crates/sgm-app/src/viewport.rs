@@ -257,8 +257,9 @@ impl Viewport {
         }
     }
 
-    /// Shows the view. Returns whether the document was changed.
-    pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document) -> bool {
+    /// Shows the view. Returns whether the document was changed, and what the mouse
+    /// did.
+    pub fn show(&mut self, ui: &mut egui::Ui, document: &mut Document) -> (bool, egui::Response) {
         let response = ui.allocate_rect(ui.available_rect_before_wrap(), Sense::click_and_drag());
         let rect = response.rect;
         #[cfg(test)]
@@ -279,7 +280,7 @@ impl Viewport {
             _ => None,
         };
         self.paint(ui, rect, document);
-        changed
+        (changed, response)
     }
 
     /// Handles an element dragged from the palette. Returns whether the document
@@ -384,6 +385,13 @@ impl Viewport {
             self.gesture = None;
         }
 
+        // The menu that opens is about what is under the mouse.
+        if let Some(pos) = response.interact_pointer_pos()
+            && response.secondary_clicked()
+        {
+            let face = self.pick(rect, pos, document.level());
+            self.selection = face.into_iter().collect();
+        }
         if let Some(pos) = response.interact_pointer_pos()
             && response.clicked()
         {
@@ -742,8 +750,10 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
         }
         if element.kind == ElementKind::Lift {
             let [_, top] = sgm_render::element_box(face, element);
-            let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
-            vertices.extend(sgm_render::solid_box(glass, GRID_COLOR));
+            if !element.concrete {
+                let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
+                vertices.extend(sgm_render::solid_box(glass, GRID_COLOR));
+            }
             let foot = sgm_render::center(face);
             let half = Vec3::new(0.125, 0.125, 0.0);
             let height = Vec3::Z * (top.z - foot.z - 0.08);

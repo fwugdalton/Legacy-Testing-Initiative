@@ -86,6 +86,10 @@ pub struct Element {
     /// How many blocks a lift goes up. Ignored by the other elements.
     #[serde(default = "one")]
     pub height: u8,
+    /// Whether a lift has a floor of concrete, which accepts portals, instead of
+    /// glass. Ignored by the other elements.
+    #[serde(default)]
+    pub concrete: bool,
 }
 
 /// Height of a lift in files that say nothing about it.
@@ -102,6 +106,7 @@ impl Element {
             facing,
             seconds: 0,
             height: 1,
+            concrete: false,
         }
     }
 
@@ -125,12 +130,12 @@ impl Element {
                 return (pit.collect(), Vec::new());
             }
             ElementKind::Lift => {
-                // The piston is there while the lift is down.
+                // The pit, and below it the piston while the lift is down.
                 let below = |depth| Cell {
                     z: face.cell.z.saturating_sub(depth),
                     ..face.cell
                 };
-                let hole = (1..=i32::from(self.height)).map(below);
+                let hole = (1..=i32::from(self.height) + 1).map(below);
                 return (hole.collect(), Vec::new());
             }
             ElementKind::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
@@ -674,7 +679,7 @@ mod tests {
         level.close_cell(Cell::new(1, 1, 2));
         assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
         level.open_cell(Cell::new(1, 1, 2));
-        level.open_cell(Cell::new(1, 1, -2));
+        level.open_cell(Cell::new(1, 1, -3));
         assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
     }
 

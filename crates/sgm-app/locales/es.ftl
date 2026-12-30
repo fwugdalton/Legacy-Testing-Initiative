@@ -163,6 +163,7 @@ control-wall = Doble clic: seleccionar toda la pared
 control-move = Arrastrar la selección o su flecha: empujar o tirar
 control-carry = Arrastrar un elemento: moverlo
 control-turn = Doble clic en una torreta y arrastrar su anillo: girarla. Mayús: de 45° en 45°
+control-arrows = Doble clic en otro elemento y clic en una de las cuatro flechas: elegir hacia dónde mira
 control-connect = C y clic: conectar o desconectar un botón y una puerta
 control-keys = Supr: eliminar el elemento. R: girarlo
 control-copy = Ctrl + C, Ctrl + V: copiar y pegar en la cara seleccionada

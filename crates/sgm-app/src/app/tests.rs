@@ -630,6 +630,41 @@ fn the_ring_turns_a_turret() {
 }
 
 #[test]
+fn arrows_turn_the_other_elements() {
+    let mut session = start(Language::English);
+    // On the floor and on a wall, where the edges are up, down and to the sides.
+    for (label, place, side) in [
+        ("Storage cube", face(3, 2, 0, Side::Down), Side::South),
+        ("Exit sign", face(3, 5, 1, Side::North), Side::Down),
+        ("Exit sign", face(3, 5, 1, Side::North), Side::West),
+    ] {
+        if session.kind(place).is_none() {
+            session.click(session.on(place), Modifiers::NONE);
+            session.button(label);
+        }
+        let edge = Vec3::from_array(side.normal().map(|part| part as f32));
+        let arrow = session.at(sgm_render::center(place) + edge * 0.5);
+        let on = session.on(place);
+        session.click(on, Modifiers::NONE);
+        session.click(on, Modifiers::NONE);
+        assert_eq!(session.app().viewport.turning(), Some(place));
+        session.click(arrow, Modifiers::NONE);
+        let element = session.level().element(place).unwrap();
+        assert_eq!(element.edge(place), side, "{label}");
+        // The arrows stay, to try another one.
+        assert_eq!(session.app().viewport.turning(), Some(place));
+    }
+    // These are always upright.
+    let wall = face(5, 3, 1, Side::East);
+    session.click(session.on(wall), Modifiers::NONE);
+    session.button("Security camera");
+    let on = session.on(wall);
+    session.click(on, Modifiers::NONE);
+    session.click(on, Modifiers::NONE);
+    assert_eq!(session.app().viewport.turning(), None);
+}
+
+#[test]
 fn a_row_of_glass_changes_together() {
     let mut session = start(Language::English);
     let floor = [face(3, 1, 0, Side::Down), face(3, 2, 0, Side::Down)];

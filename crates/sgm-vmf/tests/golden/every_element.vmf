@@ -11695,7 +11695,7 @@ entity
 	"id" "207"
 	"classname" "prop_static"
 	"origin" "320 320 0"
-	"angles" "0 90 0"
+	"angles" "0 180 0"
 	"model" "models/props/button_base_reference.mdl"
 	"skin" "0"
 	"solid" "6"
@@ -11760,7 +11760,7 @@ entity
 		side
 		{
 			"id" "214"
-			"plane" "(350 349 1) (350 291 1) (350 291 10)"
+			"plane" "(349 350 1) (349 290 1) (349 290 10)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11771,7 +11771,7 @@ entity
 		side
 		{
 			"id" "215"
-			"plane" "(290 349 10) (290 291 10) (290 291 1)"
+			"plane" "(291 350 10) (291 290 10) (291 290 1)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11782,7 +11782,7 @@ entity
 		side
 		{
 			"id" "216"
-			"plane" "(350 349 10) (290 349 10) (290 349 1)"
+			"plane" "(349 350 10) (291 350 10) (291 350 1)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11793,7 +11793,7 @@ entity
 		side
 		{
 			"id" "217"
-			"plane" "(350 291 1) (290 291 1) (290 291 10)"
+			"plane" "(349 290 1) (291 290 1) (291 290 10)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11804,7 +11804,7 @@ entity
 		side
 		{
 			"id" "218"
-			"plane" "(290 349 10) (350 349 10) (350 291 10)"
+			"plane" "(291 350 10) (349 350 10) (349 290 10)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11815,7 +11815,7 @@ entity
 		side
 		{
 			"id" "219"
-			"plane" "(290 291 1) (350 291 1) (350 349 1)"
+			"plane" "(291 290 1) (349 290 1) (349 350 1)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11839,7 +11839,7 @@ entity
 	"id" "220"
 	"classname" "prop_dynamic"
 	"origin" "320 320 2"
-	"angles" "0 0 0"
+	"angles" "0 90 0"
 	"model" "models/props/button_top_reference.mdl"
 	"skin" "0"
 	"solid" "6"
@@ -15225,7 +15225,7 @@ entity
 	"id" "550"
 	"classname" "prop_dynamic"
 	"origin" "576 576 292"
-	"angles" "0 0 0"
+	"angles" "0 90 0"
 	"model" "models/props/box_dropper.mdl"
 	"skin" "0"
 	"solid" "6"
@@ -15236,7 +15236,7 @@ entity
 	"id" "551"
 	"classname" "prop_dynamic"
 	"origin" "576 576 292"
-	"angles" "0 0 0"
+	"angles" "0 90 0"
 	"model" "models/props/box_dropper_cover.mdl"
 	"skin" "0"
 	"solid" "6"
@@ -15428,7 +15428,7 @@ entity
 	"id" "569"
 	"classname" "prop_physics"
 	"origin" "576 576 584"
-	"angles" "0 0 0"
+	"angles" "0 90 0"
 	"model" "models/props/metal_box.mdl"
 	"skin" "0"
 	"solid" "6"

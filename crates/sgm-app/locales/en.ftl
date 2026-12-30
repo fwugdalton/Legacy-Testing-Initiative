@@ -164,6 +164,7 @@ control-wall = Double click: select the whole wall
 control-move = Drag the selection or its arrow: push or pull
 control-carry = Drag an element: move it
 control-turn = Double click a turret, then drag its ring: turn it. Shift: steps of 45°
+control-arrows = Double click any other element, then one of its four arrows: choose where it looks
 control-connect = C, then click: connect or disconnect a button and a door
 control-keys = Delete: remove the element. R: turn it
 control-copy = Ctrl + C, Ctrl + V: copy and paste on the selected face

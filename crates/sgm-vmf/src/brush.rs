@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Side, Surface};
+use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Side, Surface, starts_section};
 
 use crate::material;
 
@@ -186,6 +186,14 @@ fn shell(level: &Level) -> BTreeMap<Cell, SideSurfaces> {
 /// Extends the box by one layer, or returns `None` if the layer does not fit.
 fn grow(blocks: &Blocks, side: Side, pending: &BTreeMap<Cell, SideSurfaces>) -> Option<Blocks> {
     let max = blocks.max.neighbor(side);
+    let ahead = match side {
+        Side::East | Side::West => max.x,
+        Side::North | Side::South => max.y,
+        Side::Up | Side::Down => max.z,
+    };
+    if starts_section(ahead) {
+        return None;
+    }
     // The new layer has the shape of the box, flattened along `side`.
     let min = match side {
         Side::East | Side::West => Cell::new(max.x, blocks.min.y, blocks.min.z),

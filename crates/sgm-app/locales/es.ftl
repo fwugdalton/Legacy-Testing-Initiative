@@ -24,6 +24,7 @@ action-pull = Tirar
 action-portal-surface = Acepta portales
 action-no-portal-surface = Rechaza portales
 action-turn = Girar
+action-connect = Conectar…
 action-delete = Eliminar elemento
 action-copy = Copiar
 action-paste = Pegar
@@ -32,6 +33,7 @@ hint-push = Aleja las caras seleccionadas y agranda la sala
 hint-pull = Acerca las caras seleccionadas y rellena la sala
 hint-portal-surface = Cubre las caras seleccionadas con hormigón
 hint-no-portal-surface = Cubre las caras seleccionadas con metal
+hint-connect = Después haz clic en un botón o en una puerta
 hint-play = Compila el nivel y lo abre en Portal
 quality-fast = Rápida (prueba)
 quality-final = Final (calidad)
@@ -52,6 +54,13 @@ selection-count = { $faces ->
     [one] { $faces } cara seleccionada
    *[other] { $faces } caras seleccionadas
 }
+connection-count = { $count ->
+    [one] { $count } conexión
+   *[other] { $count } conexiones
+}
+door-open = Sin botones, está abierta desde el principio.
+door-all = Se abre mientras todos sus botones están pulsados.
+connect-hint = Haz clic en uno de los elementos verdes para conectarlo o desconectarlo. Esc cancela.
 panel-elements = Elementos
 elements-hint = Arrastra un elemento a la sala, o selecciona una cara y haz clic en el elemento.
 element-start = Inicio
@@ -81,6 +90,7 @@ control-add = Ctrl + clic: añadir o quitar una cara
 control-wall = Doble clic: seleccionar toda la pared
 control-move = Arrastrar la selección o su flecha: empujar o tirar
 control-carry = Arrastrar un elemento: moverlo
+control-connect = C y clic: conectar o desconectar un botón y una puerta
 control-keys = Supr: eliminar el elemento. R: girarlo
 control-copy = Ctrl + C, Ctrl + V: copiar y pegar en la cara seleccionada
 control-orbit = Botón derecho: girar la cámara
@@ -94,6 +104,8 @@ problem-empty = El nivel no tiene ningún espacio abierto.
 problem-out-of-bounds = Hay un bloque demasiado lejos del centro.
 problem-missing-start = Falta el inicio. Arrastra un inicio o un ascensor de entrada a la sala.
 problem-missing-exit = No hay salida. Puedes probar el nivel, pero no terminará.
+problem-unconnected = Hay un botón que no está conectado a nada.
+problem-too-many-lights = Las conexiones necesitan más luces de las que admite el juego. Acorta o quita algunas.
 problem-unreachable = Hay un espacio separado del inicio.
 
 ## Preguntas

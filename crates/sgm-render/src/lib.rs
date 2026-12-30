@@ -11,8 +11,8 @@ mod renderer;
 
 pub use camera::Camera;
 pub use mesh::{
-    ColorVertex, SurfaceVertex, direction, element_box, highlight, model, panel, solid_box,
-    surfaces,
+    ColorVertex, SurfaceVertex, direction, element_box, highlight, light_strip, model, panel, sign,
+    solid_box, surfaces,
 };
 pub use pick::{Ray, center, normal, pick};
 pub use renderer::{MATERIAL_COUNT, Renderer};

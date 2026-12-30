@@ -9,8 +9,11 @@
 //! element looks. For elements on walls, X goes into the wall and zero is the
 //! height of the floor.
 
+use std::collections::BTreeMap;
+
 use sgm_level::{
-    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Side, StartingGun, Surface,
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, MAX_BUTTONS, Side, StartingGun,
+    Surface,
 };
 
 use crate::brush::Brush;
@@ -23,6 +26,19 @@ const CUBE: &str = "box";
 
 /// Name of the filter that only lets cubes through.
 const CUBE_FILTER: &str = "filter_boxes";
+
+/// End of the name of the lights that go from a button to what it opens.
+pub const LIGHTS: &str = "lights";
+
+/// The two halves of every door.
+const LEAVES: [&str; 2] = ["left", "right"];
+
+/// Where a door keeps the buttons it waits for. Their number is the largest one
+/// that [`Level::toggle_connection`] accepts.
+const BRANCHES: [&str; MAX_BUTTONS] = [
+    "Branch01", "Branch02", "Branch03", "Branch04", "Branch05", "Branch06", "Branch07", "Branch08",
+    "Branch09", "Branch10", "Branch11", "Branch12", "Branch13", "Branch14", "Branch15", "Branch16",
+];
 
 /// Color and brightness of the lamps in elevators, from the original maps.
 const LAMP: [(&str, &str); 4] = [
@@ -87,27 +103,32 @@ pub struct Parts {
     look: Look,
 }
 
+/// Start of the names of the entities of each element.
+pub fn names(level: &Level) -> BTreeMap<Face, String> {
+    let faces = level.elements().enumerate();
+    faces
+        .map(|(index, (face, _))| (face, format!("e{index}")))
+        .collect()
+}
+
 /// Builds every element of a level.
 pub fn build(level: &Level, ids: &mut Ids) -> Parts {
     let mut parts = Parts::default();
-    let mut doors = Vec::new();
-    let mut has_button = false;
-    for (index, (_, element)) in level.elements().enumerate() {
-        has_button |= element.kind == ElementKind::FloorButton;
-        if matches!(element.kind, ElementKind::Door | ElementKind::Exit) {
-            doors.extend(["left", "right"].map(|leaf| format!("e{index}_{leaf}")));
-        }
-    }
-    for (index, (face, element)) in level.elements().enumerate() {
+    let names = names(level);
+    for (face, element) in level.elements() {
+        let others = level.connected(face);
+        let buttons: Vec<_> = others
+            .map(|other| format!("{}_pressed", names[&other]))
+            .collect();
         Builder {
             ids: &mut *ids,
             parts: &mut parts,
             origin: origin(face),
             yaw: yaw(level, face, element),
             wall: level.surface(face),
-            prefix: format!("e{index}"),
+            prefix: names[&face].clone(),
         }
-        .element(element.kind, level.starting_gun, &doors);
+        .element(element, level.starting_gun, &buttons);
     }
     if level.elements().any(|(_, e)| needs_filter(e.kind)) {
         parts.entities.push(
@@ -116,14 +137,6 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
                 .with("filtername", format_args!("{CUBE}*"))
                 .with("Negated", "Allow entities that match criteria"),
         );
-    }
-    // Without a button nothing would ever open the doors.
-    if !has_button && !doors.is_empty() {
-        let open = doors
-            .iter()
-            .map(|door| output("OnMapSpawn", door, "Open", 0));
-        let node = entity("logic_auto", [0; 3], ids).with("spawnflags", 1);
-        parts.entities.push(connect(node, open));
     }
     parts
 }
@@ -140,7 +153,7 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         wall: level.surface(face),
         prefix: String::new(),
     }
-    .element(element.kind, StartingGun::None, &[]);
+    .element(element, StartingGun::None, &[]);
     parts.look
 }
 
@@ -208,16 +221,20 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    /// Creates everything an element needs.
-    fn element(&mut self, kind: ElementKind, gun: StartingGun, doors: &[String]) {
-        match kind {
+    /// Creates everything an element needs. `buttons` are the states of the
+    /// buttons connected to it.
+    fn element(&mut self, element: Element, gun: StartingGun, buttons: &[String]) {
+        if element.kind.is_target() {
+            self.obey(buttons);
+        }
+        match element.kind {
             ElementKind::Start => self.player([0, 0, 1], 0, gun),
             ElementKind::Entrance => self.entrance(gun),
             ElementKind::Exit => self.exit(),
             ElementKind::Door => {
                 self.door(0, [Surface::Portal; 2]);
             }
-            ElementKind::FloorButton => self.button(doors),
+            ElementKind::FloorButton => self.button(),
             ElementKind::Cube => self.cube([0, 0, 21], 0),
             ElementKind::CompanionCube => self.cube([0, 0, 21], 1),
             ElementKind::CubeDropper => self.dropper(),
@@ -572,9 +589,14 @@ impl Builder<'_> {
         );
         // Invisible doors do the movement and carry the visible leaves.
         for (name, path, side, direction) in [
-            ("left", "models/props/door_01_lftdoor_reference.mdl", 1, 90),
             (
-                "right",
+                LEAVES[0],
+                "models/props/door_01_lftdoor_reference.mdl",
+                1,
+                90,
+            ),
+            (
+                LEAVES[1],
                 "models/props/door_01_rtdoor_reference.mdl",
                 -1,
                 270,
@@ -601,19 +623,54 @@ impl Builder<'_> {
         }
     }
 
-    /// Large button that opens `doors` while something holds it down.
-    fn button(&mut self, doors: &[String]) {
+    /// Opens a door while all of its buttons are down.
+    fn obey(&mut self, buttons: &[String]) {
+        let doors = LEAVES.map(|leaf| self.name(leaf));
+        let send = |event, input| doors.each_ref().map(|door| output(event, door, input, 0));
+        let node = if buttons.is_empty() {
+            // Nothing else would ever open it.
+            let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
+            connect(node, send("OnMapSpawn", "Open"))
+        } else {
+            let outputs = [
+                send("OnAllTrue", "Open"),
+                send("OnMixed", "Close"),
+                send("OnAllFalse", "Close"),
+            ];
+            let node = self.point("logic_branch_listener", [0, 0, 8]);
+            let node = node.with("targetname", self.name("listener"));
+            let node = (BRANCHES.iter().zip(buttons))
+                .fold(node, |node, (key, button)| node.with(key, button));
+            connect(node, outputs.into_iter().flatten())
+        };
+        self.add(node);
+    }
+
+    /// Large button that something has to hold down. It remembers its own state
+    /// for the doors, and turns its lights on and off.
+    fn button(&mut self) {
         self.scenery("models/props/button_base_reference.mdl", [0; 3], 90);
         let plate = self.name("plate");
-        let mut outputs = vec![
+        let (pressed, toggle) = (self.name("pressed"), self.name("toggle"));
+        let outputs = [
             output("OnOpen", &self.name("down"), "PlaySound", 0),
             output("OnClose", &self.name("up"), "PlaySound", 0),
+            output("OnOpen", &pressed, "SetValue,1", 0),
+            output("OnClose", &pressed, "SetValue,0", 0),
+            output("OnOpen", &toggle, "SetTextureIndex,1", 0),
+            output("OnClose", &toggle, "SetTextureIndex,0", 0),
         ];
-        // shortcut: every button opens every door, until the level has connections.
-        for door in doors {
-            outputs.push(output("OnOpen", door, "Open", 0));
-            outputs.push(output("OnClose", door, "Close", 0));
-        }
+        let node = self
+            .point("logic_branch", [0, 0, 24])
+            .with("targetname", &pressed)
+            .with("InitialValue", 0);
+        self.add(node);
+        let lights = self.name(LIGHTS);
+        let node = self
+            .point("env_texturetoggle", [0, 0, 32])
+            .with("targetname", &toggle)
+            .with("target", lights);
+        self.add(node);
         let node = self
             .volume("func_door", material::NODRAW, [[-30, -29, 1], [30, 29, 10]])
             .with("targetname", &plate)

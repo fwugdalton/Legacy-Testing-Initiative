@@ -39,7 +39,7 @@ fn every_element_has_readable_models() {
     let faces: Vec<_> = level.faces().collect();
     for kind in ElementKind::ALL {
         let facing = Facing::East;
-        let element = Element { kind, facing };
+        let element = Element::new(kind, facing);
         let place = faces
             .iter()
             .find(|face| level.can_place(**face, kind, None));

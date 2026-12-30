@@ -137,13 +137,23 @@ impl Session {
         self.frames(1);
     }
 
-    /// Adds a cube, a dropper, a button and a pedestal to the initial room.
+    /// Connects two elements with the mouse.
+    fn connect(&mut self, from: Face, to: Face) {
+        self.click(self.on(from), Modifiers::NONE);
+        self.key(Modifiers::NONE, Key::C);
+        self.click(self.on(to), Modifiers::NONE);
+    }
+
+    /// Adds a cube, a dropper, a button that opens the exit, and a pedestal to
+    /// the initial room.
     fn build_chamber(&mut self) {
         self.bring("Storage cube", face(1, 4, 0, Side::Down));
         self.bring("Floor button", face(4, 4, 0, Side::Down));
-        // Rises to the ceiling, which cannot be seen from above.
-        self.bring("Cube dropper", face(2, 3, 0, Side::Down));
         self.bring("Pedestal: blue portal", face(4, 1, 0, Side::Down));
+        self.connect(face(4, 4, 0, Side::Down), face(3, 5, 0, Side::North));
+        // Rises to the ceiling, which cannot be seen from above. The last one,
+        // because it hides the exit.
+        self.bring("Cube dropper", face(2, 3, 0, Side::Down));
     }
 
     /// Kind of the element of a face.
@@ -264,6 +274,37 @@ fn elements_are_dragged_from_the_palette_and_moved() {
 
     session.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(session.kind(cube), Some(ElementKind::Cube));
+}
+
+#[test]
+fn buttons_are_connected_with_the_mouse() {
+    let mut session = start(Language::English);
+    let [first, second] = [face(4, 4, 0, Side::Down), face(1, 1, 0, Side::Down)];
+    let exit = face(3, 5, 0, Side::North);
+    session.bring("Floor button", first);
+    session.bring("Floor button", second);
+    session.connect(first, exit);
+    let unconnected = Problem::Unconnected(second, ElementKind::FloorButton);
+    assert_eq!(session.app().problems, [unconnected]);
+
+    // From the door to the button works as well, and Esc gives up.
+    session.click(session.on(exit), Modifiers::NONE);
+    session.key(Modifiers::NONE, Key::C);
+    session.key(Modifiers::NONE, Key::Escape);
+    session.click(session.on(second), Modifiers::NONE);
+    assert_eq!(session.level().connected(exit).count(), 1);
+    session.connect(exit, second);
+    assert_eq!(session.app().problems, []);
+    assert_eq!(session.level().connected(exit).count(), 2);
+
+    // The same again disconnects, and can be undone.
+    session.connect(first, exit);
+    assert_eq!(
+        session.level().connected(exit).collect::<Vec<_>>(),
+        [second]
+    );
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(session.level().connected(exit).count(), 2);
 }
 
 #[test]
@@ -402,6 +443,7 @@ fn pictures_of_the_window() {
             (ElementKind::Cube, face(1, 4, 0, Side::Down)),
             (ElementKind::CompanionCube, face(1, 1, 0, Side::Down)),
             (ElementKind::FloorButton, face(4, 4, 0, Side::Down)),
+            (ElementKind::FloorButton, face(1, 2, 0, Side::Down)),
             (ElementKind::CubeDropper, face(3, 3, 0, Side::Down)),
             (ElementKind::FullGunPedestal, face(7, 1, 0, Side::Down)),
         ] {
@@ -409,6 +451,10 @@ fn pictures_of_the_window() {
             session.bring(&label, face);
         }
         session.key(Modifiers::NONE, Key::Escape);
+        let exit = face(3, 5, 0, Side::North);
+        for button in [face(4, 4, 0, Side::Down), face(1, 2, 0, Side::Down)] {
+            session.connect(button, exit);
+        }
         session.frames(2);
         let image = session.harness.render().unwrap();
         image

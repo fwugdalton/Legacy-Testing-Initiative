@@ -58,3 +58,13 @@ fn chamber_with_every_element() {
     assert_eq!(level.validate(), []);
     check("every_element.vmf", &level);
 }
+
+#[test]
+fn chamber_with_connections() {
+    // Two buttons for one door, two alternatives for the exit, and a line that
+    // climbs a step.
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let level = Level::load(&folder.join("connections.sgm.json")).unwrap();
+    assert_eq!(level.validate(), []);
+    check("connections.vmf", &level);
+}

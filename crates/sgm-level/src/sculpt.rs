@@ -64,7 +64,7 @@ impl Level {
                 }
             }
         }
-        self.carry_elements(faces, |face| Face {
+        self.relocate_all(faces, |face| Face {
             cell: face.cell.neighbor(face.side),
             side: face.side,
         });
@@ -100,7 +100,7 @@ impl Level {
             cell: face.cell.neighbor(face.side.opposite()),
             side: face.side,
         });
-        self.carry_elements(faces, |face| Face {
+        self.relocate_all(faces, |face| Face {
             cell: face.cell.neighbor(face.side.opposite()),
             side: face.side,
         });
@@ -116,34 +116,22 @@ impl Level {
                     side,
                 };
                 if self.has_face(to) && self.element(to).is_none() {
-                    let element = self.element(from);
-                    self.set_element(from, None);
-                    self.set_element(to, element);
+                    self.relocate(&[(from, to)]);
                 }
             }
         }
         Some(self.existing(moved))
     }
 
+    /// Takes the elements of moved faces to their new places.
+    fn relocate_all(&mut self, faces: &BTreeSet<Face>, moved: impl Fn(&Face) -> Face) {
+        let moves: Vec<_> = faces.iter().map(|face| (*face, moved(face))).collect();
+        self.relocate(&moves);
+    }
+
     /// Keeps only the faces that exist in the level.
     fn existing(&self, faces: impl Iterator<Item = Face>) -> BTreeSet<Face> {
         faces.filter(|face| self.has_face(*face)).collect()
-    }
-
-    /// Takes the elements of moved faces to their new places.
-    fn carry_elements(&mut self, faces: &BTreeSet<Face>, moved: impl Fn(&Face) -> Face) {
-        // All are lifted first, because a new place may be the old one of
-        // another element.
-        let mut lifted = Vec::new();
-        for face in faces {
-            if let Some(element) = self.element(*face) {
-                self.set_element(*face, None);
-                lifted.push((moved(face), element));
-            }
-        }
-        for (face, element) in lifted {
-            self.set_element(face, Some(element));
-        }
     }
 
     /// Every face connected to `from` on the same plane: the whole wall.

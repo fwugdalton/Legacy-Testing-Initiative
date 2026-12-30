@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Problem, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Connection, Face, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
+use crate::lights;
 use crate::material;
 use crate::prefab;
 
@@ -52,24 +53,41 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         .with("mapversion", 1)
         .with("formatversion", 100)
         .with("prefab", 0);
+    let mut brushes = Vec::new();
+    let mut solids = Vec::new();
+    let world_id = ids.next();
+    for brush in brush::build(level, &elements.holes) {
+        // The solid takes the next identifier, and its sides the ones after it.
+        let first_side = ids.0 + 2;
+        solids.push(solid(&brush, &mut ids));
+        brushes.push((brush, first_side));
+    }
     let world = Node::new("world")
-        .with("id", ids.next())
+        .with("id", world_id)
         .with("mapversion", 1)
         .with("classname", "worldspawn")
         .with("detailmaterial", "detail/detailsprites")
         .with("detailvbsp", "detail.vbsp")
         .with("maxpropscreenwidth", -1)
         .with("skyname", "sky_day01_01")
-        .with_children(
-            brush::build(level, &elements.holes)
-                .iter()
-                .map(|brush| solid(brush, &mut ids)),
-        );
+        .with_children(solids);
+    let names = prefab::names(level);
+    let mut overlays = Vec::new();
+    for (Connection { from, .. }, line) in level.lights() {
+        let name = format!("{}_{}", names[&from], prefab::LIGHTS);
+        for light in line.lights {
+            overlays.push(lights::overlay(&light, &name, &brushes, &mut ids));
+        }
+        if let Some(place) = line.sign {
+            overlays.extend(lights::sign(&place, &name, &mut ids));
+        }
+    }
 
     let mut out = String::new();
     version.write(&mut out);
     world.write(&mut out);
-    for entity in elements.entities.iter().chain(&entities(level, &mut ids)) {
+    let entities = entities(level, &mut ids);
+    for entity in elements.entities.iter().chain(&overlays).chain(&entities) {
         entity.write(&mut out);
     }
     Ok(out)
@@ -201,7 +219,7 @@ fn normal([a, b, c]: [[i32; 3]; 3]) -> [i32; 3] {
 }
 
 /// Writes one side of a solid. `side` chooses the direction of the texture.
-fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
+pub fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
     let (u_axis, v_axis) = match side {
         Side::Up | Side::Down => ("1 0 0", "0 -1 0"),
         Side::East | Side::West => ("0 1 0", "0 0 -1"),
@@ -224,7 +242,7 @@ fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mu
 ///
 /// They must turn clockwise when seen from outside the brush, otherwise `vbsp`
 /// takes the inside for the outside.
-const fn side_points(brush: &Brush, side: Side) -> [[i32; 3]; 3] {
+pub const fn side_points(brush: &Brush, side: Side) -> [[i32; 3]; 3] {
     let [x0, y0, z0] = brush.min;
     let [x1, y1, z1] = brush.max;
     match side {

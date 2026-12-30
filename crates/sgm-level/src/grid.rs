@@ -11,6 +11,22 @@ pub const BLOCK_SIZE: i32 = 128;
 /// leaves room for the solid shell generated around the outermost open cell.
 pub const MAX_COORDINATE: i32 = 120;
 
+/// Size of the sections that large surfaces are cut into, in blocks.
+///
+/// The compiler splits surfaces into small faces, and one overlay can touch only
+/// 64 of them. Solids and lines of lights both end where a section does, so no
+/// line ever touches more than the faces of one section.
+const SECTION: i32 = 8;
+
+/// Tells whether a section starts at this block, on any axis.
+///
+/// Rooms start at zero and their walls right before it, so that is where the
+/// first section starts. A usual room is not cut at all.
+#[must_use]
+pub const fn starts_section(block: i32) -> bool {
+    block.rem_euclid(SECTION) == SECTION - 1
+}
+
 /// Position of one block in the grid.
 ///
 /// Project files store it as text, such as `"4 0 -1"`, which keeps one cell per

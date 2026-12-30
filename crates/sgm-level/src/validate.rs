@@ -8,6 +8,9 @@ use crate::element::ElementKind;
 use crate::grid::{Cell, Side};
 use crate::level::{Face, Level};
 
+/// Largest number of overlays in a map. Each piece of a line of lights is one.
+const MAX_LIGHTS: usize = 512;
+
 /// Something wrong with the level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
@@ -19,6 +22,10 @@ pub enum Problem {
     MissingStart,
     /// There is no exit. The level can still be tested.
     MissingExit,
+    /// The button does nothing.
+    Unconnected(Face, ElementKind),
+    /// The connections need more lights than the engine supports.
+    TooManyLights,
     /// The element does not fit where it is.
     Misplaced(Face, ElementKind),
     /// The cell belongs to a space the player start does not connect to.
@@ -30,7 +37,7 @@ impl Problem {
     /// Tells whether the level cannot be compiled because of this.
     #[must_use]
     pub const fn is_blocking(self) -> bool {
-        !matches!(self, Self::MissingExit)
+        !matches!(self, Self::MissingExit | Self::Unconnected(..))
     }
 }
 
@@ -52,6 +59,19 @@ impl Level {
                 .into_iter()
                 .map(|(face, kind)| Problem::Misplaced(face, kind)),
         );
+        let idle = self.elements().filter(|(face, element)| {
+            element.kind.is_activator() && self.connected(*face).next().is_none()
+        });
+        problems.extend(idle.map(|(face, element)| Problem::Unconnected(face, element.kind)));
+        if self
+            .lights()
+            .values()
+            .map(|line| line.lights.len())
+            .sum::<usize>()
+            > MAX_LIGHTS
+        {
+            problems.push(Problem::TooManyLights);
+        }
         let has_exit = self.elements().any(|(_, e)| e.kind == ElementKind::Exit);
         if !has_exit {
             problems.push(Problem::MissingExit);
@@ -104,10 +124,7 @@ mod tests {
         let mut level = Level::room("test", [4, 4, 2]);
         assert_eq!(level.validate(), [Problem::MissingExit]);
         assert!(!Problem::MissingExit.is_blocking());
-        let exit = Element {
-            kind: ElementKind::Exit,
-            facing: Facing::East,
-        };
+        let exit = Element::new(ElementKind::Exit, Facing::East);
         let wall = Face {
             cell: Cell::new(3, 1, 0),
             side: Side::East,

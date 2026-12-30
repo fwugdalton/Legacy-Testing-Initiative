@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use crate::element::{Element, StartingGun};
 use crate::grid::Cell;
 use crate::level::{Face, Level, Surface};
+use crate::link::Connection;
 
 /// A level being edited.
 ///
@@ -43,6 +44,8 @@ struct Change {
     closed: Vec<Cell>,
     surfaces: Vec<(Face, Swap<Surface>)>,
     elements: Vec<(Face, Swap<Option<Element>>)>,
+    connected: Vec<Connection>,
+    disconnected: Vec<Connection>,
 }
 
 /// Compares what two levels have on their faces. `list` gives the faces worth
@@ -76,6 +79,11 @@ impl Change {
                 .filter(|cell| !other.is_open(*cell))
                 .collect()
         };
+        let unlinked = |from: &Level, other: &Level| {
+            from.connections()
+                .filter(|connection| !other.has_connection(*connection))
+                .collect()
+        };
         let painted = |level: &Level| level.painted_faces().map(|(f, _)| f).collect();
         let surfaces = swaps(painted, Level::surface, [before, after]);
         let holding = |level: &Level| level.elements().map(|(f, _)| f).collect();
@@ -93,6 +101,8 @@ impl Change {
             closed: missing(before, after),
             surfaces,
             elements,
+            connected: unlinked(after, before),
+            disconnected: unlinked(before, after),
         })
     }
 
@@ -124,6 +134,12 @@ impl Change {
         }
         for (face, swap) in &self.elements {
             level.set_element(*face, *pick(swap, forward));
+        }
+        for (connections, connected) in [(&self.connected, forward), (&self.disconnected, !forward)]
+        {
+            for connection in connections {
+                level.set_connection(*connection, connected);
+            }
         }
     }
 }
@@ -222,7 +238,8 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::Side;
+    use crate::element::ElementKind;
+    use crate::grid::{Facing, Side};
 
     /// Makes a series of different edits and returns every state.
     fn edited() -> (Document, Vec<Level>) {
@@ -232,7 +249,15 @@ mod tests {
             cell: Cell::new(2, 1, 0),
             side: Side::East,
         };
-        let edits: [&dyn Fn(&mut Level); 5] = [
+        let button = Face {
+            cell: Cell::new(1, 1, 0),
+            side: Side::Down,
+        };
+        let exit = Face {
+            cell: Cell::new(1, 2, 0),
+            side: Side::North,
+        };
+        let edits: [&dyn Fn(&mut Level); 7] = [
             &|level| level.set_surface(face, Surface::NoPortal),
             &|level| {
                 let wall = level.wall(face);
@@ -240,7 +265,21 @@ mod tests {
             },
             &|level| level.name = "renamed".to_owned(),
             &|level| {
-                let start = level.elements().next().unwrap().0;
+                for (face, kind) in [
+                    (button, ElementKind::FloorButton),
+                    (exit, ElementKind::Exit),
+                ] {
+                    level.set_element(face, Some(Element::new(kind, Facing::East)));
+                    level.toggle_connection(button, face);
+                }
+            },
+            // Takes the connection away with it.
+            &|level| level.set_element(button, None),
+            &|level| {
+                let mut elements = level.elements();
+                let start = elements.find(|(_, element)| element.kind.is_start());
+                let start = start.unwrap().0;
+                drop(elements);
                 level.set_element(start, None);
                 level.starting_gun = StartingGun::Full;
             },

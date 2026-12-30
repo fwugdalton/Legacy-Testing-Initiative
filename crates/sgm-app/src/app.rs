@@ -47,6 +47,8 @@ enum Action {
     Turn,
     /// Removes the selected elements.
     Delete,
+    /// Waits for a click on what to connect to the selected element.
+    Connect,
     Copy,
     Paste,
     StartingGun(StartingGun),
@@ -81,7 +83,7 @@ const GLOBAL_SHORTCUTS: [(KeyboardShortcut, Action); 6] = [
 ];
 
 /// Shortcuts that would get in the way of typing.
-const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 11] = [
+const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 12] = [
     (
         KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
         Action::Redo,
@@ -96,6 +98,7 @@ const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 11] = [
     (plain(Key::P), Action::TogglePaint),
     (plain(Key::R), Action::Turn),
     (plain(Key::Delete), Action::Delete),
+    (plain(Key::C), Action::Connect),
 ];
 
 /// Something that would lose unsaved changes.
@@ -400,6 +403,11 @@ impl App {
                 let level = self.document.level();
                 selection.iter().any(|face| level.element(*face).is_some())
             }
+            Action::Connect => {
+                let selected = self.selected_face();
+                let element = selected.and_then(|face| self.document.level().element(face));
+                element.is_some_and(|Element { kind, .. }| kind.is_activator() || kind.is_target())
+            }
             Action::Play => {
                 self.job.is_none() && !self.problems.iter().any(|problem| problem.is_blocking())
             }
@@ -427,7 +435,7 @@ impl App {
         }
         let facing = Facing::East;
         self.edit(|level| {
-            level.place(face, Element { kind, facing });
+            level.place(face, Element::new(kind, facing));
         });
         self.viewport.select([face].into());
     }
@@ -501,6 +509,11 @@ impl App {
                 })
             }),
             Action::Delete => self.change_elements(|_| None),
+            Action::Connect => {
+                if let Some(face) = self.selected_face() {
+                    self.viewport.connect(face);
+                }
+            }
             Action::Copy => {
                 let selection = self.viewport.selection();
                 if let Some(text) = self.document.level().copy(selection) {
@@ -643,6 +656,7 @@ impl App {
                 Action::Pull => Some("hint-pull"),
                 Action::Paint(Surface::Portal) => Some("hint-portal-surface"),
                 Action::Paint(Surface::NoPortal) => Some("hint-no-portal-surface"),
+                Action::Connect => Some("hint-connect"),
                 Action::Play => Some("hint-play"),
                 _ => None,
             };
@@ -689,6 +703,7 @@ impl App {
                 ("action-copy", Action::Copy),
                 ("action-paste", Action::Paste),
                 ("action-turn", Action::Turn),
+                ("action-connect", Action::Connect),
                 ("action-delete", Action::Delete),
             ],
         );
@@ -727,6 +742,7 @@ impl App {
             ],
             &[
                 ("action-turn", Action::Turn),
+                ("action-connect", Action::Connect),
                 ("action-delete", Action::Delete),
             ],
         ];
@@ -771,6 +787,29 @@ impl App {
         chosen
     }
 
+    /// Tells what the selected element is connected to.
+    fn connections(&self, ui: &mut egui::Ui) {
+        let texts = &self.texts;
+        let level = self.document.level();
+        let Some(face) = self.selected_face() else {
+            return;
+        };
+        let Some(Element { kind, .. }) = level.element(face) else {
+            return;
+        };
+        if !kind.is_target() && !kind.is_activator() {
+            return;
+        }
+        let count = level.connected(face).count();
+        ui.label(texts.with("connection-count", "count", count));
+        if kind.is_target() {
+            ui.label(texts.get(if count == 0 { "door-open" } else { "door-all" }));
+        }
+        if self.viewport.connecting().is_some() {
+            ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));
+        }
+    }
+
     /// Panel with information about the level.
     fn side_panel(&mut self, ui: &mut egui::Ui) {
         let texts = &self.texts;
@@ -789,6 +828,7 @@ impl App {
             0 => texts.get("selection-none"),
             faces => texts.with("selection-count", "faces", faces),
         });
+        self.connections(ui);
 
         ui.add_space(10.0);
         ui.heading(texts.get("panel-problems"));
@@ -804,12 +844,16 @@ impl App {
                 // Clicking shows where the problem is.
                 Problem::OutOfBounds(cell)
                 | Problem::Misplaced(Face { cell, .. }, _)
+                | Problem::Unconnected(Face { cell, .. }, _)
                 | Problem::Unreachable(cell) => {
                     if ui.link(text).clicked() {
                         self.viewport.look_at(*cell);
                     }
                 }
-                Problem::Empty | Problem::MissingStart | Problem::MissingExit => {
+                Problem::Empty
+                | Problem::MissingStart
+                | Problem::MissingExit
+                | Problem::TooManyLights => {
                     ui.label(text);
                 }
             }
@@ -823,6 +867,7 @@ impl App {
             "control-wall",
             "control-move",
             "control-carry",
+            "control-connect",
             "control-keys",
             "control-copy",
             "control-orbit",
@@ -1021,7 +1066,7 @@ fn new_level(texts: &Texts) -> Level {
         (ElementKind::Exit, Cell::new(3, 5, 0), Side::North),
     ] {
         let facing = Facing::East;
-        level.place(Face { cell, side }, Element { kind, facing });
+        level.place(Face { cell, side }, Element::new(kind, facing));
     }
     level
 }

@@ -24,6 +24,7 @@ action-pull = Puxar
 action-portal-surface = Aceita portais
 action-no-portal-surface = Rejeita portais
 action-turn = Rodar
+action-connect = Ligar…
 action-delete = Eliminar elemento
 action-copy = Copiar
 action-paste = Colar
@@ -32,6 +33,7 @@ hint-push = Afasta as faces selecionadas e aumenta a sala
 hint-pull = Aproxima as faces selecionadas e preenche a sala
 hint-portal-surface = Reveste as faces selecionadas com betão
 hint-no-portal-surface = Reveste as faces selecionadas com metal
+hint-connect = Depois clique num botão ou numa porta
 hint-play = Compila o nível e abre-o no Portal
 quality-fast = Rápida (teste)
 quality-final = Final (qualidade)
@@ -52,6 +54,13 @@ selection-count = { $faces ->
     [one] { $faces } face selecionada
    *[other] { $faces } faces selecionadas
 }
+connection-count = { $count ->
+    [one] { $count } ligação
+   *[other] { $count } ligações
+}
+door-open = Sem botões, está aberta desde o início.
+door-all = Abre enquanto todos os seus botões estão premidos.
+connect-hint = Clique num dos elementos verdes para o ligar ou desligar. Esc cancela.
 panel-elements = Elementos
 elements-hint = Arraste um elemento para a sala, ou selecione uma face e clique no elemento.
 element-start = Início
@@ -81,6 +90,7 @@ control-add = Ctrl + clique: juntar ou retirar uma face
 control-wall = Duplo clique: selecionar a parede inteira
 control-move = Arrastar a seleção ou a seta: empurrar ou puxar
 control-carry = Arrastar um elemento: movê-lo
+control-connect = C e clique: ligar ou desligar um botão e uma porta
 control-keys = Delete: eliminar o elemento. R: rodá-lo
 control-copy = Ctrl + C, Ctrl + V: copiar e colar na face selecionada
 control-orbit = Botão direito: rodar a câmara
@@ -94,6 +104,8 @@ problem-empty = O nível não tem nenhum espaço aberto.
 problem-out-of-bounds = Há um bloco demasiado longe do centro.
 problem-missing-start = Falta o início. Arraste um início ou um elevador de entrada para a sala.
 problem-missing-exit = Não há saída. Pode testar o nível, mas ele não termina.
+problem-unconnected = Há um botão que não está ligado a nada.
+problem-too-many-lights = As ligações precisam de mais luzes do que o jogo suporta. Encurte ou retire algumas.
 problem-unreachable = Há um espaço separado do início.
 
 ## Perguntas

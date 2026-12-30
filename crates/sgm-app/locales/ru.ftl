@@ -24,6 +24,7 @@ action-pull = Придвинуть
 action-portal-surface = Для порталов
 action-no-portal-surface = Без порталов
 action-turn = Повернуть
+action-connect = Соединить…
 action-delete = Удалить элемент
 action-copy = Копировать
 action-paste = Вставить
@@ -32,6 +33,7 @@ hint-push = Отодвигает выбранные грани и расширя
 hint-pull = Придвигает выбранные грани и заполняет комнату
 hint-portal-surface = Покрывает выбранные грани бетоном
 hint-no-portal-surface = Покрывает выбранные грани металлом
+hint-connect = Затем нажмите на кнопку или дверь
 hint-play = Компилирует уровень и открывает его в Portal
 quality-fast = Быстро (проверка)
 quality-final = Финал (качество)
@@ -54,6 +56,14 @@ selection-count = { $faces ->
     [few] Выбрано { $faces } грани
    *[many] Выбрано { $faces } граней
 }
+connection-count = { $count ->
+    [one] { $count } соединение
+    [few] { $count } соединения
+   *[other] { $count } соединений
+}
+door-open = Без кнопок дверь открыта с самого начала.
+door-all = Открыта, пока нажаты все её кнопки.
+connect-hint = Щёлкните один из зелёных элементов, чтобы соединить или разъединить. Esc — отмена.
 panel-elements = Элементы
 elements-hint = Перетащите элемент в комнату или выберите грань и нажмите на элемент.
 element-start = Начало
@@ -83,6 +93,7 @@ control-add = Ctrl + щелчок: добавить или убрать гран
 control-wall = Двойной щелчок: выбрать всю стену
 control-move = Тянуть выделение или стрелку: сдвинуть грани
 control-carry = Перетащить элемент: переместить его
+control-connect = C и щелчок: соединить кнопку с дверью или разъединить их
 control-keys = Delete: удалить элемент. R: повернуть его
 control-copy = Ctrl + C, Ctrl + V: копировать и вставить на выбранную грань
 control-orbit = Правая кнопка: вращать камеру
@@ -96,6 +107,8 @@ problem-empty = На уровне нет открытого пространст
 problem-out-of-bounds = Есть блок слишком далеко от центра.
 problem-missing-start = Нет начала. Перетащите в комнату начало или входной лифт.
 problem-missing-exit = Нет выхода. Уровень можно проверить, но он не закончится.
+problem-unconnected = Есть кнопка, которая ни с чем не соединена.
+problem-too-many-lights = Для соединений нужно больше огней, чем поддерживает игра. Сократите или уберите некоторые.
 problem-unreachable = Есть пространство, отделённое от старта.
 
 ## Вопросы

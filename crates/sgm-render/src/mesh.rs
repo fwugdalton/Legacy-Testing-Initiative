@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Vec2, Vec3};
 use sgm_assets::ModelVertex;
-use sgm_level::{BLOCK_SIZE, Element, ElementKind, Face, Facing, Level, Side, Surface};
+use sgm_level::{BLOCK_SIZE, Element, ElementKind, Face, Facing, Level, Light, Side, Surface};
 
 use crate::pick::{corner, normal};
 
@@ -138,6 +138,43 @@ pub fn highlight<'a>(
             position: corners[i],
             color,
         })
+    })
+}
+
+/// Draws one piece of a line of lights, just over its surface.
+pub fn light_strip(light: &Light, color: [f32; 4]) -> [ColorVertex; 6] {
+    let [min, max] = [light.min, light.max].map(|c| IVec3::from(c).as_vec3() / BLOCK_SIZE as f32);
+    let face = Face {
+        cell: sgm_level::Cell::new(0, 0, 0),
+        side: light.side,
+    };
+    // The face of a unit cell, squeezed to the size of the piece.
+    let corners = corners(face);
+    let above = normal(face) * -0.01;
+    TRIANGLES.map(|i| ColorVertex {
+        position: min + corners[i] * (max - min) + above,
+        color,
+    })
+}
+
+/// Draws the front of a sign, `depth` units away from its wall. `place` is the
+/// square it takes on the wall.
+#[must_use]
+pub fn sign(place: &Light, depth: i32, material: u32) -> [SurfaceVertex; 6] {
+    let color = [1.0; 4];
+    let away = IVec3::from(place.side.normal()).as_vec3() * -(depth as f32 / BLOCK_SIZE as f32);
+    let corners = light_strip(place, color).map(|vertex| vertex.position + away);
+    let right = IVec3::from(place.side.normal()).as_vec3().cross(Vec3::Z);
+    let middle = (corners[0] + corners[2]) / 2.0;
+    let size = (place.max[2] - place.min[2]) as f32 / BLOCK_SIZE as f32;
+    corners.map(|position| {
+        let from_middle = (position - middle) / size;
+        SurfaceVertex {
+            position,
+            uv: Vec2::new(from_middle.dot(right) + 0.5, 0.5 - from_middle.z),
+            material,
+            light: 1.0,
+        }
     })
 }
 

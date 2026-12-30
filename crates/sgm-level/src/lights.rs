@@ -179,6 +179,7 @@ impl Level {
                         | ElementKind::Platform
                         | ElementKind::Lift
                         | ElementKind::Panel
+                        | ElementKind::RocketTurret
                 ) || element.kind.is_portal() =>
             {
                 return BTreeMap::new();
@@ -315,7 +316,10 @@ impl Level {
         let is_opening = |element: Element| {
             matches!(
                 element.kind,
-                ElementKind::Exit | ElementKind::Lift | ElementKind::Panel
+                ElementKind::Exit
+                    | ElementKind::Lift
+                    | ElementKind::Panel
+                    | ElementKind::RocketTurret
             ) || element.kind.is_portal()
         };
         !self.element(face).is_some_and(is_opening) && !self.is_opening(face)

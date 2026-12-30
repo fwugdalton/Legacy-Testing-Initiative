@@ -67,6 +67,8 @@ pub enum ElementKind {
     Incinerator,
     /// Sentry turret, which shoots at the people it sees in front of it.
     Turret,
+    /// Turret that follows people with a laser and fires rockets at them.
+    RocketTurret,
 }
 
 /// Portal gun the player has at the start.
@@ -211,7 +213,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -235,6 +237,7 @@ impl ElementKind {
         Self::Goo,
         Self::Incinerator,
         Self::Turret,
+        Self::RocketTurret,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -258,7 +261,7 @@ impl ElementKind {
     /// Tells whether this can look at any direction, and not only along the grid.
     #[must_use]
     pub const fn turns_freely(self) -> bool {
-        matches!(self, Self::Turret)
+        matches!(self, Self::Turret | Self::RocketTurret)
     }
 
     /// Tells whether placing this takes the other one away.

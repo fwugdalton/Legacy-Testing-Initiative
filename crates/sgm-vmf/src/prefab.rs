@@ -509,6 +509,12 @@ impl Builder<'_> {
             self.obey_platform(buttons);
         } else if element.kind == ElementKind::Incinerator {
             self.obey_incinerator(buttons);
+        } else if element.kind == ElementKind::RocketTurret {
+            let rocket = self.name("rocket");
+            // Once the player is there.
+            let delay = i32::from(buttons.is_empty());
+            let on = format!("{rocket},Enable,,{delay},-1");
+            self.listen(buttons, &[on], &[format!("{rocket},Disable,,0,-1")]);
         } else if element.kind == ElementKind::Lift {
             // Without buttons, it goes up when somebody steps on it.
             if !buttons.is_empty() {
@@ -544,6 +550,7 @@ impl Builder<'_> {
             ElementKind::Goo => {}
             ElementKind::Incinerator => self.incinerator(),
             ElementKind::Turret => self.turret(element.yaw()),
+            ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
         }
     }
 
@@ -2115,6 +2122,34 @@ impl Builder<'_> {
             .with("angles", format_args!("0 {yaw} 0"))
             .with("spawnflags", 0)
             .with("DamageForce", 1);
+        self.add(node);
+    }
+
+    /// Turret that fires rockets, on a low platform as in the original maps. It is off
+    /// until something turns it on.
+    fn rocket_turret(&mut self, yaw: i32) {
+        let (half, top) = (BLOCK_SIZE / 2, material::HAZARD_HEIGHT);
+        let base = self.area([-half, -half, 0], [half, half, top]);
+        self.show(base, Side::Up, [self.wall, Surface::NoPortal]);
+        let base = solid(&slab(base, Side::Up, self.wall), self.ids);
+        self.detail(vec![base]);
+        // Portals would open under the turret.
+        let area = self.block(top, top + 2, 45);
+        let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
+        self.add(node);
+        let at = [0, 0, top];
+        self.parts.look.models.push(Model {
+            path: "models/props_bts/rocket_sentry.mdl",
+            skin: 0,
+            origin: self.at(at),
+            angles: [0, yaw, 0],
+        });
+        let name = self.name("rocket");
+        let node = self
+            .point("npc_rocket_turret", at)
+            .with("targetname", name)
+            .with("angles", format_args!("0 {yaw} 0"))
+            .with("spawnflags", 1);
         self.add(node);
     }
 

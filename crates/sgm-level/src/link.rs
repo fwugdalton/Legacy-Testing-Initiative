@@ -41,6 +41,7 @@ impl ElementKind {
                 | Self::Lift
                 | Self::Panel
                 | Self::Incinerator
+                | Self::RocketTurret
         ) || self.is_portal()
     }
 }

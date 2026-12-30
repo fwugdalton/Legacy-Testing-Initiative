@@ -889,6 +889,8 @@ impl App {
                 (ElementKind::Panel, _) => "panel-all",
                 (ElementKind::Incinerator, 0) => "incinerator-open",
                 (ElementKind::Incinerator, _) => "incinerator-all",
+                (ElementKind::RocketTurret, 0) => "rocket-turret-on",
+                (ElementKind::RocketTurret, _) => "rocket-turret-all",
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));

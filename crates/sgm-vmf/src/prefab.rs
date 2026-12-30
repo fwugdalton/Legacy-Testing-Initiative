@@ -22,7 +22,7 @@ use sgm_level::{
 };
 
 use crate::brush::Brush;
-use crate::export::{Ids, entity, prism, solid};
+use crate::export::{Ids, entity, prism, side_node, side_points, solid};
 use crate::keyvalues::Node;
 use crate::material;
 
@@ -297,6 +297,35 @@ const fn pane([min, max]: [[i32; 3]; 2]) -> Brush {
     brush.sides[4] = material::GLASS;
     brush.sides[5] = material::GLASS;
     brush
+}
+
+/// Writes a wall of a pit. The texture gets brighter towards the lamp, at the side
+/// `deep`, and has to end there.
+fn glow(brush: &Brush, deep: Side, ids: &mut Ids) -> Node {
+    let id = ids.next();
+    let axis_of = |side: Side| side.normal().iter().position(|part| *part != 0);
+    let end = [0, 1, 2]
+        .map(|axis| {
+            (deep.normal()[axis] * brush.min[axis]).max(deep.normal()[axis] * brush.max[axis])
+        })
+        .into_iter()
+        .sum::<i32>();
+    let sides = Side::ALL.map(|side| {
+        let points = side_points(brush, side);
+        if axis_of(side) == axis_of(deep) {
+            return side_node(points, side, material::PLATE, ids);
+        }
+        let across = [0, 1, 2]
+            .map(|axis| i32::from(Some(axis) != axis_of(side) && Some(axis) != axis_of(deep)));
+        let axis = |[x, y, z]: [i32; 3], shift: i32| {
+            format!("[{x} {y} {z} {shift}] {}", material::TEXTURE_SCALE)
+        };
+        side_node(points, side, material::PIT_GLOW, ids)
+            .replace("uaxis", axis(across, 0))
+            // There are four pixels in a unit.
+            .replace("vaxis", axis(deep.normal(), -4 * end))
+    });
+    Node::new("solid").with("id", id).with_children(sides)
 }
 
 /// Slab with orange stripes around it, [`material::HAZARD_HEIGHT`] thick. Only its
@@ -1474,44 +1503,50 @@ impl Builder<'_> {
         }
     }
 
-    /// Pit under a lift, with a grate at the top and a lamp at the bottom.
-    fn lift_pit(&mut self) {
-        let [pillar, lamp] = PIT_DEPTHS;
-        // The floor around the pit holds the lift when it is down.
+    /// Pit behind a lift or a panel, with a grate at the top and a lamp at the bottom.
+    /// The distances are the ones to the face. `light` is how strong it is, without
+    /// and with HDR.
+    fn pit(&mut self, top: i32, lamp: i32, light: [i32; 2]) {
+        let [pillar, _] = PIT_DEPTHS;
+        // What is around the pit holds the element when it is in.
         let half = BLOCK_SIZE / 2 - 4;
-        self.dig([-half, -half, -lamp], [half, half, 0]);
+        let [a, b] = self.block(-lamp, top, half);
+        self.dig(a, b);
         let mut pieces = vec![
-            // Fixed pillar where the one that moves hides.
-            ([[-20, -20, -lamp], [20, 20, -pillar]], material::PIT_GLOW),
-            ([[-half, -half, -16], [half, half, -15]], material::GRATE),
-            (
-                [[-half, -half, -lamp], [half, half, 1 - lamp]],
-                material::ORANGE_LAMP,
-            ),
+            (self.block(-16, -15, half), material::GRATE),
+            (self.block(-lamp, 1 - lamp, half), material::ORANGE_LAMP),
         ];
+        if lamp > pillar {
+            // Fixed pillar where the one that moves hides.
+            pieces.push((self.block(-lamp, -pillar, 20), material::PIT_GLOW));
+        }
         for (low, high, material) in [
-            (-16, 0, material::PIT_FRAME),
+            (-16, top, material::PIT_FRAME),
             (-lamp, -16, material::PIT_GLOW),
         ] {
             for end in [-half, half - 1] {
-                pieces.push(([[end, -half, low], [end + 1, half, high]], material));
-                pieces.push(([[-half, end, low], [half, end + 1, high]], material));
+                let along = [self.off(low, end, -half), self.off(high, end + 1, half)];
+                let across = [self.off(low, -half, end), self.off(high, half, end + 1)];
+                pieces.extend([(along, material), (across, material)]);
             }
         }
         let solids = pieces.into_iter().map(|([a, b], material)| {
             let [min, max] = self.area(a, b);
-            let mut brush = Brush::plain(min, max, material);
+            let brush = Brush::plain(min, max, material);
             if material == material::PIT_GLOW {
-                brush.sides[4] = material::PLATE;
+                glow(&brush, self.side, self.ids)
+            } else {
+                solid(&brush, self.ids)
             }
-            solid(&brush, self.ids)
         });
         let solids = solids.collect();
         self.detail(solids);
+        let [ldr, hdr] = light;
         let node = self
-            .point("light", [-32, 0, 92 - lamp])
-            .with("_light", "236 135 74 100")
-            .with("_lightHDR", "255 156 83 150")
+            // Not too close to the grate.
+            .point("light", self.off((92 - lamp).min(-60), 0, -32))
+            .with("_light", format_args!("236 135 74 {ldr}"))
+            .with("_lightHDR", format_args!("255 156 83 {hdr}"))
             .with("_lightscaleHDR", 1)
             .with("_quadratic_attn", 1);
         self.add(node);
@@ -1519,14 +1554,14 @@ impl Builder<'_> {
 
     /// Platform on a piston, which rests on the floor and goes up some blocks.
     fn lift(&mut self, element: Element, reacts_to_weight: bool) {
-        self.lift_pit();
+        let [pit, lamp] = PIT_DEPTHS;
+        self.pit(0, lamp, [100, 150]);
         let half = BLOCK_SIZE / 2;
         // As with the stairs, the tools see it up, with the glass level with the
         // higher floor.
         let top = i32::from(element.height) * BLOCK_SIZE;
         let base = top - 8;
         // The pillar comes out of the wider one in the pit.
-        let [pit, _] = PIT_DEPTHS;
         let pillar = self.area([-16, -16, -pit], [16, 16, base]);
         let piece = if element.concrete {
             let floor = self.area([-half, -half, base], [half, half, top]);
@@ -1543,13 +1578,12 @@ impl Builder<'_> {
             .point("func_door", [0, 0, top / 2])
             .with("targetname", &piston)
             // Down, starting there, until it covers the pit. The edge of the floor is
-            // under it, so the glass stays one unit above, and the concrete rests
+            // under it, so the glass stays one unit below, inside the frame, and the concrete rests
             // there and shows its stripes. The distance is the height of the whole
-            // thing without the lip and two more units, which the engine takes from
-            // every door.
+            // thing without the lip.
             .with("movedir", "90 0 0")
             .with("spawnflags", 1)
-            .with("lip", pit - 2 + if element.concrete { 8 } else { 1 })
+            .with("lip", if element.concrete { pit + 6 } else { pit - 1 })
             .with("speed", 20)
             .with("wait", -1)
             .with("dmg", 0)
@@ -1582,48 +1616,66 @@ impl Builder<'_> {
     fn panel(&mut self, blocks: u8) {
         let half = BLOCK_SIZE / 2;
         let out = i32::from(blocks) * BLOCK_SIZE;
-        // It goes this far into the solid blocks, past the bottom of its hole.
-        let root = 24;
-        let [a, b] = self.block(-16, 0, half);
-        self.dig(a, b);
+        let thick = material::HAZARD_HEIGHT;
         let front = self.side.opposite();
         let wall = self.wall;
-        // As with the stairs, the tools see it out.
-        let brushes = if self.side == Side::Down {
+        let [a, b] = self.block(-thick, 0, half);
+        self.dig(a, b);
+        // How far it goes into the solid blocks when it is out. As with the stairs,
+        // the tools see it out.
+        let (root, brushes) = if self.side == Side::Down {
+            let root = 24;
             let [a, b] = self.block(-root, out, half);
             let [min, max] = self.area(a, b);
             self.show([min, max], front, [wall; 2]);
             let mut brush = Brush::plain(min, max, material::NODRAW);
             brush.sides = Side::ALL.map(|side| material::for_surface(wall, side));
-            vec![brush]
+            (root, vec![brush])
         } else {
-            let [a, b] = self.block(out - material::HAZARD_HEIGHT, out, half);
+            let [root, _] = PIT_DEPTHS;
+            self.pit(-thick, root, [40, 60]);
+            // The lamp is close and would be too bright, so only that light shines.
+            let [a, b] = self.block(1 - root, 2 - root, half - 4);
+            let [min, max] = self.area(a, b);
+            let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
+            let blocker = solid(&blocker, self.ids);
+            self.detail(vec![blocker]);
+            let [a, b] = self.block(out - thick, out, half);
             let plate = self.area(a, b);
             self.show(plate, front, [wall, Surface::NoPortal]);
-            let [a, b] = self.block(-root, out - material::HAZARD_HEIGHT, 16);
+            let [a, b] = self.block(-root, out - thick, 16);
             let [min, max] = self.area(a, b);
-            vec![
-                slab(plate, front, wall),
-                Brush::plain(min, max, material::PILLAR),
-            ]
+            let piston = Brush::plain(min, max, material::PILLAR);
+            (root, vec![slab(plate, front, wall), piston])
         };
         let solids: Vec<Node> = brushes.iter().map(|brush| solid(brush, self.ids)).collect();
         let inwards = if self.side == Side::Down { 90 } else { 0 };
         let inwards = self.angles([inwards, 0, 0]);
+        let name = self.name("panel");
+        // As in the original maps, a hidden door that nothing touches moves the part
+        // that people see and where portals go. The engine closes the portals on a
+        // surface that moves.
+        let core = self.block(-root, out - thick, 8);
         let node = self
-            .point("func_door", self.off(out / 2, 0, 0))
-            .with("targetname", self.name("panel"))
+            .volume("func_door", material::NODRAW, core)
+            .with("targetname", &name)
             // In, starting there, until it is level with the surface around it. The
-            // distance is the size of the whole thing without the lip and two more
-            // units, which the engine takes from every door.
+            // distance is the size of the door without the lip.
             .with("movedir", inwards)
-            .with("spawnflags", 1)
-            .with("lip", root - 2)
+            .with("spawnflags", 1 + 4 + 8)
+            .with("lip", root - thick)
             .with("speed", 50)
             .with("wait", -1)
             .with("dmg", 0)
             .with("noise1", "apc_engine_start")
-            .with("noise2", "apc_engine_stop")
+            .with("noise2", "apc_engine_stop");
+        self.add(node);
+        let node = self
+            .point("func_brush", self.off(out / 2, 0, 0))
+            .with("parentname", &name)
+            .with("StartDisabled", 0)
+            .with("Solidity", 0)
+            .with("spawnflags", 2)
             .with_children(solids);
         self.add(node);
     }

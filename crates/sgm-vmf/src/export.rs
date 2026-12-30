@@ -228,12 +228,6 @@ fn normal([a, b, c]: [[i32; 3]; 3]) -> [i32; 3] {
 
 /// Writes one side of a solid. `side` chooses the direction of the texture.
 pub fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
-    // The glow has to end where the solid does. There are four pixels in a unit.
-    let shift = if material == material::PIT_GLOW {
-        4 * points[0][2].min(points[1][2]).min(points[2][2])
-    } else {
-        0
-    };
     let (u_axis, v_axis) = match side {
         Side::Up | Side::Down => ("1 0 0", "0 -1 0"),
         Side::East | Side::West => ("0 1 0", "0 0 -1"),
@@ -256,7 +250,7 @@ pub fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids:
         .with("plane", plane)
         .with("material", material)
         .with("uaxis", format_args!("[{u_axis} 0] {scale}"))
-        .with("vaxis", format_args!("[{v_axis} {shift}] {scale}"))
+        .with("vaxis", format_args!("[{v_axis} 0] {scale}"))
         .with("rotation", 0)
         .with("lightmapscale", 16)
         .with("smoothing_groups", 0)

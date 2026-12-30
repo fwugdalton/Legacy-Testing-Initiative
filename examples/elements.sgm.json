@@ -256,6 +256,13 @@
       "facing": "north"
     },
     {
+      "kind": "lift",
+      "cell": "6 1 0",
+      "side": "down",
+      "facing": "east",
+      "height": 2
+    },
+    {
       "kind": "exit",
       "cell": "6 3 0",
       "side": "east",

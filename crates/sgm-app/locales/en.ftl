@@ -67,6 +67,13 @@ portal-open = Without buttons or catchers, it is open from the start.
 portal-all = Opens while all its buttons and catchers are active, and closes the other fixed portals of its color.
 platform-always = Without buttons or catchers, it never stops going back and forth.
 platform-all = Moves while all its buttons and catchers are active, and stops where it is when they are not.
+lift-step = Without buttons or catchers, it goes up when somebody steps on it, and down 3 seconds after they leave.
+lift-all = Rises while all its buttons and catchers are active.
+lift-height = Height it goes up
+lift-blocks = { $blocks ->
+    [one] { $blocks } block
+   *[other] { $blocks } blocks
+}
 connect-hint = Click one of the green elements to connect or disconnect it. Esc cancels.
 button-time = Time it stays down
 button-forever = Forever
@@ -94,6 +101,7 @@ element-stairs = Rising stairs
 element-blue-portal = Fixed portal: blue
 element-orange-portal = Fixed portal: orange
 element-platform = Moving platform
+element-lift = Lift
 fit-entrance = The entrance elevator needs a wall with floor in front, and solid blocks behind it: 3 wide, 3 deep and 2 high, plus the floor.
 fit-exit = The exit needs a wall with floor in front, and solid blocks behind it: 3 wide, 4 deep and 3 high, plus the floor.
 fit-door = The door needs a corridor one block wide and one block high.
@@ -104,6 +112,7 @@ fit-ball-catcher = The catcher needs a free face with a solid block behind.
 fit-stairs = The stairs need two free blocks of floor in a row, solid ground below them and one free block above.
 fit-portal = The portal needs a free face that accepts portals.
 fit-platform = The platform needs a free wall with another one across from it, at least two blocks between them, and a free block above all the way.
+fit-lift = The lift needs a free piece of floor, free blocks above it up to where it goes and one more, and solid ground below as deep as it goes up.
 fit-floor = This element needs a free floor face.
 starting-gun = Portal gun at the start
 gun-none = None

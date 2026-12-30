@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::{Element, ElementKind, StartingGun};
+use crate::element::{Element, ElementKind, StartingGun, one};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
@@ -91,6 +91,8 @@ struct PlacedElement {
     facing: Facing,
     #[serde(default, skip_serializing_if = "is_zero")]
     seconds: u8,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    height: u8,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -105,6 +107,15 @@ struct PlacedElement {
 )]
 const fn is_zero(seconds: &u8) -> bool {
     *seconds == 0
+}
+
+/// Tells whether a height does not need to be written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+const fn is_one(height: &u8) -> bool {
+    *height == one()
 }
 
 impl Level {
@@ -137,6 +148,7 @@ impl Level {
                     side,
                     facing: element.facing,
                     seconds: element.seconds,
+                    height: element.height,
                     logic: None,
                 })
                 .collect(),
@@ -189,6 +201,7 @@ impl Level {
             side,
             facing,
             seconds,
+            height,
             ..
         } in project.elements
         {
@@ -196,6 +209,7 @@ impl Level {
                 kind,
                 facing,
                 seconds,
+                height,
             };
             level.set_element(Face { cell, side }, Some(element));
         }
@@ -273,6 +287,7 @@ mod tests {
         });
         let element = Element {
             seconds: 10,
+            height: 3,
             ..Element::new(ElementKind::PedestalButton, Facing::East)
         };
         level.set_element(button, Some(element));

@@ -7,7 +7,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, Problem, Side, StartingGun, Surface,
+    Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, Problem, Side,
+    StartingGun, Surface,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -50,6 +51,8 @@ enum Action {
     Turn,
     /// Sets how long the selected buttons stay down.
     Seconds(u8),
+    /// Sets how many blocks the selected lifts go up.
+    Height(u8),
     /// Removes the selected elements.
     Delete,
     /// Waits for a click on what to connect to the selected element.
@@ -515,6 +518,9 @@ impl App {
             Action::Seconds(seconds) => {
                 self.change_elements(|element| Some(Element { seconds, ..element }));
             }
+            Action::Height(height) => {
+                self.change_elements(|element| Some(Element { height, ..element }));
+            }
             Action::Delete => self.change_elements(|_| None),
             Action::Connect => {
                 if let Some(face) = self.selected_face() {
@@ -799,7 +805,12 @@ impl App {
         let texts = &self.texts;
         let level = self.document.level();
         let face = self.selected_face()?;
-        let Element { kind, seconds, .. } = level.element(face)?;
+        let Element {
+            kind,
+            seconds,
+            height,
+            ..
+        } = level.element(face)?;
         if !kind.is_target() && !kind.is_activator() {
             return None;
         }
@@ -823,6 +834,22 @@ impl App {
                 .response
                 .labelled_by(label.id);
         }
+        if kind == ElementKind::Lift {
+            let name = |blocks| texts.with("lift-blocks", "blocks", blocks);
+            let label = ui.label(texts.get("lift-height"));
+            egui::ComboBox::from_id_salt("lift-height")
+                .selected_text(name(height))
+                .show_ui(ui, |ui| {
+                    for option in 1..=MAX_LIFT {
+                        let current = option == height;
+                        if ui.selectable_label(current, name(option)).clicked() && !current {
+                            chosen = Some(Action::Height(option));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        }
         let count = level.connected(face).count();
         ui.label(texts.with("connection-count", "count", count));
         if kind.is_target() {
@@ -833,6 +860,8 @@ impl App {
                 (ElementKind::BluePortal | ElementKind::OrangePortal, _) => "portal-all",
                 (ElementKind::Platform, 0) => "platform-always",
                 (ElementKind::Platform, _) => "platform-all",
+                (ElementKind::Lift, 0) => "lift-step",
+                (ElementKind::Lift, _) => "lift-all",
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));

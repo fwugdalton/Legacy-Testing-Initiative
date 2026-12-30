@@ -66,6 +66,13 @@ portal-open = Sin botones ni receptores, está abierto desde el principio.
 portal-all = Se abre mientras todos sus botones y receptores están activos, y cierra los demás portales fijos de su color.
 platform-always = Sin botones ni receptores, va y vuelve sin parar.
 platform-all = Se mueve mientras todos sus botones y receptores están activos, y se detiene donde esté cuando alguno deja de estarlo.
+lift-step = Sin botones ni receptores, sube cuando alguien se pone encima y baja 3 segundos después de que salga.
+lift-all = Sube mientras todos sus botones y receptores están activos.
+lift-height = Altura a la que sube
+lift-blocks = { $blocks ->
+    [one] { $blocks } bloque
+   *[other] { $blocks } bloques
+}
 connect-hint = Haz clic en uno de los elementos verdes para conectarlo o desconectarlo. Esc cancela.
 button-time = Tiempo que queda pulsado
 button-forever = Para siempre
@@ -93,6 +100,7 @@ element-stairs = Escalera móvil
 element-blue-portal = Portal fijo: azul
 element-orange-portal = Portal fijo: naranja
 element-platform = Plataforma móvil
+element-lift = Plataforma elevadora
 fit-entrance = El ascensor de entrada necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 3 de fondo y 2 de alto, más el suelo.
 fit-exit = La salida necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 4 de fondo y 3 de alto, más el suelo.
 fit-door = La puerta necesita un pasillo de un bloque de ancho y uno de alto.
@@ -103,6 +111,7 @@ fit-ball-catcher = El receptor necesita una cara libre con un bloque sólido det
 fit-stairs = La escalera necesita dos bloques de suelo libres seguidos, terreno sólido debajo y un bloque libre encima.
 fit-portal = El portal necesita una cara libre que acepte portales.
 fit-platform = La plataforma necesita una pared libre con otra enfrente, al menos dos bloques entre ellas y un bloque libre encima de todo el camino.
+fit-lift = La plataforma elevadora necesita un suelo libre, bloques libres encima hasta donde sube y uno más, y terreno sólido debajo con la misma profundidad.
 fit-floor = Este elemento necesita una cara de suelo libre.
 starting-gun = Portal gun al inicio
 gun-none = Ninguna

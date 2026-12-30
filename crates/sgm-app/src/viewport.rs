@@ -34,6 +34,9 @@ const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
 /// Color of an emancipation grid.
 const GRID_COLOR: [f32; 4] = [0.45, 0.8, 1.0, 0.3];
 
+/// Color of the pillars of the lifts.
+const PILLAR_COLOR: [f32; 4] = [0.33, 0.35, 0.38, 1.0];
+
 /// Colors of the lines of lights: blue, as in the game before the button is
 /// pressed, and orange for the ones of the selected element.
 const LIGHT_COLORS: [[f32; 4]; 2] = [[0.05, 0.6, 0.9, 1.0], [1.0, 0.5, 0.05, 1.0]];
@@ -709,7 +712,7 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
 }
 
 /// Draws what has no model: the player, the portals, the field of the emancipation
-/// grids, the beams of the platforms, and every other element if the models of the game are not available.
+/// grids, the beams and the glass of the platforms, and every other element if the models of the game are not available.
 fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     for (face, element) in level.elements() {
@@ -736,6 +739,16 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             for corners in [beam, glass] {
                 vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
             }
+        }
+        if element.kind == ElementKind::Lift {
+            let [_, top] = sgm_render::element_box(face, element);
+            let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
+            vertices.extend(sgm_render::solid_box(glass, GRID_COLOR));
+            let foot = sgm_render::center(face);
+            let half = Vec3::new(0.125, 0.125, 0.0);
+            let height = Vec3::Z * (top.z - foot.z - 0.08);
+            let pillar = [foot - half, foot + half + height];
+            vertices.extend(sgm_render::solid_box(pillar, PILLAR_COLOR));
         }
         let is_player = element.kind == ElementKind::Start;
         if has_models && !is_player {

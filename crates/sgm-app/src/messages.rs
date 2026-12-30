@@ -45,6 +45,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::BluePortal => "element-blue-portal",
         ElementKind::OrangePortal => "element-orange-portal",
         ElementKind::Platform => "element-platform",
+        ElementKind::Lift => "element-lift",
     }
 }
 
@@ -61,6 +62,7 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Stairs => "fit-stairs",
         ElementKind::BluePortal | ElementKind::OrangePortal => "fit-portal",
         ElementKind::Platform => "fit-platform",
+        ElementKind::Lift => "fit-lift",
         _ => "fit-floor",
     }
 }

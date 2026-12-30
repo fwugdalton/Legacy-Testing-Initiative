@@ -7,8 +7,8 @@
 //! and `testchmb_a_13` for the pedestal button, and `testchmb_a_10` for the
 //! emancipation grid. The launcher and the catcher of energy balls come from
 //! `testchmb_a_04` and `testchmb_a_08`, the stairs from `testchmb_a_09`, and the
-//! fixed portals from `testchmb_a_00` and `testchmb_a_01`, and the platforms from
-//! `testchmb_a_04`.
+//! fixed portals from `testchmb_a_00` and `testchmb_a_01`, the platforms from
+//! `testchmb_a_04`, and the lifts from `testchmb_a_03` and `testchmb_a_13`.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -262,7 +262,9 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         | (_, ElementKind::PedestalButton)
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
         | (_, ElementKind::BluePortal | ElementKind::OrangePortal)
-        | (_, ElementKind::EmancipationGrid | ElementKind::Stairs) => element.facing.yaw(),
+        | (_, ElementKind::EmancipationGrid | ElementKind::Stairs | ElementKind::Lift) => {
+            element.facing.yaw()
+        }
         _ => Facing::East.yaw(),
     }
 }
@@ -320,6 +322,11 @@ impl Builder<'_> {
             self.obey_portal(buttons);
         } else if element.kind == ElementKind::Platform {
             self.obey_platform(buttons);
+        } else if element.kind == ElementKind::Lift {
+            // Without buttons, it goes up when somebody steps on it.
+            if !buttons.is_empty() {
+                self.obey(buttons, &["piston"], ["Close", "Open"]);
+            }
         } else if element.kind.is_target() {
             self.obey(buttons, &LEAVES, ["Open", "Close"]);
         }
@@ -344,6 +351,7 @@ impl Builder<'_> {
             ElementKind::BluePortal => self.portal(false),
             ElementKind::OrangePortal => self.portal(true),
             ElementKind::Platform => self.platform(),
+            ElementKind::Lift => self.lift(element.height, buttons.is_empty()),
         }
     }
 
@@ -1441,6 +1449,58 @@ impl Builder<'_> {
                 outputs.push(output("OnPass", &train, "Stop", 0));
             }
             self.add(connect(node, outputs));
+        }
+    }
+
+    /// Platform on a piston, which rests on the floor and goes up some blocks.
+    fn lift(&mut self, blocks: u8, reacts_to_weight: bool) {
+        let half = BLOCK_SIZE / 2;
+        // As with the stairs, the tools see it up, with the glass level with the
+        // higher floor.
+        let top = i32::from(blocks) * BLOCK_SIZE;
+        let base = top - 8;
+        let mut pillar = [[-16, -16, -8], [16, 16, base]];
+        let mut glass = [[-half, -half, top - 4], [half, half, top]];
+        for area in [&mut pillar, &mut glass] {
+            *area = self.area(area[0], area[1]);
+        }
+        let mut piece = Brush::plain(glass[0], glass[1], material::NODRAW);
+        piece.sides[4] = material::GLASS;
+        piece.sides[5] = material::GLASS;
+        let solids = [Brush::plain(pillar[0], pillar[1], material::PILLAR), piece]
+            .map(|brush| solid(&brush, self.ids));
+        let piston = self.name("piston");
+        let node = self
+            .point("func_door", [0, 0, top / 2])
+            .with("targetname", &piston)
+            // Down, starting there, until the model is on the floor. The distance is
+            // the height of the whole thing without the lip and two more units,
+            // which the engine takes from every door.
+            .with("movedir", "90 0 0")
+            .with("spawnflags", 1)
+            .with("lip", 14)
+            .with("speed", 20)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("noise1", "apc_engine_start")
+            .with("noise2", "apc_engine_stop")
+            .with_children(solids);
+        self.add(node);
+        // The rails of the model are at the sides of the way out.
+        let path = "models/props/lift_platform.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, [0, 0, base], [0, 90, 0])
+            .with("parentname", &piston);
+        self.add(node);
+        if reacts_to_weight {
+            let area = [[-56, -56, top], [56, 56, top + 92]];
+            let outputs = vec![
+                output("OnTrigger", &piston, "Close", 0),
+                output("OnEndTouch", &piston, "Open", 3),
+            ];
+            let settings = |node: Node| node.with("parentname", &piston).with("wait", 1);
+            // Only people.
+            self.trigger("trigger_multiple", area, 1, settings, outputs);
         }
     }
 

@@ -172,8 +172,10 @@ impl Level {
             }
             // One sees from afar whether these are open or move.
             Some(element)
-                if matches!(element.kind, ElementKind::Stairs | ElementKind::Platform)
-                    || element.kind.is_portal() =>
+                if matches!(
+                    element.kind,
+                    ElementKind::Stairs | ElementKind::Platform | ElementKind::Lift
+                ) || element.kind.is_portal() =>
             {
                 return BTreeMap::new();
             }

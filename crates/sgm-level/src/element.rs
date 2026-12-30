@@ -53,6 +53,9 @@ pub enum ElementKind {
     /// Platform that goes back and forth between a wall and the one across from it,
     /// level with the floor of the block above.
     Platform,
+    /// Piston with a platform on top, which goes up to a higher floor. One leaves it
+    /// the way it faces.
+    Lift,
 }
 
 /// Portal gun the player has at the start.
@@ -80,6 +83,14 @@ pub struct Element {
     /// other elements.
     #[serde(default)]
     pub seconds: u8,
+    /// How many blocks a lift goes up. Ignored by the other elements.
+    #[serde(default = "one")]
+    pub height: u8,
+}
+
+/// Height of a lift in files that say nothing about it.
+pub(crate) const fn one() -> u8 {
+    1
 }
 
 impl Element {
@@ -90,6 +101,7 @@ impl Element {
             kind,
             facing,
             seconds: 0,
+            height: 1,
         }
     }
 
@@ -111,6 +123,15 @@ impl Element {
                     [first, first.neighbor(Side::Down)]
                 });
                 return (pit.collect(), Vec::new());
+            }
+            ElementKind::Lift => {
+                // The piston is there while the lift is down.
+                let below = |depth| Cell {
+                    z: face.cell.z.saturating_sub(depth),
+                    ..face.cell
+                };
+                let hole = (1..=i32::from(self.height)).map(below);
+                return (hole.collect(), Vec::new());
             }
             ElementKind::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
             _ => return (Vec::new(), Vec::new()),
@@ -139,7 +160,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -158,6 +179,7 @@ impl ElementKind {
         Self::BluePortal,
         Self::OrangePortal,
         Self::Platform,
+        Self::Lift,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -194,6 +216,9 @@ impl ElementKind {
         }
     }
 }
+
+/// Highest a lift goes, in blocks. It is slow, so more would take too long.
+pub const MAX_LIFT: u8 = 4;
 
 /// The two pieces of floor that become stairs.
 fn stairs(face: Face, facing: Facing) -> [Face; 2] {
@@ -268,6 +293,17 @@ impl Level {
         faces
     }
 
+    /// The way to a floor that is some blocks higher, right beside this one.
+    fn ledge(&self, face: Face, height: u8) -> Option<Facing> {
+        [Facing::East, Facing::North, Facing::West, Facing::South]
+            .into_iter()
+            .find(|facing| {
+                let mut cell = face.cell.neighbor(facing.side());
+                cell.z = cell.z.saturating_add(i32::from(height));
+                self.is_open(cell) && !self.is_open(cell.neighbor(Side::Down))
+            })
+    }
+
     /// A new element for this face, looking the way it usually makes sense
     /// there.
     #[must_use]
@@ -276,6 +312,18 @@ impl Level {
             self.grid(face, *facing)
                 .map_or(usize::MAX, |cells| cells.len())
         };
+        if kind == ElementKind::Lift {
+            // Goes up to the first floor there is.
+            let mut lifts = (1..=MAX_LIFT).filter_map(|height| {
+                let facing = self.ledge(face, height)?;
+                let lift = Element {
+                    height,
+                    ..Element::new(kind, facing)
+                };
+                self.has_room(face, lift).then_some(lift)
+            });
+            return lifts.next().unwrap_or(Element::new(kind, Facing::East));
+        }
         let every = [Facing::East, Facing::North, Facing::West, Facing::South];
         let facing = match kind {
             // Goes up to a higher floor if there is one.
@@ -326,6 +374,14 @@ impl Level {
                     // People go up to the height of the next block.
                     self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
                 }),
+                ElementKind::Lift => {
+                    element.height > 0
+                        && (1..=i32::from(element.height)).all(|up| {
+                            // The last one is for the people on it.
+                            let z = face.cell.z.saturating_add(up);
+                            self.is_open(Cell { z, ..face.cell })
+                        })
+                }
                 ElementKind::Platform => {
                     // One block would leave it nowhere to go.
                     let last = self.across_from(face).cell;
@@ -602,6 +658,24 @@ mod tests {
             level.misplaced(),
             [(face(3, 0, 0, Side::Down), ElementKind::Stairs)]
         );
+    }
+
+    #[test]
+    fn lifts_go_up_to_the_first_floor_beside_them() {
+        let mut level = Level::room("test", [3, 3, 4]);
+        for z in 0..2 {
+            level.close_cell(Cell::new(1, 2, z));
+        }
+        let floor = face(1, 1, 0, Side::Down);
+        let lift = level.suited(floor, ElementKind::Lift);
+        assert_eq!((lift.height, lift.facing), (2, Facing::North));
+        assert!(level.place(floor, lift));
+        // There has to be room for people up there, and for the piston below.
+        level.close_cell(Cell::new(1, 1, 2));
+        assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
+        level.open_cell(Cell::new(1, 1, 2));
+        level.open_cell(Cell::new(1, 1, -2));
+        assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
     }
 
     #[test]

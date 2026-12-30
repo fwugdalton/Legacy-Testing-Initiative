@@ -1469,10 +1469,7 @@ impl Builder<'_> {
         self.dig([-half, -half, -lamp], [half, half, 0]);
         let mut pieces = vec![
             // Fixed pillar where the one that moves hides.
-            (
-                [[-20, -20, -lamp], [20, 20, -pillar]],
-                material::PILLAR_GLOW,
-            ),
+            ([[-20, -20, -lamp], [20, 20, -pillar]], material::PIT_GLOW),
             ([[-half, -half, -16], [half, half, -15]], material::GRATE),
             (
                 [[-half, -half, -lamp], [half, half, 1 - lamp]],
@@ -1481,8 +1478,7 @@ impl Builder<'_> {
         ];
         for (low, high, material) in [
             (-16, 0, material::PIT_FRAME),
-            (-BLOCK_SIZE, -16, material::PIT_WALL),
-            (-lamp, -BLOCK_SIZE, material::PIT_GLOW),
+            (-lamp, -16, material::PIT_GLOW),
         ] {
             for end in [-half, half - 1] {
                 pieces.push(([[end, -half, low], [end + 1, half, high]], material));
@@ -1491,7 +1487,11 @@ impl Builder<'_> {
         }
         let solids = pieces.into_iter().map(|([a, b], material)| {
             let [min, max] = self.area(a, b);
-            solid(&Brush::plain(min, max, material), self.ids)
+            let mut brush = Brush::plain(min, max, material);
+            if material == material::PIT_GLOW {
+                brush.sides[4] = material::PLATE;
+            }
+            solid(&brush, self.ids)
         });
         let solids = solids.collect();
         self.detail(solids);
@@ -1532,13 +1532,14 @@ impl Builder<'_> {
         let node = self
             .point("func_door", [0, 0, top / 2])
             .with("targetname", &piston)
-            // Down, starting there, until it covers the pit. It stays one unit above
-            // the floor, whose edge is under it. The distance is the height of the
-            // whole thing without the lip and two more units, which the engine takes
-            // from every door.
+            // Down, starting there, until it covers the pit. The edge of the floor is
+            // under it, so the glass stays one unit above, and the concrete rests
+            // there and shows its stripes. The distance is the height of the whole
+            // thing without the lip and two more units, which the engine takes from
+            // every door.
             .with("movedir", "90 0 0")
             .with("spawnflags", 1)
-            .with("lip", pit - 1)
+            .with("lip", pit - 2 + if element.concrete { 8 } else { 1 })
             .with("speed", 20)
             .with("wait", -1)
             .with("dmg", 0)

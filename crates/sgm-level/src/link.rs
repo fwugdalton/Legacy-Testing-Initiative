@@ -25,7 +25,11 @@ impl ElementKind {
     pub const fn is_activator(self) -> bool {
         matches!(
             self,
-            Self::FloorButton | Self::PedestalButton | Self::BallCatcher | Self::Incinerator
+            Self::FloorButton
+                | Self::PedestalButton
+                | Self::BallCatcher
+                | Self::Incinerator
+                | Self::Countdown
         )
     }
 
@@ -42,6 +46,7 @@ impl ElementKind {
                 | Self::Panel
                 | Self::Incinerator
                 | Self::RocketTurret
+                | Self::Countdown
         ) || self.is_portal()
     }
 }

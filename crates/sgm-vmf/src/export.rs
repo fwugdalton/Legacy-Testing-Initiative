@@ -98,6 +98,8 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
             overlays.extend(pictures.map(|sign| lights::picture(sign, &brushes, &mut ids)));
         } else if element.kind == ElementKind::ExitSign {
             overlays.extend(lights::exit_sign(face, &signs, &mut ids));
+        } else if element.kind == ElementKind::Countdown {
+            overlays.extend(lights::countdown(&names[&face], &signs, &mut ids));
         }
     }
 

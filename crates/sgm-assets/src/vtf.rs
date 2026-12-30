@@ -65,10 +65,11 @@ impl Format {
     }
 }
 
-/// Decodes the first frame at its full size.
+/// Decodes one frame at its full size. The first one is 0.
 ///
-/// Returns `None` for damaged files and for formats we do not know.
-pub fn decode(file: &[u8]) -> Option<Image> {
+/// Returns `None` for damaged files, for formats we do not know and for frames the
+/// file does not have.
+pub fn decode(file: &[u8], frame: usize) -> Option<Image> {
     let mut reader = Reader::at(file, 0);
     if reader.take(4)? != b"VTF\0" || reader.u32()? != 7 {
         return None;
@@ -78,7 +79,7 @@ pub fn decode(file: &[u8]) -> Option<Image> {
     let width = usize::from(reader.u16()?);
     let height = usize::from(reader.u16()?);
     let flags = reader.u32()?;
-    let frames = usize::from(reader.u16()?);
+    let frames = usize::from(reader.u16()?).max(1);
     let format = Format::from_id(Reader::at(file, 52).u32()?)?;
     reader = Reader::at(file, 56);
     let mips = u32::from(reader.u8()?);
@@ -86,7 +87,11 @@ pub fn decode(file: &[u8]) -> Option<Image> {
     let small_width = usize::from(reader.u8()?);
     let small_height = usize::from(reader.u8()?);
     let sizes = 1..=MAX_SIZE;
-    if !sizes.contains(&width) || !sizes.contains(&height) || flags & FLAG_ENVMAP != 0 {
+    if !sizes.contains(&width)
+        || !sizes.contains(&height)
+        || flags & FLAG_ENVMAP != 0
+        || frame >= frames
+    {
         return None;
     }
 
@@ -114,9 +119,11 @@ pub fn decode(file: &[u8]) -> Option<Image> {
     let mut offset = images;
     for level in 1..mips.min(16) {
         let bytes = format.bytes((width >> level).max(1), (height >> level).max(1))?;
-        offset = offset.checked_add(bytes.checked_mul(frames.max(1))?)?;
+        offset = offset.checked_add(bytes.checked_mul(frames)?)?;
     }
-    let data = Reader::at(file, offset).take(format.bytes(width, height)?)?;
+    let bytes = format.bytes(width, height)?;
+    let offset = offset.checked_add(bytes.checked_mul(frame)?)?;
+    let data = Reader::at(file, offset).take(bytes)?;
     let rgba = match format {
         Format::Plain { size, channels } => data
             .chunks_exact(size)
@@ -219,6 +226,11 @@ fn low_byte(value: u16) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Decodes the first frame.
+    fn decode(file: &[u8]) -> Option<Image> {
+        super::decode(file, 0)
+    }
 
     /// Builds a texture of version 7.2 with the given main image and no
     /// reduced versions.

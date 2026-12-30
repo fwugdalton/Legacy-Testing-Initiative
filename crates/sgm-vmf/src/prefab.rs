@@ -24,6 +24,7 @@ use sgm_level::{
 use crate::brush::Brush;
 use crate::export::{Ids, entity, prism, side_node, side_points, solid};
 use crate::keyvalues::Node;
+use crate::lights::{DIGITS, first_frames};
 use crate::material;
 
 /// Start of the name of every cube, so that one filter recognizes them all.
@@ -754,6 +755,11 @@ impl Builder<'_> {
             let delay = i32::from(buttons.is_empty());
             let on = format!("{rocket},Enable,,{delay},-1");
             self.listen(buttons, &[on], &[format!("{rocket},Disable,,0,-1")]);
+        } else if element.kind == ElementKind::Countdown {
+            // Goes on to the end, whatever happens to the buttons.
+            let delay = i32::from(buttons.is_empty());
+            let on = format!("{},Trigger,,{delay},-1", self.name("start"));
+            self.listen(buttons, &[on], &[]);
         } else if element.kind == ElementKind::Lift {
             // Without buttons, it goes up when somebody steps on it.
             if !buttons.is_empty() {
@@ -790,6 +796,7 @@ impl Builder<'_> {
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate | ElementKind::Catwalk => {}
             ElementKind::Ramp => self.ramp(),
             ElementKind::ChamberSign => self.chamber_sign(element.number),
+            ElementKind::Countdown => self.countdown(element),
             // These need the solids of the world.
             ElementKind::ExitSign | ElementKind::Picture => {}
             ElementKind::Incinerator => self.incinerator(),
@@ -2420,6 +2427,91 @@ impl Builder<'_> {
             .with("angles", format_args!("0 {yaw} 0"))
             .with("spawnflags", 1);
         self.add(node);
+    }
+
+    /// Clock that counts down once. When it gets to zero, it opens what is connected
+    /// to it, for good. Its digits are written with the signs.
+    fn countdown(&mut self, element: Element) {
+        let node = self
+            .model(
+                "prop_dynamic",
+                "models/props/clock.mdl",
+                0,
+                [0, 0, 64],
+                [-90, 0, 0],
+            )
+            .with("disableshadows", 1);
+        self.add(node);
+        self.state();
+        self.sound("tick", "Portal.room1_TickTock", [-8, 0, 64]);
+
+        // The game changes the slow digits through one entity, and moves the images of
+        // the fast ones through another.
+        let [minutes, seconds, centiseconds, milliseconds] = DIGITS.map(|(part, material)| {
+            let (digits, control) = (self.name(part), self.name(&format!("{part}_control")));
+            let node = if let "minutes" | "seconds" = part {
+                self.point("env_texturetoggle", [-16, 0, 64])
+                    .with("target", digits)
+            } else {
+                self.point("material_modify_control", [-16, 0, 64])
+                    .with("parentname", digits)
+                    .with("materialName", material.to_lowercase())
+                    .with("materialVar", "$frame")
+            };
+            self.add(node.with("targetname", &control));
+            control
+        });
+        let show = |event, control: &str, input: &str, frame: usize, delay| {
+            output(event, control, &format!("{input},{frame}"), delay)
+        };
+        let [first_minutes, first_seconds, zero, last] = first_frames(element);
+        let still = |event| {
+            [
+                show(event, &centiseconds, "SetMaterialVar", zero, 0),
+                show(event, &milliseconds, "SetMaterialVar", last, 0),
+            ]
+        };
+        let index = "SetTextureIndex";
+        let mut before = vec![
+            show("OnMapSpawn", &minutes, index, first_minutes, 0),
+            show("OnMapSpawn", &seconds, index, first_seconds, 0),
+        ];
+        before.extend(still("OnMapSpawn"));
+        let node = self.point("logic_auto", [-16, 0, 72]).with("spawnflags", 1);
+        self.add(connect(node, before));
+
+        let (start, end) = (self.name("start"), self.name("end"));
+        let length = i32::from(element.countdown());
+        let mut steps = vec![
+            // Only once.
+            output("OnTrigger", &start, "Disable", 0),
+            show("OnTrigger", &minutes, index, 1, 0),
+            output("OnTrigger", &milliseconds, "StartFloatLerp,0 9 .1 1", 0),
+            output("OnTrigger", &end, "Trigger", length),
+        ];
+        for second in 0..length {
+            let left = (length - 1 - second) as usize;
+            steps.extend([
+                show("OnTrigger", &seconds, index, zero - left, second),
+                output(
+                    "OnTrigger",
+                    &centiseconds,
+                    "StartFloatLerp,0 59 1 0",
+                    second,
+                ),
+                output("OnTrigger", &self.name("tick"), "PlaySound", second),
+            ]);
+        }
+        let node = self
+            .point("logic_relay", [-16, 0, 80])
+            .with("targetname", &start);
+        self.add(connect(node, steps));
+        let mut done: Vec<_> = self.turn("OnTrigger", true).into();
+        done.extend(still("OnTrigger"));
+        let node = self
+            .point("logic_relay", [-16, 0, 88])
+            .with("targetname", &end);
+        self.add(connect(node, done));
     }
 
     /// Sign that turns on when somebody comes near.

@@ -1,12 +1,15 @@
 //! Textures and models of the game, ready for the renderer.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use sgm_assets::{AssetError, GameFiles, Image, ModelVertex};
 use sgm_compile::PortalInstall;
 use sgm_level::{Cell, Element, ElementKind, Face, Facing, Level, Light, Picture, Side};
 use sgm_render::SurfaceVertex;
-use sgm_vmf::Model;
+use sgm_vmf::{Model, Sign};
+
+use crate::app::SECONDS;
 
 /// A model, as meshes with the position of their material in the list of images.
 type Meshes = Vec<(u32, Vec<ModelVertex>)>;
@@ -17,8 +20,9 @@ pub struct Library {
     pub images: Vec<Image>,
     /// Models by path and skin.
     models: HashMap<(&'static str, usize), Meshes>,
-    /// Position of the materials of the signs in the list of images.
-    signs: HashMap<&'static str, u32>,
+    /// Position of the materials of the signs in the list of images, with the image
+    /// each one shows.
+    signs: HashMap<(&'static str, usize), u32>,
 }
 
 impl Library {
@@ -29,15 +33,25 @@ impl Library {
         for (surface, side) in sgm_vmf::SURFACE_MATERIALS {
             images.push(files.texture(sgm_vmf::material_name(surface, side))?);
         }
+        // Any face will do, because only the names of what is on it matter here.
+        let face = Face {
+            cell: Cell::new(0, 0, 0),
+            side: Side::Down,
+        };
         let mut signs = HashMap::new();
         let pictures = Picture::ALL.map(sgm_vmf::picture_material);
-        for material in [sgm_vmf::SIGN]
-            .into_iter()
-            .chain(sgm_vmf::EXIT_SIGN)
-            .chain(pictures)
-        {
-            signs.insert(material, u32::try_from(images.len()).unwrap_or(0));
-            images.push(files.texture(material)?);
+        let still = [sgm_vmf::SIGN].into_iter().chain(sgm_vmf::EXIT_SIGN);
+        let still = still.chain(pictures).map(|material| (material, 0));
+        let clocks = SECONDS.into_iter().flat_map(|seconds| {
+            let clock = Element::new(ElementKind::Countdown, Facing::East);
+            let signs = sgm_vmf::signs(face, Element { seconds, ..clock });
+            signs.into_iter().map(|sign| (sign.material, sign.frame))
+        });
+        for (material, frame) in still.chain(clocks) {
+            if let Entry::Vacant(entry) = signs.entry((material, frame)) {
+                entry.insert(u32::try_from(images.len()).unwrap_or(0));
+                images.push(files.texture_frame(material, frame)?);
+            }
         }
         let mut library = Self {
             images,
@@ -45,12 +59,7 @@ impl Library {
             signs,
         };
         let mut known = HashMap::new();
-        // Any face will do, because only the names of the models matter here.
         let level = Level::room("", [1, 1, 1]);
-        let face = Face {
-            cell: Cell::new(0, 0, 0),
-            side: Side::Down,
-        };
         let place = Light {
             side: Side::East,
             min: [0; 3],
@@ -103,7 +112,7 @@ impl Library {
             vertices.extend(self.model(&sgm_vmf::exit_frame(face)));
         }
         for sign in sgm_vmf::signs(face, element) {
-            vertices.extend(self.square(&sign.place, sign.up, sign.depth, sign.material));
+            vertices.extend(self.square(&sign));
         }
         vertices
     }
@@ -111,14 +120,25 @@ impl Library {
     /// Triangles of a sign beside a door, with its frame.
     pub fn sign(&self, place: &Light) -> Vec<SurfaceVertex> {
         let mut vertices = self.model(&sgm_vmf::sign_frame(place));
-        vertices.extend(self.square(place, Side::Up, sgm_vmf::SIGN_DEPTH, sgm_vmf::SIGN));
+        vertices.extend(self.square(&Sign {
+            place: *place,
+            up: Side::Up,
+            depth: sgm_vmf::SIGN_DEPTH,
+            material: sgm_vmf::SIGN,
+            frame: 0,
+        }));
         vertices
     }
 
     /// Triangles of what a sign shows.
-    fn square(&self, place: &Light, up: Side, depth: i32, material: &str) -> [SurfaceVertex; 6] {
-        let index = self.signs.get(material).copied().unwrap_or(0);
-        sgm_render::sign(place, up, depth, index)
+    fn square(&self, sign: &Sign) -> [SurfaceVertex; 6] {
+        let index = self.signs.get(&(sign.material, sign.frame));
+        sgm_render::sign(
+            &sign.place,
+            sign.up,
+            sign.depth,
+            index.copied().unwrap_or(0),
+        )
     }
 
     /// Triangles of a model.

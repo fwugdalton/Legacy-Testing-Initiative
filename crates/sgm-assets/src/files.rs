@@ -104,12 +104,21 @@ impl GameFiles {
     ///
     /// Fails if the material or its texture is missing or not supported.
     pub fn texture(&self, material: &str) -> Result<Image, AssetError> {
+        self.texture_frame(material, 0)
+    }
+
+    /// Like [`GameFiles::texture`], for one frame of an animated texture.
+    ///
+    /// # Errors
+    ///
+    /// Also fails if the texture does not have that frame.
+    pub fn texture_frame(&self, material: &str, frame: usize) -> Result<Image, AssetError> {
         let found = self.material(material)?;
         let name = found
             .base_texture
             .ok_or_else(|| AssetError::Unsupported(material.to_owned()))?;
         let path = format!("materials/{name}.vtf");
-        let image = vtf::decode(&self.read(&path)?);
+        let image = vtf::decode(&self.read(&path)?, frame);
         let mut image = image.ok_or(AssetError::Unsupported(path))?;
         if !found.see_through {
             image.rgba.chunks_mut(4).for_each(|pixel| pixel[3] = 255);

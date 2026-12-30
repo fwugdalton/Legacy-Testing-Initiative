@@ -24,16 +24,19 @@ const SIGN_EDGE: &str = "SIGNAGE/SIGNAGE_BORDER";
 /// How far a sign stands out from the wall.
 pub const SIGN_DEPTH: i32 = 4;
 
-/// Pixels of the texture of a sign for each unit.
-const SIGN_PIXELS: i32 = 4;
+/// Width and height of the texture of a sign, in pixels.
+const SIGN_PIXELS: i32 = 128;
+
+/// How far the digits of a countdown stand out from the wall.
+const CLOCK_DEPTH: i32 = 5;
 
 /// Edge of the square a picture or a sign takes.
 const SIGN_SIZE: i32 = 32;
 
 /// Something flat to look at, for showing it outside the game.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sign {
-    /// Square it takes on its surface.
+    /// Area it takes on its surface.
     pub place: Light,
     /// Where its top is.
     pub up: Side,
@@ -41,6 +44,29 @@ pub struct Sign {
     pub depth: i32,
     /// What it shows.
     pub material: &'static str,
+    /// Which image of an animated material it shows.
+    pub frame: usize,
+}
+
+/// Parts of a countdown that change, from left to right: name and material.
+pub const DIGITS: [(&str, &str); 4] = [
+    ("minutes", "SIGNAGE/CLOCK/CLOCK_MINUTES"),
+    ("seconds", "SIGNAGE/CLOCK/CLOCK_SECONDS"),
+    ("centiseconds", "SIGNAGE/CLOCK/CLOCK_CENTISECONDS"),
+    ("milliseconds", "SIGNAGE/CLOCK/CLOCK_MILLISECONDS"),
+];
+
+/// Material of what separates the digits of a countdown.
+const DOTS: &str = "SIGNAGE/CLOCK/CLOCK_DOTS";
+
+/// Images of the parts of a countdown before it starts. They go down, so the last
+/// image of each material is zero.
+#[must_use]
+pub fn first_frames(element: Element) -> [usize; 4] {
+    match element.countdown() {
+        60 => [0, 59, 59, 9],
+        seconds => [1, 59 - usize::from(seconds), 59, 9],
+    }
 }
 
 /// Material of a picture.
@@ -80,8 +106,14 @@ fn right_of(side: Side, up: Side) -> [i32; 3] {
     [b * z - c * y, c * x - a * z, a * y - b * x]
 }
 
-/// Square in the middle of a face, moved some units to the right.
+/// Square of a sign, moved some units to the right.
 fn square(face: Face, moved: i32) -> Light {
+    area(face, moved, [SIGN_SIZE; 2])
+}
+
+/// Area in the middle of a face, moved some units to the right, with a width and a
+/// height.
+fn area(face: Face, moved: i32, [width, height]: [i32; 2]) -> Light {
     let Cell { x, y, z } = face.cell;
     let right = right_of(face.side, Side::Up);
     let normal = face.side.normal();
@@ -89,8 +121,9 @@ fn square(face: Face, moved: i32) -> Light {
     let middle = [0, 1, 2].map(|axis| {
         [x, y, z][axis] * BLOCK_SIZE + half + normal[axis] * half + right[axis] * moved
     });
+    let size = [width, width, if normal[2] == 0 { height } else { width }];
     let part = |sign: i32| {
-        [0, 1, 2].map(|axis| middle[axis] + sign * SIGN_SIZE / 2 * (1 - normal[axis].abs()))
+        [0, 1, 2].map(|axis| middle[axis] + sign * size[axis] / 2 * (1 - normal[axis].abs()))
     };
     Light {
         side: face.side,
@@ -100,7 +133,8 @@ fn square(face: Face, moved: i32) -> Light {
     }
 }
 
-/// What the pictures and the exit signs show, and where.
+/// What the pictures, the exit signs and the countdowns show, and where. A
+/// countdown has its digits first, in the order of [`DIGITS`].
 #[must_use]
 pub fn signs(face: Face, element: Element) -> Vec<Sign> {
     let up = element.edge(face);
@@ -110,6 +144,7 @@ pub fn signs(face: Face, element: Element) -> Vec<Sign> {
             up,
             depth: 0,
             material: picture_material(element.picture),
+            frame: 0,
         }],
         ElementKind::ExitSign => [(-18, up), (18, Side::Up)]
             .into_iter()
@@ -119,8 +154,25 @@ pub fn signs(face: Face, element: Element) -> Vec<Sign> {
                 up,
                 depth: SIGN_DEPTH,
                 material,
+                frame: 0,
             })
             .collect(),
+        ElementKind::Countdown => {
+            // As in testchmb_a_00.
+            let part = |moved, size, material, frame| Sign {
+                place: area(face, moved, size),
+                up: Side::Up,
+                depth: CLOCK_DEPTH,
+                material,
+                frame,
+            };
+            let digits = [-18, -6, 6, 18].into_iter().zip(DIGITS);
+            let digits = digits.zip(first_frames(element));
+            digits
+                .map(|((moved, (_, material)), frame)| part(moved, [10; 2], material, frame))
+                .chain([-12, 0, 12].map(|moved| part(moved, [2, 10], DOTS, 0)))
+                .collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -220,6 +272,18 @@ pub fn exit_sign(face: Face, signs: &[Sign], ids: &mut Ids) -> [Node; 2] {
     [detail(solids, ids), frame_node(&exit_frame(face), ids)]
 }
 
+/// Writes what a countdown shows, given by its signs. The digits have names that
+/// begin with `prefix`, so that they can change.
+pub fn countdown(prefix: &str, signs: &[Sign], ids: &mut Ids) -> Vec<Node> {
+    let (digits, dots) = signs.split_at(DIGITS.len().min(signs.len()));
+    let dots = dots.iter().map(|sign| square_solid(sign, ids)).collect();
+    let mut nodes = vec![detail(dots, ids)];
+    for (sign, (name, _)) in digits.iter().zip(DIGITS) {
+        nodes.push(changing(sign, &format!("{prefix}_{name}"), ids));
+    }
+    nodes
+}
+
 /// Frame around an exit sign.
 #[must_use]
 pub fn exit_frame(face: Face) -> Model {
@@ -262,23 +326,32 @@ pub fn sign_frame(place: &Light) -> Model {
 /// Writes a sign and its frame. It has the name of the line, so that both change
 /// together.
 pub fn sign(place: &Light, name: &str, ids: &mut Ids) -> [Node; 2] {
-    let middle = [0, 1, 2].map(|axis| i32::midpoint(place.min[axis], place.max[axis]));
-    let node = entity("func_brush", middle, ids)
-        .with("targetname", name)
-        .with("StartDisabled", 0)
-        .with("Solidity", 0)
-        .with("spawnflags", 2);
     let sign = Sign {
         place: *place,
         up: Side::Up,
         depth: SIGN_DEPTH,
         material: SIGN,
+        frame: 0,
     };
-    let node = node.with_children([square_solid(&sign, ids)]);
-    [node, frame_node(&sign_frame(place), ids)]
+    [
+        changing(&sign, name, ids),
+        frame_node(&sign_frame(place), ids),
+    ]
 }
 
-/// Writes the solid square of a sign that is on a wall.
+/// Writes a sign that other entities can change.
+fn changing(sign: &Sign, name: &str, ids: &mut Ids) -> Node {
+    let Light { min, max, .. } = sign.place;
+    let middle = [0, 1, 2].map(|axis| i32::midpoint(min[axis], max[axis]));
+    let node = entity("func_brush", middle, ids)
+        .with("targetname", name)
+        .with("StartDisabled", 0)
+        .with("Solidity", 0)
+        .with("spawnflags", 2);
+    node.with_children([square_solid(sign, ids)])
+}
+
+/// Writes the solid of a sign that is on a wall.
 fn square_solid(sign: &Sign, ids: &mut Ids) -> Node {
     let place = &sign.place;
     let front = place.side.opposite();
@@ -294,7 +367,7 @@ fn square_solid(sign: &Sign, ids: &mut Ids) -> Node {
     let sides = Side::ALL.map(|side| {
         let points = side_points(&brush, side);
         if side == front {
-            let [u, v] = sign_axes(place, sign.up);
+            let [u, v] = sign_axes(place, sign.up, sign.material);
             side_node(points, side, sign.material, ids)
                 .replace("uaxis", u)
                 .replace("vaxis", v)
@@ -309,14 +382,19 @@ fn square_solid(sign: &Sign, ids: &mut Ids) -> Node {
 
 /// Position of the texture on the front of a sign, given where its top is: it goes
 /// from left to right for who looks at the wall, and from top to bottom.
-fn sign_axes(place: &Light, up: Side) -> [String; 2] {
-    let size = SIGN_SIZE * SIGN_PIXELS;
-    let scale = material::TEXTURE_SCALE;
-    [right_of(place.side, up), up.opposite().normal()].map(|axis| {
+fn sign_axes(place: &Light, up: Side, material: &str) -> [String; 2] {
+    let width = if material == DOTS { 16 } else { SIGN_PIXELS };
+    let axes = [
+        (right_of(place.side, up), width),
+        (up.opposite().normal(), SIGN_PIXELS),
+    ];
+    axes.map(|(axis, pixels)| {
         // It starts at the edge with the smallest value along that direction.
         let along = |corner: [i32; 3]| -> i32 { (0..3).map(|i| corner[i] * axis[i]).sum() };
-        let start = along(place.min).min(along(place.max));
-        let shift = (-start * SIGN_PIXELS).rem_euclid(size);
+        let (a, b) = (along(place.min), along(place.max));
+        let size = (a - b).abs();
+        let shift = f64::from((-a.min(b)).rem_euclid(size) * pixels) / f64::from(size);
+        let scale = f64::from(size) / f64::from(pixels);
         let [x, y, z] = axis;
         format!("[{x} {y} {z} {shift}] {scale}")
     })
@@ -356,7 +434,7 @@ mod tests {
             axis: None,
         };
         // The left edge, at 300, and the top must give a multiple of 128.
-        let [u, v] = sign_axes(&place, Side::Up);
+        let [u, v] = sign_axes(&place, Side::Up, SIGN);
         assert_eq!(u, "[0 -1 0 48] 0.25");
         assert_eq!(v, "[0 0 -1 0] 0.25");
         assert_eq!((-300 * 4 + 48) % 128, 0);
@@ -382,13 +460,41 @@ mod tests {
             (exit.place.min, exit.place.max),
             ([256, 194, 48], [256, 226, 80])
         );
-        assert_eq!(sign_axes(&exit.place, exit.up)[0], "[0 1 0 120] 0.25");
+        assert_eq!(
+            sign_axes(&exit.place, exit.up, exit.material)[0],
+            "[0 1 0 120] 0.25"
+        );
         assert_eq!(exit_frame(face).origin, [260, 192, 64]);
         // Turned to the left.
         let element = Element::new(ElementKind::ExitSign, sgm_level::Facing::North);
         let [arrow, exit] = signs(face, element).try_into().unwrap();
         assert_eq!((arrow.up, exit.up), (Side::South, Side::Up));
         assert_eq!(right_of(face.side, arrow.up), [0, 0, 1]);
+    }
+
+    #[test]
+    fn countdowns_show_their_time() {
+        let face = Face {
+            cell: Cell::new(0, 0, 0),
+            side: Side::North,
+        };
+        let element = |seconds| Element {
+            seconds,
+            ..Element::new(ElementKind::Countdown, sgm_level::Facing::East)
+        };
+        // 00:30 and 01:00, because the images go from 59 to 0.
+        assert_eq!(first_frames(element(30)), [1, 29, 59, 9]);
+        assert_eq!(first_frames(element(60)), [0, 59, 59, 9]);
+        let signs = signs(face, element(30));
+        let places: Vec<_> = signs.iter().map(|sign| sign.place.min[0]).collect();
+        // From left to right for who looks north, and the dots between them.
+        assert_eq!(places, [41, 53, 65, 77, 51, 63, 75]);
+        // The texture covers each of them once.
+        let dots = signs[4];
+        assert_eq!(dots.place.max, [53, 128, 69]);
+        let [u, v] = sign_axes(&dots.place, dots.up, dots.material);
+        assert_eq!(u, "[1 0 0 8] 0.125");
+        assert_eq!(v, "[0 0 -1 115.2] 0.078125");
     }
 
     #[test]

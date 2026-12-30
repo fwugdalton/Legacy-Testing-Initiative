@@ -88,6 +88,8 @@ pub enum ElementKind {
     ExitSign,
     /// Small picture on any face, mostly warnings.
     Picture,
+    /// Clock on a wall. It gives its order when it gets to zero.
+    Countdown,
 }
 
 /// What a picture shows.
@@ -221,13 +223,22 @@ impl Element {
         Self {
             kind,
             facing,
-            seconds: 0,
+            seconds: match kind {
+                ElementKind::Countdown => 30,
+                _ => 0,
+            },
             height: 1,
             concrete: false,
             angle: 0,
             number: 0,
             picture: Picture::Arrow,
         }
+    }
+
+    /// Seconds a countdown takes. Its clock does not fit more than a minute.
+    #[must_use]
+    pub fn countdown(self) -> u8 {
+        self.seconds.clamp(1, 60)
     }
 
     /// Direction a turret looks at, in degrees counted from the X axis.
@@ -342,7 +353,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -375,6 +386,7 @@ impl ElementKind {
         Self::ChamberSign,
         Self::ExitSign,
         Self::Picture,
+        Self::Countdown,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -422,7 +434,8 @@ impl ElementKind {
             | Self::SecurityCamera
             | Self::Catwalk
             | Self::ChamberSign
-            | Self::ExitSign => !matches!(side, Side::Up | Side::Down),
+            | Self::ExitSign
+            | Self::Countdown => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
             Self::Panel => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
@@ -757,7 +770,8 @@ impl Level {
             | ElementKind::Grate
             | ElementKind::Catwalk
             | ElementKind::ExitSign
-            | ElementKind::Picture => return face,
+            | ElementKind::Picture
+            | ElementKind::Countdown => return face,
             ElementKind::Entrance | ElementKind::Exit | ElementKind::ChamberSign => {
                 (face.side, Side::Down)
             }

@@ -8,7 +8,8 @@
 //! emancipation grid. The launcher and the catcher of energy balls come from
 //! `testchmb_a_04` and `testchmb_a_08`, the stairs from `testchmb_a_09`, and the
 //! fixed portals from `testchmb_a_00` and `testchmb_a_01`, the platforms from
-//! `testchmb_a_04`, and the lifts from `testchmb_a_03` and `testchmb_a_13`.
+//! `testchmb_a_04`, and the lifts from `testchmb_a_03` and `testchmb_a_13`. The
+//! observation rooms come from `testchmb_a_00` and `testchmb_a_02`.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -126,6 +127,36 @@ pub const CHAMBER_SIGNS: [&str; MAX_NUMBER as usize + 1] = [
 /// second one, the lamps are off and it is blank.
 pub const CHAMBER_SIGN_SKIN: usize = 4;
 
+/// What is along a side wall of an observation room: model, place and direction. The
+/// place is how far it is from the window, from the wall and from the floor.
+const FURNITURE: [(&str, [i32; 3], i32); 5] = [
+    ("models/props/lab_desk02/lab_desk02.mdl", [88, 24, 38], 90),
+    (
+        "models/props/lab_monitor_pose01/lab_monitor_pose01.mdl",
+        [66, 23, 80],
+        -90,
+    ),
+    (
+        "models/props/lab_monitor_pose01/lab_monitor_pose01.mdl",
+        [114, 23, 80],
+        -90,
+    ),
+    ("models/props_bts/bts_chair_static.mdl", [77, 58, 20], 135),
+    ("models/props_bts/bts_chair_static.mdl", [40, 94, 20], 165),
+];
+
+/// Light of an observation room that shines through its window. It is stronger than in
+/// the original maps, which have others too.
+const WINDOW_LIGHT: [(&str, &str); 7] = [
+    ("pitch", "-27"),
+    ("_light", "183 204 218 6000"),
+    ("_lightHDR", "183 204 218 3000"),
+    ("_quadratic_attn", "1"),
+    ("_inner_cone", "15"),
+    ("_cone", "40"),
+    ("_exponent", "1"),
+];
+
 /// How the sign of a chamber flickers when it turns on: which look it has after how
 /// many tenths of a second.
 const FLICKER: [(usize, i32); 5] = [(4, 3), (3, 4), (4, 6), (3, 8), (4, 9)];
@@ -218,6 +249,10 @@ pub struct Look {
     pub panels: Vec<Panel>,
     /// Flat pictures.
     pub signs: Vec<Sign>,
+    /// Bars around the glass of a window, by their two corners.
+    pub bars: Vec<[[i32; 3]; 2]>,
+    /// Glass of a window.
+    pub glass: Option<[[i32; 3]; 2]>,
 }
 
 /// A model that is part of an element, placed in the world.
@@ -834,6 +869,7 @@ impl Builder<'_> {
             ElementKind::Turret => self.turret(element.yaw()),
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
             ElementKind::SecurityCamera => self.camera(),
+            ElementKind::ObservationRoom => self.observation_room(element),
         }
     }
 
@@ -1055,6 +1091,12 @@ impl Builder<'_> {
         self.dig_way(near, far);
         self.show_lobby();
         self.door(16, [self.wall, Surface::Portal]);
+        // Light goes through doors for the tools, and the sign has to be the only one here.
+        // The floor would vanish where this touches it.
+        let [min, max] = self.area([15, -64, 1], [17, 64, 128]);
+        let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
+        let blocker = solid(&blocker, self.ids);
+        self.detail(vec![blocker]);
         self.chamber_sign(element.number);
 
         let x = far[0];
@@ -1086,8 +1128,14 @@ impl Builder<'_> {
                 ([x, -64, 128], [x, 64, top]),
             ]);
         }
-        let middle = self.at([96, 0, 120]);
-        for (a, b) in pieces {
+        self.show_inside(&pieces, [96, 0, 120], Surface::Portal);
+    }
+
+    /// Shows flat pieces of wall outside the game, each given by two of its corners.
+    /// They look at the point in the middle.
+    fn show_inside(&mut self, pieces: &[([i32; 3], [i32; 3])], middle: [i32; 3], surface: Surface) {
+        let middle = self.at(middle);
+        for (a, b) in pieces.iter().copied() {
             let [min, max] = self.area(a, b);
             let flat = (0..3).find(|axis| min[*axis] == max[*axis]).unwrap_or(2);
             let inwards = (middle[flat] - min[flat]).signum();
@@ -1104,9 +1152,135 @@ impl Builder<'_> {
             self.parts.look.panels.push(Panel {
                 corners: corners.to_vec(),
                 side,
-                surface: Surface::Portal,
+                surface,
             });
         }
+    }
+
+    /// Room behind a window, which lights the chamber up.
+    fn observation_room(&mut self, element: Element) {
+        // The middle of the window and half of its width, and how far the room is.
+        let (middle, half, neck) = match (element.height, element.goes_right()) {
+            (0, _) => (0, 32, 48),
+            (1, _) => (0, 60, 16),
+            (_, false) => (64, 124, 16),
+            (_, true) => (-64, 124, 16),
+        };
+        // The walls stay inside the blocks of the element, so that it can be beside any
+        // other one.
+        let (left, right) = (middle + half.max(60), middle - half.max(60));
+        let (low, high, top, back) = (4, 124, 188, 240);
+        let hole = [[0, middle - half, low], [neck, middle + half, high]];
+        self.dig_way(hole[0], hole[1]);
+        self.dig_way([neck, right, low], [back, left, top]);
+        let mut lining = vec![(
+            [neck, right, low],
+            [back, left, low + 1],
+            material::ROOM_FLOOR,
+        )];
+        let heights = [(low + 1, BLOCK_SIZE), (BLOCK_SIZE, top - 1)];
+        for ((from, to), material) in heights.into_iter().zip(material::ROOM_WALLS) {
+            lining.extend([
+                ([neck, right, from], [back, right + 1, to], material),
+                ([neck, left - 1, from], [back, left, to], material),
+                ([back - 1, right + 1, from], [back, left - 1, to], material),
+            ]);
+        }
+        let [_, upper] = material::ROOM_WALLS;
+        lining.push(([neck, right, top - 1], [back, left, top], upper));
+
+        // The frame goes through the wall, and thin bars cross the glass.
+        let [near, far] = [middle - half, middle + half];
+        let (inner, below, above) = (2, low + 2, high - 2);
+        let mut bars = vec![
+            ([0, near, low], [neck, far, below]),
+            ([0, near, above], [neck, far, high]),
+            ([0, near, below], [neck, near + inner, above]),
+            ([0, far - inner, below], [neck, far, above]),
+        ];
+        let (near, far) = (near + inner, far - inner);
+        if element.height > 1 {
+            let bar = |y: i32| ([1, y - 1, below], [3, y + 1, above]);
+            bars.extend([-81, 0, 81].map(|y| bar(middle + y)));
+        } else {
+            bars.extend([48, 74, 100].map(|z| ([1, near, z], [3, far, z + 2])));
+        }
+        let glass = ([3, near, below], [4, far, above]);
+        let areas = bars.iter().map(|(a, b)| self.area(*a, *b)).collect();
+        self.parts.look.bars = areas;
+        self.parts.look.glass = Some(self.area(glass.0, glass.1));
+
+        let bars = bars.into_iter();
+        let bars = bars.map(|(a, b)| (a, b, material::WINDOW_FRAME));
+        let solids = lining.into_iter().chain(bars).map(|(a, b, material)| {
+            let [min, max] = self.area(a, b);
+            solid(&Brush::plain(min, max, material), self.ids)
+        });
+        let solids = solids.collect();
+        self.detail(solids);
+        let node = self
+            .volume("func_brush", material::GLASS, glass.into())
+            .with("spawnflags", 2);
+        self.add(node);
+
+        let moved = neck - 16;
+        let sides: &[i32] = if element.height > 1 { &[1, -1] } else { &[1] };
+        for side in sides {
+            // Along each of the side walls of a large room.
+            let wall = if *side > 0 { left } else { right };
+            for (path, [x, y, z], yaw) in FURNITURE {
+                self.scenery(path, [x + moved, wall - side * y, low + 1 + z], side * yaw);
+            }
+        }
+        // Shines through the window, down to the floor of the chamber.
+        let node = self
+            .point("light_spot", [88 + moved, middle, 105])
+            .with("angles", self.angles([0, 180, 0]))
+            .with("_lightscaleHDR", 1);
+        let node = WINDOW_LIGHT
+            .iter()
+            .fold(node, |node, (key, value)| node.with(key, value));
+        self.add(node);
+        // The first one is for the room. The one in front of the glass is for the
+        // chamber: it gets weaker slowly, because no other light may be there.
+        for (x, brightness, attenuation) in [
+            (48, 300, "_quadratic_attn"),
+            (-24, 250 + 220 * i32::from(element.height), "_linear_attn"),
+        ] {
+            let node = self
+                .point("light", [x, middle, 96])
+                .with("_light", format_args!("183 204 218 {brightness}"))
+                .with("_lightHDR", format_args!("183 204 218 {}", brightness / 2))
+                .with("_lightscaleHDR", 1)
+                .with(attenuation, 1);
+            self.add(node);
+        }
+
+        // What can be seen from the chamber: the wall around the window and the room.
+        let sides = |x0: i32, x1: i32, right: i32, left: i32, top: i32| {
+            [
+                ([x0, right, low], [x1, left, low]),
+                ([x0, right, top], [x1, left, top]),
+                ([x0, right, low], [x1, right, top]),
+                ([x0, left, low], [x1, left, top]),
+            ]
+        };
+        let mut pieces = sides(0, neck, middle - half, middle + half, high).to_vec();
+        pieces.extend(sides(neck, back, right, left, top));
+        pieces.push(([back, right, low], [back, left, top]));
+        self.show_inside(&pieces, [neck / 2, middle, 64], Surface::Portal);
+        let (start, end) = if element.height > 1 {
+            (middle - BLOCK_SIZE, middle + BLOCK_SIZE)
+        } else {
+            (-BLOCK_SIZE / 2, BLOCK_SIZE / 2)
+        };
+        let wall = [
+            ([0, start, 0], [0, end, low]),
+            ([0, start, high], [0, end, BLOCK_SIZE]),
+            ([0, start, low], [0, middle - half, high]),
+            ([0, middle + half, low], [0, end, high]),
+        ];
+        self.show_inside(&wall, [-64, middle, 64], self.wall);
     }
 
     /// Door, short corridor and elevator that ends the level.
@@ -2874,6 +3048,44 @@ mod tests {
         let names = ["BOXHURT", "TURRET", "COMPANIONCUBE"];
         let names = names.map(|name| format!("SIGNAGE/SIGNAGE_OVERLAY_{name}"));
         assert_eq!(shown(&level), names);
+    }
+
+    #[test]
+    fn observation_rooms_stay_inside_their_blocks() {
+        for side in [Side::East, Side::North, Side::West, Side::South] {
+            for (height, facing) in [
+                (0, Facing::East),
+                (1, Facing::East),
+                (2, Facing::East),
+                (2, Facing::North),
+            ] {
+                let mut level = Level::room("test", [3, 3, 2]);
+                let cell = Cell::new(1, 1, 1);
+                // The walls are a block away from the middle.
+                let face = Face {
+                    cell: cell.neighbor(side),
+                    side,
+                };
+                let room = Element {
+                    height,
+                    ..Element::new(ElementKind::ObservationRoom, facing)
+                };
+                level.set_element(face, Some(room));
+                let (taken, _) = room.footprint(face);
+                let holes = build(&level, &mut Ids::default()).holes;
+                assert_eq!(holes.len(), 2);
+                let corners = holes.iter().flat_map(|([min, max], _)| [*min, *max]);
+                for point in corners.flat_map(|[x, y, z]| [[x - 3, y - 3, z], [x + 3, y + 3, z]]) {
+                    // Only the way to the window may leave them.
+                    let [x, y, z] = point.map(|part| part.div_euclid(BLOCK_SIZE));
+                    let at = Cell::new(x, y, z);
+                    assert!(
+                        taken.contains(&at) || level.is_open(at),
+                        "{side:?} {room:?} {at:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -2,16 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use sgm_level::{BLOCK_SIZE, Cell, Connection, ElementKind, Face, Level, Problem, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Connection, ElementKind, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
 use crate::lights;
 use crate::material;
 use crate::prefab;
-
-/// Distance between a light and the ceiling, in Source units.
-const LIGHT_DROP: i32 = 24;
 
 /// Height of the cubemap sample above the floor: the eyes of the player.
 const EYE_HEIGHT: i32 = 64;
@@ -103,44 +100,30 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
     let mut out = String::new();
     version.write(&mut out);
     world.write(&mut out);
-    let entities = entities(level, &mut ids);
-    for entity in elements.entities.iter().chain(&overlays).chain(&entities) {
+    let cubemaps = cubemaps(level, &mut ids);
+    for entity in elements.entities.iter().chain(&overlays).chain(&cubemaps) {
         entity.write(&mut out);
     }
     Ok(out)
 }
 
-/// Creates the lights and the cubemaps of the rooms.
-fn entities(level: &Level, ids: &mut Ids) -> Vec<Node> {
-    let mut nodes = Vec::new();
-    for cell in spread(level, Side::Up) {
-        // Color and brightness taken from the lights of the original maps.
-        nodes.push(
-            entity("light", point_in(cell, BLOCK_SIZE - LIGHT_DROP), ids)
-                .with("_light", "183 204 218 300")
-                .with("_lightHDR", "183 204 218 150")
-                .with("_lightscaleHDR", 1)
-                .with("_quadratic_attn", 1),
-        );
-    }
-    for cell in spread(level, Side::Down) {
-        nodes.push(entity("env_cubemap", point_in(cell, EYE_HEIGHT), ids));
-    }
-    nodes
+/// Creates the cubemaps of the rooms.
+fn cubemaps(level: &Level, ids: &mut Ids) -> Vec<Node> {
+    let cells = spread(level).into_iter();
+    cells
+        .map(|cell| entity("env_cubemap", point_in(cell, EYE_HEIGHT), ids))
+        .collect()
 }
 
-/// Chooses cells spread over the ceiling ([`Side::Up`]) or the floor
-/// ([`Side::Down`]), so that each one serves itself and the cells around it.
+/// Chooses cells spread over the floor, so that each one serves itself and the cells
+/// around it.
 ///
 /// A cell is skipped only if a chosen one is next to it with nothing but open
 /// space in between, so no corner of the level is ever left out.
-fn spread(level: &Level, side: Side) -> BTreeSet<Cell> {
+fn spread(level: &Level) -> BTreeSet<Cell> {
     let mut chosen = BTreeSet::new();
     for cell in level.open_cells() {
-        // An element in the ceiling would block the light.
-        if level.is_open(cell.neighbor(side))
-            || side == Side::Up && level.element(Face { cell, side }).is_some()
-        {
+        if level.is_open(cell.neighbor(Side::Down)) {
             continue;
         }
         let served = (-1..=1).any(|dx| {
@@ -304,16 +287,16 @@ mod tests {
     }
 
     #[test]
-    fn no_corridor_is_left_without_light() {
-        // A bent corridor: every cell must have a light in it or next to it.
+    fn no_corridor_is_left_without_cubemaps() {
+        // A bent corridor: every cell must have a cubemap in it or next to it.
         let mut level = Level::new("corridor");
         for (x, y) in [(1, 1), (2, 1), (3, 1), (3, 2), (3, 3), (4, 3)] {
             level.open_cell(Cell::new(x, y, 0));
         }
-        let lights = spread(&level, Side::Up);
+        let chosen = spread(&level);
         for cell in level.open_cells() {
             let near = |other: Cell| (other.x - cell.x).abs() <= 1 && (other.y - cell.y).abs() <= 1;
-            assert!(lights.iter().copied().any(near), "{cell:?} is dark");
+            assert!(chosen.iter().copied().any(near), "{cell:?} has none");
         }
     }
 }

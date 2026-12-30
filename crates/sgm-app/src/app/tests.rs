@@ -353,6 +353,23 @@ fn the_style_of_a_lift_is_chosen_with_the_other_mouse_button() {
 }
 
 #[test]
+fn windows_have_three_sizes() {
+    let mut session = start(Language::English);
+    let place = face(1, 5, 1, Side::North);
+    session.click(session.on(place), Modifiers::NONE);
+    session.button("Observation room");
+    let size = |session: &Session| session.level().element(place).unwrap().height;
+    assert_eq!(size(&session), 1);
+    for (label, blocks) in [("Two blocks", 2), ("Less than one block", 0)] {
+        session.click(session.on(face(1, 1, 0, Side::Down)), Modifiers::NONE);
+        session.open_menu(place);
+        session.button(label);
+        assert_eq!(size(&session), blocks);
+        assert_eq!(session.app().problems, []);
+    }
+}
+
+#[test]
 fn an_angled_panel_becomes_a_ramp() {
     let mut session = start(Language::English);
     let [button, place] = [1, 4].map(|x| face(x, 4, 0, Side::Down));

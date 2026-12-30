@@ -22,6 +22,8 @@ pub enum Problem {
     MissingStart,
     /// There is no exit. The level can still be tested.
     MissingExit,
+    /// Nothing lights the level up, because it has no observation room.
+    Dark,
     /// The button does nothing.
     Unconnected(Face, ElementKind),
     /// There are more catchers than launchers. Each launcher only fills one.
@@ -47,6 +49,7 @@ impl Problem {
         !matches!(
             self,
             Self::MissingExit
+                | Self::Dark
                 | Self::Unconnected(..)
                 | Self::TooFewLaunchers
                 | Self::TooManyOpenPortals
@@ -91,9 +94,11 @@ impl Level {
         if lights.sum::<usize>() + catchers > MAX_LIGHTS {
             problems.push(Problem::TooManyLights);
         }
-        let has_exit = self.elements().any(|(_, e)| e.kind == ElementKind::Exit);
-        if !has_exit {
+        if count(ElementKind::Exit) == 0 {
             problems.push(Problem::MissingExit);
+        }
+        if count(ElementKind::ObservationRoom) == 0 {
+            problems.push(Problem::Dark);
         }
 
         let start = self.elements().find(|(_, e)| e.kind.is_start());
@@ -170,14 +175,21 @@ mod tests {
     #[test]
     fn plain_room_is_valid() {
         let mut level = Level::room("test", [4, 4, 2]);
-        assert_eq!(level.validate(), [Problem::MissingExit]);
-        assert!(!Problem::MissingExit.is_blocking());
+        assert_eq!(level.validate(), [Problem::MissingExit, Problem::Dark]);
+        assert!(!Problem::MissingExit.is_blocking() && !Problem::Dark.is_blocking());
         let exit = Element::new(ElementKind::Exit, Facing::East);
         let wall = Face {
             cell: Cell::new(3, 1, 0),
             side: Side::East,
         };
         assert!(level.place(wall, exit));
+        assert_eq!(level.validate(), [Problem::Dark]);
+        let window = Face {
+            cell: Cell::new(1, 0, 1),
+            side: Side::South,
+        };
+        let room = Element::new(ElementKind::ObservationRoom, Facing::East);
+        assert!(level.place(window, room));
         assert_eq!(level.validate(), []);
 
         // Digging into the elevator shaft.
@@ -221,11 +233,11 @@ mod tests {
         };
         // The room on the other side can be reached now.
         let alone = Problem::UnpairedPortal(face(9, 0), ElementKind::OrangePortal);
-        let exit = Problem::MissingExit;
-        assert_eq!(place(9, ElementKind::OrangePortal), [alone, exit]);
-        assert_eq!(place(0, ElementKind::BluePortal), [exit]);
+        let [exit, dark] = [Problem::MissingExit, Problem::Dark];
+        assert_eq!(place(9, ElementKind::OrangePortal), [alone, exit, dark]);
+        assert_eq!(place(0, ElementKind::BluePortal), [exit, dark]);
         let both = Problem::TooManyOpenPortals;
-        assert_eq!(place(2, ElementKind::BluePortal), [both, exit]);
+        assert_eq!(place(2, ElementKind::BluePortal), [both, exit, dark]);
         assert!(!both.is_blocking() && !alone.is_blocking());
     }
 
@@ -241,7 +253,7 @@ mod tests {
         level.set_element(floor, None);
         assert_eq!(
             level.validate(),
-            [Problem::MissingExit, Problem::MissingStart]
+            [Problem::MissingExit, Problem::Dark, Problem::MissingStart]
         );
         for z in [1, 5] {
             let face = Face {
@@ -251,7 +263,10 @@ mod tests {
             let mut level = level.clone();
             level.set_element(face, Some(start));
             let expected = Problem::Misplaced(face, ElementKind::Start);
-            assert_eq!(level.validate(), [expected, Problem::MissingExit]);
+            assert_eq!(
+                level.validate(),
+                [expected, Problem::MissingExit, Problem::Dark]
+            );
         }
     }
 
@@ -264,6 +279,7 @@ mod tests {
             level.validate(),
             [
                 Problem::MissingExit,
+                Problem::Dark,
                 Problem::Unreachable(Cell::new(10, 0, 0))
             ]
         );

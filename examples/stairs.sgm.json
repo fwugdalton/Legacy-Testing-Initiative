@@ -177,6 +177,13 @@
       "facing": "east"
     },
     {
+      "kind": "observation_room",
+      "cell": "6 4 1",
+      "side": "north",
+      "facing": "east",
+      "height": 2
+    },
+    {
       "kind": "exit",
       "cell": "10 2 1",
       "side": "east",

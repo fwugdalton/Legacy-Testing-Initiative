@@ -796,48 +796,18 @@ entity
 entity
 {
 	"id" "80"
-	"classname" "light"
-	"origin" "64 64 232"
-	"_light" "183 204 218 300"
-	"_lightHDR" "183 204 218 150"
-	"_lightscaleHDR" "1"
-	"_quadratic_attn" "1"
-}
-entity
-{
-	"id" "81"
-	"classname" "light"
-	"origin" "64 320 104"
-	"_light" "183 204 218 300"
-	"_lightHDR" "183 204 218 150"
-	"_lightscaleHDR" "1"
-	"_quadratic_attn" "1"
-}
-entity
-{
-	"id" "82"
-	"classname" "light"
-	"origin" "320 64 232"
-	"_light" "183 204 218 300"
-	"_lightHDR" "183 204 218 150"
-	"_lightscaleHDR" "1"
-	"_quadratic_attn" "1"
-}
-entity
-{
-	"id" "83"
 	"classname" "env_cubemap"
 	"origin" "64 64 64"
 }
 entity
 {
-	"id" "84"
+	"id" "81"
 	"classname" "env_cubemap"
 	"origin" "64 320 64"
 }
 entity
 {
-	"id" "85"
+	"id" "82"
 	"classname" "env_cubemap"
 	"origin" "320 64 64"
 }

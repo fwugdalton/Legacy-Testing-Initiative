@@ -200,6 +200,13 @@
       "height": 3
     },
     {
+      "kind": "observation_room",
+      "cell": "4 5 1",
+      "side": "north",
+      "facing": "east",
+      "height": 2
+    },
+    {
       "kind": "glass",
       "cell": "5 0 0",
       "side": "south",

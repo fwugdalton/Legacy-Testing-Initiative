@@ -151,6 +151,12 @@
       "facing": "east"
     },
     {
+      "kind": "observation_room",
+      "cell": "4 4 1",
+      "side": "north",
+      "facing": "east"
+    },
+    {
       "kind": "door",
       "cell": "5 2 0",
       "side": "down",
@@ -162,6 +168,13 @@
       "side": "down",
       "facing": "east",
       "seconds": 10
+    },
+    {
+      "kind": "observation_room",
+      "cell": "10 4 1",
+      "side": "north",
+      "facing": "east",
+      "height": 2
     },
     {
       "kind": "exit",

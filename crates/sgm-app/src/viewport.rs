@@ -60,6 +60,16 @@ const ARROW_LENGTH: f32 = 0.8;
 /// How close to the arrow the mouse must be to grab it, in points.
 const ARROW_REACH: f32 = 9.0;
 
+/// Radius of the ring that turns an element, in blocks.
+const RING_RADIUS: f32 = 0.42;
+
+/// Number of straight pieces of the ring.
+const RING_PIECES: u8 = 48;
+
+/// Directions an element snaps to while Shift is down, in degrees, as in the editor
+/// of Portal 2.
+const SNAP: f32 = 45.0;
+
 /// If a block looks shorter than this along the movement, in points, dragging
 /// follows the vertical movement of the mouse instead of the arrow.
 const MIN_AXIS_LENGTH: f32 = 14.0;
@@ -82,6 +92,14 @@ enum Gesture {
     Move(Movement),
     /// Taking the element of a face to another place.
     Carry(Face),
+    /// Turning the element of a face with its ring.
+    Turn {
+        face: Face,
+        /// How far the element looks from where the mouse is, in degrees.
+        offset: f32,
+        /// The level as it would be if the drag ended now.
+        preview: Option<Level>,
+    },
     /// Turning the camera, when the drag starts outside the level.
     Orbit,
 }
@@ -197,10 +215,15 @@ impl Viewport {
         self.upload(level);
     }
 
-    /// Rebuilds the faces on screen.
+    /// Rebuilds everything on screen.
     fn upload(&mut self, level: &Level) {
         self.faces = level.faces().collect();
         self.lights = level.lights();
+        self.upload_surfaces(level);
+    }
+
+    /// Rebuilds the faces and the models on screen.
+    fn upload_surfaces(&mut self, level: &Level) {
         if let Some(screen) = &mut self.screen {
             // These open a hole in their face.
             let holed = |face: Face| {
@@ -262,6 +285,7 @@ impl Viewport {
                 self.selection = movement.faces;
                 self.upload(level);
             }
+            Some(Gesture::Turn { .. }) => self.upload(level),
             Some(_) => {}
             None => self.selection.clear(),
         }
@@ -369,7 +393,8 @@ impl Viewport {
         if let Some(pos) = response.interact_pointer_pos()
             && response.dragged_by(PointerButton::Primary)
         {
-            self.drag(rect, pos, document.level());
+            let snap = ctx.input(|input| input.modifiers.shift);
+            self.drag(rect, pos, snap, document.level());
         }
         if response.drag_stopped_by(PointerButton::Primary) {
             match self.gesture.take() {
@@ -379,6 +404,10 @@ impl Viewport {
                         return document.edit(|current| *current = level);
                     }
                 }
+                Some(Gesture::Turn {
+                    preview: Some(level),
+                    ..
+                }) => return document.edit(|current| *current = level),
                 Some(Gesture::Carry(from)) => {
                     if let Some((to, true)) = self.landing.take() {
                         self.selection = [to].into();
@@ -431,6 +460,16 @@ impl Viewport {
 
     /// Decides what a drag that starts at `press` does.
     fn begin(&self, rect: egui::Rect, press: Pos2, extend: bool, level: &Level) -> Gesture {
+        if let Some((face, element, ring)) = self.ring(rect, level)
+            && distance_to_ring(press, &ring) < ARROW_REACH
+            && let Some(angle) = angle_around(face, &self.ray(rect, press))
+        {
+            return Gesture::Turn {
+                face,
+                offset: element.yaw() as f32 - angle,
+                preview: None,
+            };
+        }
         let on_arrow = self
             .arrow(rect, level)
             .filter(|(_, _, [from, to])| distance_to_segment(press, *from, *to) < ARROW_REACH);
@@ -481,7 +520,7 @@ impl Viewport {
     }
 
     /// Follows the mouse during a drag.
-    fn drag(&mut self, rect: egui::Rect, pos: Pos2, level: &Level) {
+    fn drag(&mut self, rect: egui::Rect, pos: Pos2, snap: bool, level: &Level) {
         let ray = self.ray(rect, pos);
         match &mut self.gesture {
             Some(Gesture::Select { anchor, kept }) => {
@@ -507,6 +546,27 @@ impl Viewport {
                     let face = level.landing(face, element.kind);
                     Some((face, level.can_place(face, element.kind, Some(from))))
                 });
+            }
+            Some(Gesture::Turn {
+                face,
+                offset,
+                preview,
+            }) => {
+                let shown = preview.as_ref().unwrap_or(level);
+                if let Some(angle) = angle_around(*face, &ray)
+                    && let Some(element) = shown.element(*face)
+                {
+                    let step = if snap { SNAP } else { 1.0 };
+                    let yaw = ((angle + *offset) / step).round() * step;
+                    let turned = element.with_yaw(yaw as i32);
+                    if turned != element {
+                        let mut level = level.clone();
+                        level.set_element(*face, Some(turned));
+                        *preview = Some(level.clone());
+                        // Nothing else changes, and looking for the lines is slow.
+                        self.upload_surfaces(&level);
+                    }
+                }
             }
             Some(Gesture::Orbit) | None => {}
         }
@@ -568,6 +628,24 @@ impl Viewport {
         Some((origin, axis, [from, to]))
     }
 
+    /// The ring that turns the selected element, if it can look at any direction: its
+    /// face, the element and points of the ring in the window. The first one is where
+    /// the element looks.
+    fn ring(&self, rect: egui::Rect, level: &Level) -> Option<(Face, Element, Vec<Pos2>)> {
+        let face = *self.selection.first()?;
+        let element = level.element(face)?;
+        if self.selection.len() > 1 || !element.kind.turns_freely() {
+            return None;
+        }
+        let points = (0..=RING_PIECES).map(|index| {
+            let turn = f32::from(index) / f32::from(RING_PIECES) * std::f32::consts::TAU;
+            let (sin, cos) = (turn + (element.yaw() as f32).to_radians()).sin_cos();
+            let point = sgm_render::center(face) + Vec3::new(cos, sin, 0.0) * RING_RADIUS;
+            self.project(rect, point)
+        });
+        Some((face, element, points.collect::<Option<_>>()?))
+    }
+
     /// Lines of lights, with the ones of the selected elements in another color.
     fn lines(&self) -> Vec<ColorVertex> {
         let mut vertices = Vec::new();
@@ -590,10 +668,15 @@ impl Viewport {
             Some(Gesture::Move(Movement {
                 preview: Some((level, _)),
                 ..
-            })) => level,
+            }))
+            | Some(Gesture::Turn {
+                preview: Some(level),
+                ..
+            }) => level,
             _ => document.level(),
         };
         let lines = self.lines();
+        let ring = self.ring(rect, level);
         if let Some(screen) = &mut self.screen {
             let mut overlay = markers(level, self.library.is_some());
             overlay.extend(lines);
@@ -642,6 +725,18 @@ impl Viewport {
             && let Some(to) = ui.input(|input| input.pointer.hover_pos())
         {
             painter.line_segment([from, to], Stroke::new(3.0, ARROW_COLOR));
+        }
+        if let Some((_, _, ring)) = ring {
+            let grabbed = matches!(self.gesture, Some(Gesture::Turn { .. }));
+            let hovered = ui
+                .input(|input| input.pointer.hover_pos())
+                .is_some_and(|pos| distance_to_ring(pos, &ring) < ARROW_REACH);
+            if grabbed || hovered {
+                ui.set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            let width = if grabbed || hovered { 5.0 } else { 3.0 };
+            painter.circle_filled(ring[0], width + 4.0, ARROW_COLOR);
+            painter.add(egui::Shape::line(ring, Stroke::new(width, ARROW_COLOR)));
         }
         if let Some((_, _, [from, to])) = self.arrow(rect, document.level()) {
             let grabbed = matches!(self.gesture, Some(Gesture::Move(_)));
@@ -799,6 +894,20 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
 /// Converts between the vector types of the two libraries.
 const fn to_vec2(vector: egui::Vec2) -> Vec2 {
     Vec2::new(vector.x, vector.y)
+}
+
+/// Direction from the middle of a face to where a ray meets its plane, in degrees
+/// counted from the X axis.
+fn angle_around(face: Face, ray: &Ray) -> Option<f32> {
+    let away = ray.point_on_plane(face)? - sgm_render::center(face);
+    Some(away.y.atan2(away.x).to_degrees())
+}
+
+/// Distance from a point to a ring made of straight pieces.
+fn distance_to_ring(point: Pos2, ring: &[Pos2]) -> f32 {
+    ring.windows(2)
+        .map(|ends| distance_to_segment(point, ends[0], ends[1]))
+        .fold(f32::INFINITY, f32::min)
 }
 
 /// Distance from a point to a line segment.

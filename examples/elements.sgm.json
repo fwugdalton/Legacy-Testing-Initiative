@@ -174,7 +174,8 @@
       "kind": "turret",
       "cell": "0 5 0",
       "side": "down",
-      "facing": "south"
+      "facing": "south",
+      "angle": 45
     },
     {
       "kind": "orange_portal",

@@ -41,13 +41,19 @@ impl Ray {
         (distance > 0.0).then_some(distance)
     }
 
+    /// Point of the plane of `face` that the ray passes through.
+    #[must_use]
+    pub fn point_on_plane(&self, face: Face) -> Option<Vec3> {
+        Some(self.origin + self.direction * self.distance_to(face)?)
+    }
+
     /// Cell of the plane of `face` that the ray passes through.
     ///
     /// It may be a cell without a face, which allows dragging a selection over
     /// a hole or past the border of a wall.
     #[must_use]
     pub fn cell_on_plane(&self, face: Face) -> Option<Cell> {
-        let point = self.origin + self.direction * self.distance_to(face)?;
+        let point = self.point_on_plane(face)?;
         // Half a block back, to the middle of the open cell.
         let inside = (point - normal(face) * 0.5).floor().as_ivec3();
         Some(Cell::new(inside.x, inside.y, inside.z))

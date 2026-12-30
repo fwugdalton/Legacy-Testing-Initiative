@@ -32,6 +32,12 @@ const CUBE: &str = "box";
 /// Name of the filter that only lets cubes through.
 const CUBE_FILTER: &str = "filter_boxes";
 
+/// Start of the names of the turrets, which begins like the one of the cubes.
+const TURRET: &str = "boxturret";
+
+/// Names of the filters that tell cubes and turrets apart.
+const APART_FILTERS: [&str; 2] = ["filter_cubes", "filter_turrets"];
+
 /// Name of the filter that only lets energy balls through.
 const BALL_FILTER: &str = "filter_balls";
 
@@ -191,6 +197,19 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
                 .with("filtername", format_args!("{CUBE}*"))
                 .with("Negated", "Allow entities that match criteria"),
         );
+    }
+    if level
+        .elements()
+        .any(|(_, e)| e.kind == ElementKind::Incinerator)
+    {
+        for (filter, name) in APART_FILTERS.into_iter().zip([CUBE, TURRET]) {
+            parts.entities.push(
+                entity("filter_activator_name", [0; 3], ids)
+                    .with("targetname", filter)
+                    .with("filtername", format_args!("{name}_*"))
+                    .with("Negated", "Allow entities that match criteria"),
+            );
+        }
     }
     let has_balls = |kind| matches!(kind, ElementKind::BallLauncher | ElementKind::BallCatcher);
     if level.elements().any(|(_, e)| has_balls(e.kind)) {
@@ -377,7 +396,7 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
         | (_, ElementKind::BluePortal | ElementKind::OrangePortal)
         | (_, ElementKind::EmancipationGrid | ElementKind::Stairs | ElementKind::Lift)
-        | (_, ElementKind::Incinerator | ElementKind::Turret) => element.facing.yaw(),
+        | (_, ElementKind::Incinerator) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
 }
@@ -524,7 +543,7 @@ impl Builder<'_> {
             // The ones side by side are built together.
             ElementKind::Goo => {}
             ElementKind::Incinerator => self.incinerator(),
-            ElementKind::Turret => self.turret(),
+            ElementKind::Turret => self.turret(element.yaw()),
         }
     }
 
@@ -2046,16 +2065,33 @@ impl Builder<'_> {
                 .with("nodmgforce", 1)
         };
         self.trigger("trigger_hurt", area, 1, settings, Vec::new());
-        let area = [[-pit, -pit, -lamp], [pit, pit, 48 - lamp]];
-        let settings = |node: Node| {
-            node.with("StartDisabled", 0)
-                .with("wait", 1)
-                .with("filtername", CUBE_FILTER)
-        };
         self.state();
-        let mut outputs = destroy();
-        outputs.extend(self.turn("OnStartTouch", true));
-        self.trigger("trigger_multiple", area, 8, settings, outputs);
+        let mut burn = destroy();
+        burn.extend(self.turn("OnStartTouch", true));
+        // Turrets explode as soon as they fall in, where people can see it.
+        let blast = self.name("blast");
+        let node = self
+            .point("env_explosion", [0, 0, 16])
+            .with("targetname", &blast)
+            // Hurts nobody, works more than once and leaves no mark.
+            .with("spawnflags", 1 + 2 + 16)
+            .with("iMagnitude", 100)
+            .with("fireballsprite", "sprites/zerogxplode.spr");
+        self.add(node);
+        let explode = vec![
+            output("OnStartTouch", &blast, "Explode", 0),
+            output("OnStartTouch", "!activator", "Kill", 0),
+        ];
+        let [cubes, turrets] = APART_FILTERS;
+        for (top, filter, outputs) in [(48 - lamp, cubes, burn), (-32, turrets, explode)] {
+            let area = [[-pit, -pit, -lamp], [pit, pit, top]];
+            let settings = |node: Node| {
+                node.with("StartDisabled", 0)
+                    .with("wait", 1)
+                    .with("filtername", filter)
+            };
+            self.trigger("trigger_multiple", area, 8, settings, outputs);
+        }
         // Portals would open in the floor under the hatch.
         let area = [[-96, -96, 0], [96, 96, 2]];
         let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
@@ -2064,19 +2100,19 @@ impl Builder<'_> {
 
     /// Sentry turret. As in the original maps, it counts as a cube for buttons and
     /// for what destroys cubes.
-    fn turret(&mut self) {
+    fn turret(&mut self, yaw: i32) {
         let at = [0, 0, 1];
         self.parts.look.models.push(Model {
             path: "models/props/turret_01.mdl",
             skin: 0,
             origin: self.at(at),
-            angles: [0, self.yaw, 0],
+            angles: [0, yaw, 0],
         });
-        let (name, angles) = (self.cube_name(), self.angles([0; 3]));
+        let name = format!("{TURRET}_{}", self.prefix);
         let node = self
             .point("npc_portal_turret_floor", at)
             .with("targetname", name)
-            .with("angles", angles)
+            .with("angles", format_args!("0 {yaw} 0"))
             .with("spawnflags", 0)
             .with("DamageForce", 1);
         self.add(node);

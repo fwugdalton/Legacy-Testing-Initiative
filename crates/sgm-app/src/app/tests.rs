@@ -571,3 +571,25 @@ fn an_element_goes_on_every_selected_face() {
     session.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(floor.map(|face| session.kind(face)), [None; 2]);
 }
+
+#[test]
+fn the_ring_turns_a_turret() {
+    let mut session = start(Language::English);
+    let floor = face(3, 2, 0, Side::Down);
+    session.click(session.on(floor), Modifiers::NONE);
+    session.button("Turret");
+    let yaw = |session: &Session| session.level().element(floor).unwrap().yaw();
+    assert_eq!(yaw(&session), 0);
+
+    let around = |x: f32, y: f32| sgm_render::center(floor) + Vec3::new(x, y, 0.0);
+    let from = session.at(around(0.42, 0.0));
+    let to = session.at(around(-0.3, 0.3));
+    session.drag(from, to);
+    assert!((133..=137).contains(&yaw(&session)), "{}", yaw(&session));
+    // R still turns it, and all of the drag is one step back.
+    session.key(Modifiers::NONE, Key::R);
+    assert!((223..=227).contains(&yaw(&session)));
+    session.key(Modifiers::COMMAND, Key::Z);
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(yaw(&session), 0);
+}

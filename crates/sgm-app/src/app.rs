@@ -980,6 +980,7 @@ impl App {
             "control-wall",
             "control-move",
             "control-carry",
+            "control-turn",
             "control-connect",
             "control-keys",
             "control-copy",

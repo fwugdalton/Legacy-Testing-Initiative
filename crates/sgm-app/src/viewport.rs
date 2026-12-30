@@ -1,10 +1,12 @@
 //! The 3D view: shows the level and turns mouse movements into edits.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
-use sgm_level::{Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_COORDINATE, Side};
+use sgm_level::{
+    Cell, Document, Element, ElementKind, Face, Facing, Level, Light, MAX_COORDINATE, Side,
+};
 use sgm_render::glam::{Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
 
@@ -25,6 +27,10 @@ const PLAYER_COLOR: [f32; 4] = [0.95, 0.42, 0.08, 1.0];
 
 /// Color of the elements while the models of the game are not available.
 const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
+
+/// Colors of the lines of lights: blue, as in the game before the button is
+/// pressed, and orange for the ones of the selected element.
+const LIGHT_COLORS: [[f32; 4]; 2] = [[0.05, 0.6, 0.9, 1.0], [1.0, 0.5, 0.05, 1.0]];
 
 /// Color of the arrow that moves the selection.
 const ARROW_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 170, 60);
@@ -103,6 +109,10 @@ pub struct Viewport {
     library: Option<Library>,
     /// Where the element being dragged would land, and whether it fits there.
     landing: Option<(Face, bool)>,
+    /// Lines of lights of the level on screen, by the button they start at.
+    lights: BTreeMap<Face, Vec<Light>>,
+    /// Element waiting for a click on another one to connect to.
+    connecting: Option<Face>,
 }
 
 impl Viewport {
@@ -123,6 +133,8 @@ impl Viewport {
             }),
             library: None,
             landing: None,
+            lights: BTreeMap::new(),
+            connecting: None,
         }
     }
 
@@ -146,16 +158,30 @@ impl Viewport {
         self.selection = faces;
     }
 
+    /// Element waiting to be connected.
+    pub const fn connecting(&self) -> Option<Face> {
+        self.connecting
+    }
+
+    /// Waits for a click on another element to connect to this one.
+    pub const fn connect(&mut self, from: Face) {
+        self.connecting = Some(from);
+    }
+
     /// Must be called whenever the level changes.
     pub fn refresh(&mut self, level: &Level) {
         self.selection.retain(|face| level.has_face(*face));
         self.hovered = self.hovered.filter(|face| level.has_face(*face));
+        self.connecting = self
+            .connecting
+            .filter(|face| level.element(*face).is_some());
         self.upload(level);
     }
 
     /// Rebuilds the faces on screen.
     fn upload(&mut self, level: &Level) {
         self.faces = level.faces().collect();
+        self.lights = level.lights();
         if let Some(screen) = &mut self.screen {
             // An elevator or a dropper opens a hole in its face.
             let whole: Vec<Face> = self
@@ -192,8 +218,12 @@ impl Viewport {
             Vec3::new(cell.x as f32, cell.y as f32, cell.z as f32) + Vec3::splat(0.5);
     }
 
-    /// Cancels the drag in progress, or clears the selection if there is none.
+    /// Cancels the connection or the drag in progress, or clears the selection
+    /// if there is none.
     pub fn escape(&mut self, level: &Level) {
+        if self.connecting.take().is_some() {
+            return;
+        }
         match self.gesture.take() {
             Some(Gesture::Move(movement)) => {
                 self.selection = movement.faces;
@@ -247,10 +277,7 @@ impl Viewport {
         if let Some(kind) = response.dnd_release_payload::<ElementKind>()
             && let Some((face, true)) = landing(self, *kind)
         {
-            let element = Element {
-                kind: *kind,
-                facing: Facing::East,
-            };
+            let element = Element::new(*kind, Facing::East);
             self.landing = None;
             self.selection = [face].into();
             let changed = document.edit(|level| {
@@ -339,6 +366,14 @@ impl Viewport {
             && response.clicked()
         {
             let face = self.pick(rect, pos, document.level());
+            // A click on anything else gives up connecting.
+            if let Some((from, to)) = self.connecting.take().zip(face)
+                && document.level().connection(from, to).is_some()
+            {
+                return document.edit(|level| {
+                    level.toggle_connection(from, to);
+                });
+            }
             match face {
                 Some(face) if response.double_clicked() => {
                     self.selection = document.level().wall(face);
@@ -493,6 +528,22 @@ impl Viewport {
         Some((origin, axis, [from, to]))
     }
 
+    /// Lines of lights, with the ones of the selected elements in another color.
+    fn lines(&self, level: &Level) -> Vec<ColorVertex> {
+        let mut vertices = Vec::new();
+        for (button, line) in &self.lights {
+            let selected = self.selection.contains(button)
+                || level
+                    .connected(*button)
+                    .any(|to| self.selection.contains(&to));
+            let color = LIGHT_COLORS[usize::from(selected)];
+            for light in line {
+                vertices.extend(sgm_render::light_strip(light, color));
+            }
+        }
+        vertices
+    }
+
     /// Draws the scene and the arrow.
     fn paint(&mut self, ui: &egui::Ui, rect: egui::Rect, document: &Document) {
         let painter = ui.painter_at(rect);
@@ -503,8 +554,10 @@ impl Viewport {
             })) => level,
             _ => document.level(),
         };
+        let lines = self.lines(level);
         if let Some(screen) = &mut self.screen {
             let mut overlay = markers(level, self.library.is_some());
+            overlay.extend(lines);
             overlay.extend(sgm_render::highlight(&self.selection, SELECTION_COLOR));
             overlay.extend(sgm_render::highlight(&self.hovered, HOVER_COLOR));
             // An element is covered as well, because it hides its own face.
@@ -519,11 +572,24 @@ impl Viewport {
                     }
                 }
             }
+            // What can be connected to the chosen element.
+            for (face, element) in level.elements() {
+                if (self.connecting).is_some_and(|from| level.connection(from, face).is_some()) {
+                    let corners = sgm_render::element_box(face, turned(level, face, element));
+                    overlay.extend(sgm_render::solid_box(corners, FIT_COLORS[0]));
+                }
+            }
             if let Some((face, fits)) = &self.landing {
                 let color = FIT_COLORS[usize::from(!fits)];
                 overlay.extend(sgm_render::highlight([face], color));
             }
             screen.draw(&painter, rect, &self.camera, &overlay);
+        }
+        if let Some(from) = self.connecting
+            && let Some(from) = self.project(rect, sgm_render::center(from))
+            && let Some(to) = ui.input(|input| input.pointer.hover_pos())
+        {
+            painter.line_segment([from, to], Stroke::new(3.0, ARROW_COLOR));
         }
         if let Some((_, _, [from, to])) = self.arrow(rect, document.level()) {
             let grabbed = matches!(self.gesture, Some(Gesture::Move(_)));

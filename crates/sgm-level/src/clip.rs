@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::element::Element;
 use crate::grid::{Cell, Side};
 use crate::level::{Face, Level, Surface};
+use crate::link::Connection;
 
 /// Value of the `format` field, which tells our text from any other.
-const FORMAT: &str = "super-glados-maker-clip-1";
+const FORMAT: &str = "super-glados-maker-clip-2";
 
 /// What was copied. The first face is the one that lands where the user pastes.
 #[derive(Serialize, Deserialize)]
@@ -17,6 +18,8 @@ const FORMAT: &str = "super-glados-maker-clip-1";
 struct Clip {
     format: String,
     faces: Vec<ClipFace>,
+    /// Connections between the copied elements, by their position in `faces`.
+    connections: Vec<[usize; 2]>,
 }
 
 /// A copied face, with the place it had in the level.
@@ -38,6 +41,7 @@ impl Level {
         if faces.is_empty() {
             return None;
         }
+        let position = |face| faces.iter().position(|other| *other == face);
         let clip = Clip {
             format: FORMAT.to_owned(),
             faces: faces
@@ -48,6 +52,10 @@ impl Level {
                     surface: self.surface(*face),
                     element: self.element(*face),
                 })
+                .collect(),
+            connections: self
+                .connections()
+                .filter_map(|Connection { from, to }| Some([position(from)?, position(to)?]))
                 .collect(),
         };
         serde_json::to_string(&clip).ok()
@@ -72,7 +80,8 @@ impl Level {
             return pasted;
         };
         let shift = |from: i32, first: i32, to: i32| from.saturating_sub(first).saturating_add(to);
-        for copied in &clip.faces {
+        let mut placed = vec![None; clip.faces.len()];
+        for (copied, placed) in clip.faces.iter().zip(&mut placed) {
             let face = Face {
                 cell: Cell::new(
                     shift(copied.cell.x, first.x, target.cell.x),
@@ -88,8 +97,16 @@ impl Level {
             pasted.insert(face);
             if let Some(element) = copied.element
                 && !element.kind.is_unique()
+                && self.place(face, element)
             {
-                self.place(face, element);
+                *placed = Some(face);
+            }
+        }
+        for ends in clip.connections {
+            if let [Some(a), Some(b)] = ends.map(|index| placed.get(index).copied().flatten())
+                && let Some(connection) = self.connection(a, b)
+            {
+                self.set_connection(connection, true);
             }
         }
         pasted
@@ -109,10 +126,7 @@ mod tests {
             cell: Cell::new(x, y, 0),
             side: Side::Down,
         };
-        let cube = Element {
-            kind: ElementKind::Cube,
-            facing: Facing::North,
-        };
+        let cube = Element::new(ElementKind::Cube, Facing::North);
         assert!(level.place(floor(1, 1), cube));
         level.set_surface(floor(2, 1), Surface::NoPortal);
         let clip = level.copy(&[floor(1, 1), floor(2, 1)].into()).unwrap();
@@ -123,6 +137,26 @@ mod tests {
         assert_eq!(level.element(floor(5, 4)), Some(cube));
         level.paste(&clip, floor(3, 4));
         assert_eq!(level.surface(floor(4, 4)), Surface::NoPortal);
+
+        // Elements copied together stay connected.
+        let [button, door] = [floor(0, 0), floor(0, 1)];
+        for (face, kind) in [
+            (button, ElementKind::FloorButton),
+            (door, ElementKind::Door),
+        ] {
+            level.set_element(face, Some(Element::new(kind, Facing::North)));
+        }
+        level.toggle_connection(button, door);
+        let pair = level.copy(&[button, door].into()).unwrap();
+        // A corridor for the second door.
+        for cell in [Cell::new(-5, 0, 0), Cell::new(-5, 1, 0)] {
+            level.open_cell(cell);
+        }
+        level.paste(&pair, floor(-5, 0));
+        assert_eq!(
+            level.connected(floor(-5, 0)).collect::<Vec<_>>(),
+            [floor(-5, 1)]
+        );
 
         // The start stays where it is.
         let start = level.copy(&[floor(0, 3)].into()).unwrap();

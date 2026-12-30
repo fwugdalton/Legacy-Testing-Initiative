@@ -1,0 +1,150 @@
+//! Connections: which button opens which door.
+
+use serde::{Deserialize, Serialize};
+
+use crate::element::ElementKind;
+use crate::level::{Face, Level};
+
+/// Largest number of buttons one door can wait for: what the entity that watches
+/// them in the game accepts.
+pub const MAX_BUTTONS: usize = 16;
+
+/// A connection between two elements, given by the faces they are attached to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Connection {
+    /// The element that gives the order, such as a button.
+    pub from: Face,
+    /// The element that obeys, such as a door.
+    pub to: Face,
+}
+
+/// What an element with several connections waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Logic {
+    /// Every connected button at the same time.
+    #[default]
+    All,
+    /// One connected button is enough.
+    Any,
+}
+
+impl ElementKind {
+    /// Tells whether the element can give orders to others.
+    #[must_use]
+    pub const fn is_activator(self) -> bool {
+        matches!(self, Self::FloorButton)
+    }
+
+    /// Tells whether the element can obey a button.
+    #[must_use]
+    pub const fn is_target(self) -> bool {
+        matches!(self, Self::Door | Self::Exit)
+    }
+}
+
+impl Level {
+    /// Finds the connection two elements have or can have, whichever comes
+    /// first. A door has a limit of [`MAX_BUTTONS`].
+    #[must_use]
+    pub fn connection(&self, a: Face, b: Face) -> Option<Connection> {
+        let connection = [(a, b), (b, a)].into_iter().find_map(|(from, to)| {
+            let activator = self.element(from)?.kind.is_activator();
+            (activator && self.element(to)?.kind.is_target()).then_some(Connection { from, to })
+        })?;
+        let free = self.connected(connection.to).count() < MAX_BUTTONS;
+        (free || self.has_connection(connection)).then_some(connection)
+    }
+
+    /// Connects two elements, or disconnects them if they already were.
+    /// Returns whether that was possible.
+    pub fn toggle_connection(&mut self, a: Face, b: Face) -> bool {
+        let Some(connection) = self.connection(a, b) else {
+            return false;
+        };
+        self.set_connection(connection, !self.has_connection(connection));
+        true
+    }
+
+    /// Elements connected to the one on this face, whichever gives the orders.
+    pub fn connected(&self, face: Face) -> impl Iterator<Item = Face> + '_ {
+        self.connections()
+            .filter_map(move |Connection { from, to }| {
+                if from == face {
+                    Some(to)
+                } else if to == face {
+                    Some(from)
+                } else {
+                    None
+                }
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::element::Element;
+    use crate::grid::{Cell, Facing, Side};
+
+    #[test]
+    fn a_door_has_a_limit_of_buttons() {
+        let mut level = Level::room("test", [6, 6, 3]);
+        let floor = |x, y| Face {
+            cell: Cell::new(x, y, 0),
+            side: Side::Down,
+        };
+        level.set_element(
+            floor(5, 5),
+            Some(Element::new(ElementKind::Door, Facing::East)),
+        );
+        for index in 0..17 {
+            let button = floor(index % 5, index / 5);
+            let element = Element::new(ElementKind::FloorButton, Facing::East);
+            level.set_element(button, Some(element));
+            assert_eq!(level.toggle_connection(button, floor(5, 5)), index < 16);
+        }
+        // The ones already there can still be removed.
+        assert!(level.toggle_connection(floor(0, 0), floor(5, 5)));
+        assert_eq!(level.connected(floor(5, 5)).count(), 15);
+    }
+
+    #[test]
+    fn connections_follow_the_elements() {
+        let mut level = Level::room("test", [6, 6, 3]);
+        let face = |x, y, side| Face {
+            cell: Cell::new(x, y, 0),
+            side,
+        };
+        let button = face(2, 2, Side::Down);
+        let exit = face(5, 3, Side::East);
+        for (face, kind) in [
+            (button, ElementKind::FloorButton),
+            (exit, ElementKind::Exit),
+        ] {
+            assert!(level.place(face, Element::new(kind, Facing::East)));
+        }
+        // The order does not matter, and doing it again disconnects.
+        for connected in [true, false, true] {
+            assert!(level.toggle_connection(exit, button));
+            assert_eq!(level.connected(button).count(), usize::from(connected));
+        }
+        let start = level.elements().next().unwrap().0;
+        assert!(!level.toggle_connection(start, exit));
+
+        // Moving the button, pushing the wall and replacing the exit.
+        let moved = face(3, 1, Side::Down);
+        assert!(level.move_element(button, moved));
+        level.move_faces(&level.wall(exit), 1);
+        let pushed = face(6, 3, Side::East);
+        assert_eq!(level.connected(moved).collect::<Vec<_>>(), [pushed]);
+        let other = face(3, 5, Side::North);
+        assert!(level.place(other, Element::new(ElementKind::Exit, Facing::East)));
+        assert_eq!(level.connected(moved).collect::<Vec<_>>(), [other]);
+
+        level.set_element(moved, None);
+        level.prune();
+        assert_eq!(level.connections().count(), 0);
+    }
+}

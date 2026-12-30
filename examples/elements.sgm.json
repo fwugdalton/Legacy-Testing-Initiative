@@ -1,6 +1,6 @@
 {
   "format": "super-glados-maker",
-  "version": 2,
+  "version": 3,
   "name": "Every element",
   "starting_gun": "blue",
   "open_cells": [
@@ -209,6 +209,28 @@
       "cell": "6 3 0",
       "side": "east",
       "facing": "north"
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "cell": "2 2 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "-1 0 0",
+        "side": "down"
+      }
+    },
+    {
+      "from": {
+        "cell": "2 2 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "6 3 0",
+        "side": "east"
+      }
     }
   ]
 }

@@ -25,6 +25,7 @@ action-pull = Pull
 action-portal-surface = Accepts portals
 action-no-portal-surface = Rejects portals
 action-turn = Turn
+action-connect = Connect…
 action-delete = Delete element
 action-copy = Copy
 action-paste = Paste
@@ -33,6 +34,7 @@ hint-push = Moves the selected faces away and enlarges the room
 hint-pull = Brings the selected faces closer and fills the room
 hint-portal-surface = Covers the selected faces with concrete
 hint-no-portal-surface = Covers the selected faces with metal
+hint-connect = Then click a button or a door
 hint-play = Compiles the level and opens it in Portal
 quality-fast = Fast (test)
 quality-final = Final (quality)
@@ -53,6 +55,14 @@ selection-count = { $faces ->
     [one] { $faces } face selected
    *[other] { $faces } faces selected
 }
+connection-count = { $count ->
+    [one] { $count } connection
+   *[other] { $count } connections
+}
+logic-none = Without buttons, it is open from the start.
+logic-all = Opens with all its buttons
+logic-any = Opens with any of its buttons
+connect-hint = Click one of the green elements to connect or disconnect it. Esc cancels.
 panel-elements = Elements
 elements-hint = Drag an element into the room, or select a face and click the element.
 element-start = Start
@@ -82,6 +92,7 @@ control-add = Ctrl + click: add or remove a face
 control-wall = Double click: select the whole wall
 control-move = Drag the selection or its arrow: push or pull
 control-carry = Drag an element: move it
+control-connect = C, then click: connect or disconnect a button and a door
 control-keys = Delete: remove the element. R: turn it
 control-copy = Ctrl + C, Ctrl + V: copy and paste on the selected face
 control-orbit = Right button: turn the camera
@@ -95,6 +106,8 @@ problem-empty = The level has no open space.
 problem-out-of-bounds = There is a block too far from the center.
 problem-missing-start = The start is missing. Drag a start or an entrance elevator into the room.
 problem-missing-exit = There is no exit. You can test the level, but it will not end.
+problem-unconnected = A button is not connected to anything.
+problem-too-many-lights = The connections need more lights than the game supports. Shorten or remove some.
 problem-unreachable = There is a space separated from the start.
 
 ## Questions

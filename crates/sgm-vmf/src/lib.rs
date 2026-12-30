@@ -1,13 +1,14 @@
 //! Turns a [`Level`](sgm_level::Level) into a Valve Map Format document.
 //!
-//! The work is split in three steps: `brush` merges solid blocks into as few
-//! boxes as possible, `prefab` builds the elements, `export` puts them together, and `keyvalues` writes the
-//! text. The output depends only on the level, so it can be compared with
+//! `brush` merges solid blocks into as few boxes as possible, `prefab` builds the
+//! elements, `lights` draws the lines between them, `export` puts everything
+//! together, and `keyvalues` writes the text. The output depends only on the level, so it can be compared with
 //! golden files.
 
 mod brush;
 mod export;
 mod keyvalues;
+mod lights;
 mod material;
 mod prefab;
 

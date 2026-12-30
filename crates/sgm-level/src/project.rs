@@ -8,14 +8,16 @@ use serde::{Deserialize, Serialize};
 use crate::element::{Element, ElementKind, StartingGun};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
+use crate::link::{Connection, Logic};
 
 /// Value of the `format` field, used to recognize our own files.
 pub const FORMAT_NAME: &str = "super-glados-maker";
 
 /// Newest version of the project format this build can read and write.
 ///
-/// Version 1 had a `player_start` instead of elements.
-pub const FORMAT_VERSION: u32 = 2;
+/// Version 1 had a `player_start` instead of elements, and version 2 had no
+/// connections: every button opened every door.
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +59,8 @@ struct Project {
     surfaces: Vec<PaintedFace>,
     #[serde(default)]
     elements: Vec<PlacedElement>,
+    #[serde(default)]
+    connections: Vec<Connection>,
 }
 
 /// A face whose surface differs from the default.
@@ -84,6 +88,13 @@ struct PlacedElement {
     cell: Cell,
     side: Side,
     facing: Facing,
+    #[serde(default, skip_serializing_if = "is_default")]
+    logic: Logic,
+}
+
+/// Tells whether the usual logic does not need to be written.
+fn is_default(logic: &Logic) -> bool {
+    *logic == Logic::default()
 }
 
 impl Level {
@@ -110,15 +121,15 @@ impl Level {
                 .collect(),
             elements: self
                 .elements()
-                .map(
-                    |(Face { cell, side }, Element { kind, facing })| PlacedElement {
-                        kind,
-                        cell,
-                        side,
-                        facing,
-                    },
-                )
+                .map(|(Face { cell, side }, element)| PlacedElement {
+                    kind: element.kind,
+                    cell,
+                    side,
+                    facing: element.facing,
+                    logic: element.logic,
+                })
                 .collect(),
+            connections: self.connections().collect(),
         };
         let mut json = serde_json::to_string_pretty(&project)?;
         json.push('\n');
@@ -148,7 +159,7 @@ impl Level {
         if let Some(PlayerStart { cell, facing }) = project.player_start {
             let kind = ElementKind::Start;
             let side = Side::Down;
-            level.set_element(Face { cell, side }, Some(Element { kind, facing }));
+            level.set_element(Face { cell, side }, Some(Element::new(kind, facing)));
         }
         for cell in project.open_cells {
             level.open_cell(cell);
@@ -166,10 +177,36 @@ impl Level {
             cell,
             side,
             facing,
+            logic,
         } in project.elements
         {
-            level.set_element(Face { cell, side }, Some(Element { kind, facing }));
+            let element = Element {
+                kind,
+                facing,
+                logic,
+            };
+            level.set_element(Face { cell, side }, Some(element));
         }
+        for connection in project.connections {
+            level.set_connection(connection, true);
+        }
+        if header.version == 2 {
+            let faces: Vec<Face> = level.elements().map(|(face, _)| face).collect();
+            for (index, a) in faces.iter().enumerate() {
+                for b in &faces[index + 1..] {
+                    level.toggle_connection(*a, *b);
+                }
+                // One button was enough.
+                if let Some(element) = level.element(*a) {
+                    let logic = Logic::Any;
+                    if element.kind.is_target() {
+                        level.set_element(*a, Some(Element { logic, ..element }));
+                    }
+                }
+            }
+        }
+        // A damaged file must not bring connections between other things.
+        level.prune();
         Ok(level)
     }
 
@@ -225,6 +262,18 @@ mod tests {
             Surface::NoPortal,
         );
         level.starting_gun = StartingGun::Blue;
+        let [button, door] = [0, 1].map(|x| Face {
+            cell: Cell::new(x, 0, 0),
+            side: Side::Down,
+        });
+        let element = Element::new(ElementKind::FloorButton, Facing::East);
+        level.set_element(button, Some(element));
+        let element = Element {
+            logic: Logic::Any,
+            ..Element::new(ElementKind::Door, Facing::East)
+        };
+        level.set_element(door, Some(element));
+        assert!(level.toggle_connection(button, door));
         level
     }
 
@@ -244,6 +293,15 @@ mod tests {
         }"#;
         let level = Level::from_json(old).unwrap();
         assert_eq!(level, Level::room("test", [1, 1, 1]));
+    }
+
+    #[test]
+    fn in_version_2_every_button_opened_every_door() {
+        let newer = sample().to_json().unwrap();
+        let mut old: serde_json::Value = serde_json::from_str(&newer).unwrap();
+        old["version"] = 2.into();
+        old.as_object_mut().unwrap().remove("connections");
+        assert_eq!(Level::from_json(&old.to_string()).unwrap(), sample());
     }
 
     #[test]

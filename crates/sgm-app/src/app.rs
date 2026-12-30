@@ -7,7 +7,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, Problem, Side, StartingGun, Surface,
+    Cell, Document, Element, ElementKind, Face, Facing, Level, Logic, Problem, Side, StartingGun,
+    Surface,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -47,6 +48,10 @@ enum Action {
     Turn,
     /// Removes the selected elements.
     Delete,
+    /// Waits for a click on what to connect to the selected element.
+    Connect,
+    /// Changes what the selected element waits for.
+    Logic(Logic),
     Copy,
     Paste,
     StartingGun(StartingGun),
@@ -81,7 +86,7 @@ const GLOBAL_SHORTCUTS: [(KeyboardShortcut, Action); 6] = [
 ];
 
 /// Shortcuts that would get in the way of typing.
-const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 11] = [
+const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 12] = [
     (
         KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
         Action::Redo,
@@ -96,6 +101,7 @@ const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 11] = [
     (plain(Key::P), Action::TogglePaint),
     (plain(Key::R), Action::Turn),
     (plain(Key::Delete), Action::Delete),
+    (plain(Key::C), Action::Connect),
 ];
 
 /// Something that would lose unsaved changes.
@@ -400,6 +406,11 @@ impl App {
                 let level = self.document.level();
                 selection.iter().any(|face| level.element(*face).is_some())
             }
+            Action::Connect => {
+                let selected = self.selected_face();
+                let element = selected.and_then(|face| self.document.level().element(face));
+                element.is_some_and(|Element { kind, .. }| kind.is_activator() || kind.is_target())
+            }
             Action::Play => {
                 self.job.is_none() && !self.problems.iter().any(|problem| problem.is_blocking())
             }
@@ -427,7 +438,7 @@ impl App {
         }
         let facing = Facing::East;
         self.edit(|level| {
-            level.place(face, Element { kind, facing });
+            level.place(face, Element::new(kind, facing));
         });
         self.viewport.select([face].into());
     }
@@ -501,6 +512,14 @@ impl App {
                 })
             }),
             Action::Delete => self.change_elements(|_| None),
+            Action::Connect => {
+                if let Some(face) = self.selected_face() {
+                    self.viewport.connect(face);
+                }
+            }
+            Action::Logic(logic) => {
+                self.change_elements(|element| Some(Element { logic, ..element }))
+            }
             Action::Copy => {
                 let selection = self.viewport.selection();
                 if let Some(text) = self.document.level().copy(selection) {
@@ -643,6 +662,7 @@ impl App {
                 Action::Pull => Some("hint-pull"),
                 Action::Paint(Surface::Portal) => Some("hint-portal-surface"),
                 Action::Paint(Surface::NoPortal) => Some("hint-no-portal-surface"),
+                Action::Connect => Some("hint-connect"),
                 Action::Play => Some("hint-play"),
                 _ => None,
             };
@@ -689,6 +709,7 @@ impl App {
                 ("action-copy", Action::Copy),
                 ("action-paste", Action::Paste),
                 ("action-turn", Action::Turn),
+                ("action-connect", Action::Connect),
                 ("action-delete", Action::Delete),
             ],
         );
@@ -727,6 +748,7 @@ impl App {
             ],
             &[
                 ("action-turn", Action::Turn),
+                ("action-connect", Action::Connect),
                 ("action-delete", Action::Delete),
             ],
         ];
@@ -771,8 +793,36 @@ impl App {
         chosen
     }
 
+    /// What the selected element is connected to.
+    fn connections(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let texts = &self.texts;
+        let face = self.selected_face()?;
+        let level = self.document.level();
+        let element = level.element(face)?;
+        let is_target = element.kind.is_target();
+        if !is_target && !element.kind.is_activator() {
+            return None;
+        }
+        let mut chosen = None;
+        let count = level.connected(face).count();
+        ui.label(texts.with("connection-count", "count", count));
+        if is_target && count == 0 {
+            ui.label(texts.get("logic-none"));
+        } else if is_target {
+            for (text, logic) in [("logic-all", Logic::All), ("logic-any", Logic::Any)] {
+                if ui.radio(element.logic == logic, texts.get(text)).clicked() {
+                    chosen = Some(Action::Logic(logic));
+                }
+            }
+        }
+        if self.viewport.connecting().is_some() {
+            ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));
+        }
+        chosen
+    }
+
     /// Panel with information about the level.
-    fn side_panel(&mut self, ui: &mut egui::Ui) {
+    fn side_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let texts = &self.texts;
         ui.add_space(6.0);
         ui.heading(texts.get("panel-level"));
@@ -789,6 +839,7 @@ impl App {
             0 => texts.get("selection-none"),
             faces => texts.with("selection-count", "faces", faces),
         });
+        let chosen = self.connections(ui);
 
         ui.add_space(10.0);
         ui.heading(texts.get("panel-problems"));
@@ -804,12 +855,16 @@ impl App {
                 // Clicking shows where the problem is.
                 Problem::OutOfBounds(cell)
                 | Problem::Misplaced(Face { cell, .. }, _)
+                | Problem::Unconnected(Face { cell, .. }, _)
                 | Problem::Unreachable(cell) => {
                     if ui.link(text).clicked() {
                         self.viewport.look_at(*cell);
                     }
                 }
-                Problem::Empty | Problem::MissingStart | Problem::MissingExit => {
+                Problem::Empty
+                | Problem::MissingStart
+                | Problem::MissingExit
+                | Problem::TooManyLights => {
                     ui.label(text);
                 }
             }
@@ -823,6 +878,7 @@ impl App {
             "control-wall",
             "control-move",
             "control-carry",
+            "control-connect",
             "control-keys",
             "control-copy",
             "control-orbit",
@@ -836,6 +892,7 @@ impl App {
         if field.lost_focus() {
             self.commit_name();
         }
+        chosen
     }
 
     /// Question about unsaved changes.
@@ -975,7 +1032,8 @@ impl eframe::App for App {
         egui::Panel::right("information")
             .default_size(270.0)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+                let chosen = egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+                action = action.or(chosen.inner);
             });
         egui::Panel::left("elements")
             .default_size(200.0)
@@ -1021,7 +1079,7 @@ fn new_level(texts: &Texts) -> Level {
         (ElementKind::Exit, Cell::new(3, 5, 0), Side::North),
     ] {
         let facing = Facing::East;
-        level.place(Face { cell, side }, Element { kind, facing });
+        level.place(Face { cell, side }, Element::new(kind, facing));
     }
     level
 }

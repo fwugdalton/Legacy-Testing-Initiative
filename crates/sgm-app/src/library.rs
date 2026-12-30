@@ -39,7 +39,7 @@ impl Library {
         };
         for kind in ElementKind::ALL {
             let facing = Facing::East;
-            for model in sgm_vmf::look(&level, face, Element { kind, facing }).models {
+            for model in sgm_vmf::look(&level, face, Element::new(kind, facing)).models {
                 if library.models.contains_key(&(model.path, model.skin)) {
                     continue;
                 }

@@ -6,6 +6,7 @@ use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
+use crate::lights;
 use crate::material;
 use crate::prefab;
 
@@ -52,24 +53,38 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         .with("mapversion", 1)
         .with("formatversion", 100)
         .with("prefab", 0);
+    let mut brushes = Vec::new();
+    let mut solids = Vec::new();
+    let world_id = ids.next();
+    for brush in brush::build(level, &elements.holes) {
+        // The solid takes the next identifier, and its sides the ones after it.
+        let first_side = ids.0 + 2;
+        solids.push(solid(&brush, &mut ids));
+        brushes.push((brush, first_side));
+    }
     let world = Node::new("world")
-        .with("id", ids.next())
+        .with("id", world_id)
         .with("mapversion", 1)
         .with("classname", "worldspawn")
         .with("detailmaterial", "detail/detailsprites")
         .with("detailvbsp", "detail.vbsp")
         .with("maxpropscreenwidth", -1)
         .with("skyname", "sky_day01_01")
-        .with_children(
-            brush::build(level, &elements.holes)
-                .iter()
-                .map(|brush| solid(brush, &mut ids)),
-        );
+        .with_children(solids);
+    let names = prefab::names(level);
+    let mut overlays = Vec::new();
+    for (button, line) in level.lights() {
+        let name = format!("{}_{}", names[&button], prefab::LIGHTS);
+        for light in line {
+            overlays.push(lights::overlay(&light, &name, &brushes, &mut ids));
+        }
+    }
 
     let mut out = String::new();
     version.write(&mut out);
     world.write(&mut out);
-    for entity in elements.entities.iter().chain(&entities(level, &mut ids)) {
+    let entities = entities(level, &mut ids);
+    for entity in elements.entities.iter().chain(&overlays).chain(&entities) {
         entity.write(&mut out);
     }
     Ok(out)

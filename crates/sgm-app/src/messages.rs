@@ -14,6 +14,8 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::MissingStart => "problem-missing-start",
         Problem::MissingExit => "problem-missing-exit",
         Problem::Misplaced(_, kind) => fit(kind),
+        Problem::Unconnected(..) => "problem-unconnected",
+        Problem::TooManyLights => "problem-too-many-lights",
         Problem::Unreachable(_) => "problem-unreachable",
     })
 }

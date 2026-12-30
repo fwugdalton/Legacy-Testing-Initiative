@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level};
+use crate::link::Logic;
 
 /// Everything that can be placed in a level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -54,6 +55,21 @@ pub struct Element {
     pub kind: ElementKind,
     /// Which way it looks. Ignored by the ones that go on walls.
     pub facing: Facing,
+    /// What it waits for. Ignored by the ones that obey no button.
+    #[serde(default)]
+    pub logic: Logic,
+}
+
+impl Element {
+    /// Creates an element with the usual settings.
+    #[must_use]
+    pub const fn new(kind: ElementKind, facing: Facing) -> Self {
+        Self {
+            kind,
+            facing,
+            logic: Logic::All,
+        }
+    }
 }
 
 impl ElementKind {
@@ -210,8 +226,9 @@ impl Level {
             .filter(|(_, other)| element.kind.excludes(other.kind))
             .map(|(face, _)| face)
             .collect();
-        for face in replaced {
-            self.set_element(face, None);
+        // What was connected to the old one now belongs to the new one.
+        for old in replaced {
+            self.relocate(&[(old, face)]);
         }
         self.set_element(face, Some(element));
         true
@@ -225,8 +242,7 @@ impl Level {
         if !self.can_place(to, element.kind, Some(from)) {
             return false;
         }
-        self.set_element(from, None);
-        self.set_element(to, Some(element));
+        self.relocate(&[(from, to)]);
         true
     }
 
@@ -283,10 +299,7 @@ mod tests {
 
     /// Shorthand for an element that looks east.
     fn element(kind: ElementKind) -> Element {
-        Element {
-            kind,
-            facing: Facing::East,
-        }
+        Element::new(kind, Facing::East)
     }
 
     #[test]

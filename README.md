@@ -10,11 +10,11 @@ Testing Initiative editor from the second game.
 
 ## Status
 
-Stage 4 of 7: essential elements. You can shape a room, choose which faces accept
+Stage 5 of 7: connections. You can shape a room, choose which faces accept
 portals, add the entrance, the exit, doors, floor buttons, cubes, cube droppers
-and portal gun pedestals, and play the result in Portal. Choosing which button
-opens which door comes in the next stage: for now every button opens every door,
-and without buttons the doors are open from the start.
+and portal gun pedestals, choose which button opens which door, and play the
+result in Portal. A line of lights goes from each button to what it opens, and
+changes color while the button is down.
 
 ## Requirements
 
@@ -43,6 +43,7 @@ cargo run --release -p sgm-app
 | Click in the list of elements | Add an element to the selected face |
 | Drag an element | Move it |
 | `R`, `Delete` | Turn or remove the selected elements |
+| `C`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
 | Right button | Turn the camera |
 | Middle button, Shift + right button | Move the camera |
@@ -54,7 +55,13 @@ Walls between the camera and the room are hidden. The interface is available in
 Portuguese (Portugal), English, Russian and Spanish, under Settings. Unsaved work
 is copied every 20 seconds and offered again after a crash.
 
-`examples/elements.sgm.json` is a chamber with one of each element.
+A door with several buttons opens with all of them or with any of them, as chosen
+in the panel on the right while the door is selected. A door without buttons is
+open from the start.
+
+`examples/elements.sgm.json` is a chamber with one of each element, and
+`examples/connections.sgm.json` has a door that needs two buttons and an exit
+that accepts either of two.
 
 Installed maps always start with `sgm_`, so original maps are never replaced.
 

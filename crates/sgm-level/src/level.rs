@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::element::{Element, ElementKind, StartingGun};
 use crate::grid::{Cell, Facing, Side};
+use crate::link::Connection;
 
 /// Tells whether portals can be placed on a face.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -21,7 +22,8 @@ pub enum Surface {
 /// A visible face, identified from the open side.
 ///
 /// `side` points from the open cell to the solid block that holds the face.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Face {
     /// Open cell from which the face is seen.
     pub cell: Cell,
@@ -45,6 +47,8 @@ pub struct Level {
     surfaces: BTreeMap<Face, Surface>,
     /// Elements, by the face they are attached to.
     elements: BTreeMap<Face, Element>,
+    /// Which element each button works on.
+    connections: BTreeSet<Connection>,
 }
 
 impl Level {
@@ -76,13 +80,7 @@ impl Level {
             cell: Cell::new(0, depth / 2, 0),
             side: Side::Down,
         };
-        level.set_element(
-            floor,
-            Some(Element {
-                kind: ElementKind::Start,
-                facing: Facing::East,
-            }),
-        );
+        level.set_element(floor, Some(Element::new(ElementKind::Start, Facing::East)));
         level
     }
 
@@ -159,8 +157,53 @@ impl Level {
             .map(|(face, element)| (*face, *element))
     }
 
+    /// Takes elements to other faces, all at the same time, along with their
+    /// connections. Faces without an element are ignored.
+    pub fn relocate(&mut self, moves: &[(Face, Face)]) {
+        // All are lifted first, because a new place may be the old one of
+        // another element.
+        let moves: BTreeMap<Face, Face> = moves.iter().copied().collect();
+        let mut lifted = Vec::new();
+        for (from, to) in &moves {
+            if let Some(element) = self.elements.remove(from) {
+                lifted.push((*to, element));
+            }
+        }
+        self.elements.extend(lifted);
+        let place = |face: Face| moves.get(&face).copied().unwrap_or(face);
+        self.connections = std::mem::take(&mut self.connections)
+            .into_iter()
+            .map(|Connection { from, to }| Connection {
+                from: place(from),
+                to: place(to),
+            })
+            .collect();
+    }
+
+    /// Tells whether a connection exists.
+    #[must_use]
+    pub fn has_connection(&self, connection: Connection) -> bool {
+        self.connections.contains(&connection)
+    }
+
+    /// Adds or removes a connection, without checking if it makes sense.
+    /// [`Level::toggle_connection`] does check.
+    pub fn set_connection(&mut self, connection: Connection, connected: bool) {
+        if connected {
+            self.connections.insert(connection);
+        } else {
+            self.connections.remove(&connection);
+        }
+    }
+
+    /// Iterates over the connections in a stable order.
+    pub fn connections(&self) -> impl Iterator<Item = Connection> + '_ {
+        self.connections.iter().copied()
+    }
+
     /// Forgets the paint and the elements of faces that no longer exist, so
-    /// carving a place again does not bring them back.
+    /// carving a place again does not bring them back. Connections without one
+    /// of their elements are forgotten as well.
     pub fn prune(&mut self) {
         let open = &self.open;
         let exists = |face: &Face| {
@@ -168,6 +211,11 @@ impl Level {
         };
         self.surfaces.retain(|face, _| exists(face));
         self.elements.retain(|face, _| exists(face));
+        let kind = |face: &Face| self.elements.get(face).map(|element| element.kind);
+        self.connections.retain(|Connection { from, to }| {
+            kind(from).is_some_and(ElementKind::is_activator)
+                && kind(to).is_some_and(ElementKind::is_target)
+        });
     }
 
     /// Iterates over the faces whose surface differs from the default.

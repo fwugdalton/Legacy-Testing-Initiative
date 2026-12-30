@@ -1281,8 +1281,14 @@ impl Builder<'_> {
         let area = self.block(-77, 11, 39);
         self.trigger("trigger_multiple", area, 8, settings, outputs);
     }
-    /// Portal that is already there. It starts closed, as in the original maps.
+
+    /// Portal that is already there, between two metal plates. It starts closed, as
+    /// in the original maps.
     fn portal(&mut self, is_orange: bool) {
+        let angles = self.outwards();
+        let frame = "models/props/autoportal_frame/autoportal_frame.mdl";
+        let plates = self.model("prop_static", frame, 0, self.off(12, 0, 0), angles);
+        self.add(plates);
         // On walls it is close to the floor, so that one can walk through it.
         let lower = if matches!(self.side, Side::Up | Side::Down) {
             0
@@ -1292,7 +1298,7 @@ impl Builder<'_> {
         let node = self
             .point("prop_portal", self.off(0, 0, -lower))
             .with("targetname", self.name("portal"))
-            .with("angles", self.angles(self.outwards()))
+            .with("angles", self.angles(angles))
             .with("PortalTwo", i32::from(is_orange))
             .with("Activated", 0);
         self.add(node);

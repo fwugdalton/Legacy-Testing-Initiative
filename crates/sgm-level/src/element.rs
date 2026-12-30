@@ -65,6 +65,8 @@ pub enum ElementKind {
     /// Pit with fire under a leaning hatch, two blocks wide and two long. The lower
     /// edge is on the side it faces.
     Incinerator,
+    /// Sentry turret, which shoots at the people it sees in front of it.
+    Turret,
 }
 
 /// Portal gun the player has at the start.
@@ -191,7 +193,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -214,6 +216,7 @@ impl ElementKind {
         Self::Panel,
         Self::Goo,
         Self::Incinerator,
+        Self::Turret,
     ];
 
     /// Tells whether the element is where the player appears.

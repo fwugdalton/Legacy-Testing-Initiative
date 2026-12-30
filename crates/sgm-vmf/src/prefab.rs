@@ -159,7 +159,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
     let mut parts = Parts::default();
     let names = names(level);
     for (face, element) in level.elements() {
-        let others = level.connected(face);
+        let others = level.buttons(face);
         let buttons: Vec<_> = others
             .map(|other| format!("{}_pressed", names[&other]))
             .collect();
@@ -377,7 +377,7 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal)
         | (_, ElementKind::BluePortal | ElementKind::OrangePortal)
         | (_, ElementKind::EmancipationGrid | ElementKind::Stairs | ElementKind::Lift)
-        | (_, ElementKind::Incinerator) => element.facing.yaw(),
+        | (_, ElementKind::Incinerator | ElementKind::Turret) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
 }
@@ -524,6 +524,7 @@ impl Builder<'_> {
             // The ones side by side are built together.
             ElementKind::Goo => {}
             ElementKind::Incinerator => self.incinerator(),
+            ElementKind::Turret => self.turret(),
         }
     }
 
@@ -1907,7 +1908,8 @@ impl Builder<'_> {
         }
     }
 
-    /// Hatch over a pit with fire, which kills people and destroys cubes.
+    /// Hatch over a pit with fire, which kills people and destroys cubes. The first
+    /// cube it burns turns it on for good, like a button.
     fn incinerator(&mut self) {
         // From here on, everything is around the middle of the four blocks.
         let half = BLOCK_SIZE / 2;
@@ -2050,10 +2052,33 @@ impl Builder<'_> {
                 .with("wait", 1)
                 .with("filtername", CUBE_FILTER)
         };
-        self.trigger("trigger_multiple", area, 8, settings, destroy());
+        self.state();
+        let mut outputs = destroy();
+        outputs.extend(self.turn("OnStartTouch", true));
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
         // Portals would open in the floor under the hatch.
         let area = [[-96, -96, 0], [96, 96, 2]];
         let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
+        self.add(node);
+    }
+
+    /// Sentry turret. As in the original maps, it counts as a cube for buttons and
+    /// for what destroys cubes.
+    fn turret(&mut self) {
+        let at = [0, 0, 1];
+        self.parts.look.models.push(Model {
+            path: "models/props/turret_01.mdl",
+            skin: 0,
+            origin: self.at(at),
+            angles: [0, self.yaw, 0],
+        });
+        let (name, angles) = (self.cube_name(), self.angles([0; 3]));
+        let node = self
+            .point("npc_portal_turret_floor", at)
+            .with("targetname", name)
+            .with("angles", angles)
+            .with("spawnflags", 0)
+            .with("DamageForce", 1);
         self.add(node);
     }
 

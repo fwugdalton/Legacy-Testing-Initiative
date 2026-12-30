@@ -876,7 +876,7 @@ impl App {
         let count = level.connected(face).count();
         ui.label(texts.with("connection-count", "count", count));
         if kind.is_target() {
-            ui.label(texts.get(match (kind, count) {
+            ui.label(texts.get(match (kind, level.buttons(face).count()) {
                 (ElementKind::Stairs, 0) => "stairs-up",
                 (ElementKind::Stairs, _) => "stairs-all",
                 (ElementKind::BluePortal | ElementKind::OrangePortal, 0) => "portal-open",
@@ -892,6 +892,9 @@ impl App {
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));
+        }
+        if kind == ElementKind::Incinerator {
+            ui.label(texts.get("incinerator-burns"));
         }
         if self.viewport.connecting().is_some() {
             ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));

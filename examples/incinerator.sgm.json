@@ -175,6 +175,16 @@
         "cell": "4 4 0",
         "side": "down"
       }
+    },
+    {
+      "from": {
+        "cell": "4 4 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "7 2 0",
+        "side": "east"
+      }
     }
   ]
 }

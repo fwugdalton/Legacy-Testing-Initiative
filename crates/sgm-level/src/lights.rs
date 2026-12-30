@@ -185,7 +185,7 @@ impl Level {
             }
             _ => vec![(to.cell, to.side)],
         };
-        let buttons = self.connected(to).count();
+        let buttons = self.buttons(to).count();
         let mut places = BTreeMap::new();
         for (front, towards) in fronts {
             let across = Side::ALL.into_iter().filter(|side| {
@@ -244,9 +244,16 @@ impl Level {
         let mut best: BTreeMap<Step, i32> = BTreeMap::new();
         let mut previous: BTreeMap<Step, Step> = BTreeMap::new();
         let mut queue = BinaryHeap::new();
-        for side in Side::ALL.into_iter().filter(|side| along(from, *side)) {
-            best.insert((from, side), 0);
-            queue.push(Reverse((0, (from, side))));
+        // A large element has several faces, and the line may leave from any of them.
+        let starts = self
+            .element(from)
+            .map(|element| self.covered(from, element));
+        let starts = starts.unwrap_or_default();
+        for face in &starts {
+            for side in Side::ALL.into_iter().filter(|side| along(*face, *side)) {
+                best.insert((*face, side), 0);
+                queue.push(Reverse((0, (*face, side))));
+            }
         }
         let mut reached = None;
         while let Some(Reverse((cost, step))) = queue.pop() {
@@ -260,7 +267,7 @@ impl Level {
             let (face, entered) = step;
             for leaving in Side::ALL.into_iter().filter(|side| along(face, *side)) {
                 // Going back over the same way is never shorter.
-                if leaving == entered.opposite() && face != from {
+                if leaving == entered.opposite() && !starts.contains(&face) {
                     continue;
                 }
                 let next = self.across(face, leaving);
@@ -298,6 +305,8 @@ impl Level {
                 arms.entry(face).or_default().extend(leaving);
             }
         }
+        // A hatch is an opening too, so its line begins at the edge.
+        arms.retain(|face, _| !self.is_opening(*face));
         reached.map(|(face, _)| (face, arms))
     }
 
@@ -323,9 +332,13 @@ impl Level {
             _ => 13,
         };
         match self.element(face).map(|element| element.kind) {
-            None | Some(ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube) => {
-                Some(place)
-            }
+            None
+            | Some(
+                ElementKind::Start
+                | ElementKind::Cube
+                | ElementKind::CompanionCube
+                | ElementKind::Turret,
+            ) => Some(place),
             Some(ElementKind::Door) => Some(place + 5),
             Some(_) => None,
         }

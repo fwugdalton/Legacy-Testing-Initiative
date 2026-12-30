@@ -177,6 +177,13 @@
       "facing": "east"
     },
     {
+      "kind": "chamber_sign",
+      "cell": "0 2 0",
+      "side": "west",
+      "facing": "east",
+      "number": 12
+    },
+    {
       "kind": "entrance",
       "cell": "0 4 0",
       "side": "west",
@@ -188,6 +195,13 @@
       "side": "down",
       "facing": "south",
       "angle": 45
+    },
+    {
+      "kind": "picture",
+      "cell": "0 6 1",
+      "side": "west",
+      "facing": "east",
+      "picture": "toxic"
     },
     {
       "kind": "orange_portal",
@@ -239,10 +253,11 @@
       "facing": "north"
     },
     {
-      "kind": "ramp",
+      "kind": "picture",
       "cell": "3 2 0",
       "side": "down",
-      "facing": "north"
+      "facing": "south",
+      "picture": "fling1"
     },
     {
       "kind": "companion_cube",
@@ -262,6 +277,12 @@
       "cell": "4 0 1",
       "side": "south",
       "facing": "east"
+    },
+    {
+      "kind": "ramp",
+      "cell": "4 2 0",
+      "side": "down",
+      "facing": "north"
     },
     {
       "kind": "cube_dropper",
@@ -309,6 +330,12 @@
     {
       "kind": "exit",
       "cell": "6 3 0",
+      "side": "east",
+      "facing": "north"
+    },
+    {
+      "kind": "exit_sign",
+      "cell": "6 3 1",
       "side": "east",
       "facing": "north"
     },

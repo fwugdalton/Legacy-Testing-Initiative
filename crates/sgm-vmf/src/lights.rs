@@ -1,15 +1,16 @@
-//! Writes the lines of lights that go from each button to what it opens.
+//! Writes the lines of lights that go from each button to what it opens, and the
+//! signs and pictures on the walls.
 //!
 //! They are the same overlays the original maps use. All the pieces of a line
 //! have one name, so that one entity turns them on and off together.
 
-use sgm_level::{BLOCK_SIZE, Cell, Face, Light, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Element, ElementKind, Face, Light, Picture, Side};
 
 use crate::brush::Brush;
 use crate::export::{Ids, entity, side_node, side_points};
 use crate::keyvalues::Node;
 use crate::material;
-use crate::prefab::Model;
+use crate::prefab::{Model, detail};
 
 /// Length of line one repetition of the texture covers, in Source units.
 const TEXTURE_LENGTH: i32 = 32;
@@ -25,6 +26,104 @@ pub const SIGN_DEPTH: i32 = 4;
 
 /// Pixels of the texture of a sign for each unit.
 const SIGN_PIXELS: i32 = 4;
+
+/// Edge of the square a picture or a sign takes.
+const SIGN_SIZE: i32 = 32;
+
+/// Something flat to look at, for showing it outside the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sign {
+    /// Square it takes on its surface.
+    pub place: Light,
+    /// Where its top is.
+    pub up: Side,
+    /// How far it stands out from the surface.
+    pub depth: i32,
+    /// What it shows.
+    pub material: &'static str,
+}
+
+/// Material of a picture.
+#[must_use]
+pub const fn picture_material(picture: Picture) -> &'static str {
+    match picture {
+        Picture::Arrow => "SIGNAGE/SIGNAGE_OVERLAY_ARROW",
+        Picture::BoxDispenser => "SIGNAGE/SIGNAGE_OVERLAY_BOXDISPENSER",
+        Picture::BoxHurt => "SIGNAGE/SIGNAGE_OVERLAY_BOXHURT",
+        Picture::Cake => "SIGNAGE/SIGNAGE_OVERLAY_CAKE",
+        Picture::Catcher => "SIGNAGE/SIGNAGE_OVERLAY_CATCHER",
+        Picture::EnergyBall => "SIGNAGE/SIGNAGE_OVERLAY_ENERGYBALL",
+        Picture::CompanionCube => "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE",
+        Picture::BrokenHeart => "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE_BROKEN",
+        Picture::Incinerator => "SIGNAGE/SIGNAGE_OVERLAY_INCINERATOR",
+        Picture::Toxic => "SIGNAGE/SIGNAGE_OVERLAY_TOXIC",
+        Picture::Turret => "SIGNAGE/SIGNAGE_OVERLAY_TURRET",
+        Picture::Fling1 => "SIGNAGE/SIGNAGE_OVERLAY_FLING1",
+        Picture::Fling2 => "SIGNAGE/SIGNAGE_OVERLAY_FLING2",
+        Picture::Midair1 => "SIGNAGE/SIGNAGE_OVERLAY_MIDAIR1",
+        Picture::Midair2 => "SIGNAGE/SIGNAGE_OVERLAY_MIDAIR2",
+        Picture::Fountain => "SIGNAGE/SIGNAGE_OVERLAY_FOUNTAIN",
+        Picture::Dots1 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS1",
+        Picture::Dots2 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS2",
+        Picture::Dots3 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS3",
+        Picture::Dots4 => "SIGNAGE/SIGNAGE_OVERLAY_DOTS4",
+    }
+}
+
+/// Materials of the exit sign: the arrow and the person who leaves.
+pub const EXIT_SIGN: [&str; 2] = ["SIGNAGE/SIGNAGE_ARROW", "SIGNAGE/SIGNAGE_EXIT"];
+
+/// Direction that goes to the right for who looks at a surface on this side, given
+/// what is up for them.
+fn right_of(side: Side, up: Side) -> [i32; 3] {
+    let ([a, b, c], [x, y, z]) = (side.normal(), up.normal());
+    [b * z - c * y, c * x - a * z, a * y - b * x]
+}
+
+/// Square in the middle of a face, moved some units to the right.
+fn square(face: Face, moved: i32) -> Light {
+    let Cell { x, y, z } = face.cell;
+    let right = right_of(face.side, Side::Up);
+    let normal = face.side.normal();
+    let half = BLOCK_SIZE / 2;
+    let middle = [0, 1, 2].map(|axis| {
+        [x, y, z][axis] * BLOCK_SIZE + half + normal[axis] * half + right[axis] * moved
+    });
+    let part = |sign: i32| {
+        [0, 1, 2].map(|axis| middle[axis] + sign * SIGN_SIZE / 2 * (1 - normal[axis].abs()))
+    };
+    Light {
+        side: face.side,
+        min: part(-1),
+        max: part(1),
+        axis: None,
+    }
+}
+
+/// What the pictures and the exit signs show, and where.
+#[must_use]
+pub fn signs(face: Face, element: Element) -> Vec<Sign> {
+    let up = element.edge(face);
+    match element.kind {
+        ElementKind::Picture => vec![Sign {
+            place: square(face, 0),
+            up,
+            depth: 0,
+            material: picture_material(element.picture),
+        }],
+        ElementKind::ExitSign => [(-18, up), (18, Side::Up)]
+            .into_iter()
+            .zip(EXIT_SIGN)
+            .map(|((moved, up), material)| Sign {
+                place: square(face, moved),
+                up,
+                depth: SIGN_DEPTH,
+                material,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
 
 /// Writes one piece of a line. `brushes` are the solids of the world, each with
 /// the identifier of its first side.
@@ -101,6 +200,45 @@ pub fn spot(face: Face, name: &str, brushes: &[(Brush, u32)], ids: &mut Ids) -> 
         .replace("uv3", "64 -64 0")
 }
 
+/// Writes a picture, which is painted on its surface.
+pub fn picture(sign: &Sign, brushes: &[(Brush, u32)], ids: &mut Ids) -> Node {
+    let text = |[x, y, z]: [i32; 3]| format!("{x} {y} {z}");
+    let half = SIGN_SIZE / 2;
+    overlay(&sign.place, "", brushes, ids)
+        .replace("material", sign.material)
+        .replace("BasisU", text(right_of(sign.place.side, sign.up)))
+        .replace("BasisV", text(sign.up.normal()))
+        .replace("uv0", text([-half, -half, 0]))
+        .replace("uv1", text([-half, half, 0]))
+        .replace("uv2", text([half, half, 0]))
+        .replace("uv3", text([half, -half, 0]))
+}
+
+/// Writes an exit sign, which never changes, given by its two squares.
+pub fn exit_sign(face: Face, signs: &[Sign], ids: &mut Ids) -> [Node; 2] {
+    let solids = signs.iter().map(|sign| square_solid(sign, ids)).collect();
+    [detail(solids, ids), frame_node(&exit_frame(face), ids)]
+}
+
+/// Frame around an exit sign.
+#[must_use]
+pub fn exit_frame(face: Face) -> Model {
+    Model {
+        path: "models/props/sign_frame02/sign_frame02.mdl",
+        ..sign_frame(&square(face, 0))
+    }
+}
+
+/// Writes a frame.
+fn frame_node(frame: &Model, ids: &mut Ids) -> Node {
+    let [_, yaw, _] = frame.angles;
+    entity("prop_static", frame.origin, ids)
+        .with("angles", format_args!("0 {yaw} 0"))
+        .with("model", frame.path)
+        .with("skin", frame.skin)
+        .with("solid", 6)
+}
+
 /// Frame around a sign, given by the square it takes on the wall.
 #[must_use]
 pub fn sign_frame(place: &Light) -> Model {
@@ -124,27 +262,40 @@ pub fn sign_frame(place: &Light) -> Model {
 /// Writes a sign and its frame. It has the name of the line, so that both change
 /// together.
 pub fn sign(place: &Light, name: &str, ids: &mut Ids) -> [Node; 2] {
-    let front = place.side.opposite();
-    let mut brush = Brush::plain(place.min, place.max, SIGN_EDGE);
-    for axis in 0..3 {
-        match front.normal()[axis] {
-            1 => brush.max[axis] += SIGN_DEPTH,
-            -1 => brush.min[axis] -= SIGN_DEPTH,
-            _ => {}
-        }
-    }
     let middle = [0, 1, 2].map(|axis| i32::midpoint(place.min[axis], place.max[axis]));
     let node = entity("func_brush", middle, ids)
         .with("targetname", name)
         .with("StartDisabled", 0)
         .with("Solidity", 0)
         .with("spawnflags", 2);
+    let sign = Sign {
+        place: *place,
+        up: Side::Up,
+        depth: SIGN_DEPTH,
+        material: SIGN,
+    };
+    let node = node.with_children([square_solid(&sign, ids)]);
+    [node, frame_node(&sign_frame(place), ids)]
+}
+
+/// Writes the solid square of a sign that is on a wall.
+fn square_solid(sign: &Sign, ids: &mut Ids) -> Node {
+    let place = &sign.place;
+    let front = place.side.opposite();
+    let mut brush = Brush::plain(place.min, place.max, SIGN_EDGE);
+    for axis in 0..3 {
+        match front.normal()[axis] {
+            1 => brush.max[axis] += sign.depth,
+            -1 => brush.min[axis] -= sign.depth,
+            _ => {}
+        }
+    }
     let solid = Node::new("solid").with("id", ids.next());
     let sides = Side::ALL.map(|side| {
         let points = side_points(&brush, side);
         if side == front {
-            let [u, v] = sign_axes(place);
-            side_node(points, side, SIGN, ids)
+            let [u, v] = sign_axes(place, sign.up);
+            side_node(points, side, sign.material, ids)
                 .replace("uaxis", u)
                 .replace("vaxis", v)
         } else if side == place.side {
@@ -153,31 +304,22 @@ pub fn sign(place: &Light, name: &str, ids: &mut Ids) -> [Node; 2] {
             side_node(points, side, SIGN_EDGE, ids)
         }
     });
-    let frame = sign_frame(place);
-    let [_, yaw, _] = frame.angles;
-    let frame = entity("prop_static", frame.origin, ids)
-        .with("angles", format_args!("0 {yaw} 0"))
-        .with("model", frame.path)
-        .with("skin", frame.skin)
-        .with("solid", 6);
-    [node.with_children([solid.with_children(sides)]), frame]
+    solid.with_children(sides)
 }
 
-/// Position of the texture on the front of a sign: it goes from left to right
-/// for who looks at the wall, and from top to bottom.
-fn sign_axes(place: &Light) -> [String; 2] {
-    let [x, y, _] = place.side.normal();
-    let right = [y, -x];
-    // The left edge is the one with the smallest value along that direction.
-    let along = |corner: [i32; 3]| corner[0] * right[0] + corner[1] * right[1];
-    let left = along(place.min).min(along(place.max));
-    let size = (place.max[2] - place.min[2]) * SIGN_PIXELS;
-    let shift = |start: i32| (-start * SIGN_PIXELS).rem_euclid(size);
+/// Position of the texture on the front of a sign, given where its top is: it goes
+/// from left to right for who looks at the wall, and from top to bottom.
+fn sign_axes(place: &Light, up: Side) -> [String; 2] {
+    let size = SIGN_SIZE * SIGN_PIXELS;
     let scale = material::TEXTURE_SCALE;
-    [
-        format!("[{} {} 0 {}] {scale}", right[0], right[1], shift(left)),
-        format!("[0 0 -1 {}] {scale}", shift(-place.max[2])),
-    ]
+    [right_of(place.side, up), up.opposite().normal()].map(|axis| {
+        // It starts at the edge with the smallest value along that direction.
+        let along = |corner: [i32; 3]| -> i32 { (0..3).map(|i| corner[i] * axis[i]).sum() };
+        let start = along(place.min).min(along(place.max));
+        let shift = (-start * SIGN_PIXELS).rem_euclid(size);
+        let [x, y, z] = axis;
+        format!("[{x} {y} {z} {shift}] {scale}")
+    })
 }
 
 /// Identifiers of the brush sides a piece lies on.
@@ -214,12 +356,39 @@ mod tests {
             axis: None,
         };
         // The left edge, at 300, and the top must give a multiple of 128.
-        let [u, v] = sign_axes(&place);
+        let [u, v] = sign_axes(&place, Side::Up);
         assert_eq!(u, "[0 -1 0 48] 0.25");
         assert_eq!(v, "[0 0 -1 0] 0.25");
         assert_eq!((-300 * 4 + 48) % 128, 0);
         assert_eq!(sign_frame(&place).origin, [252, 284, 80]);
         assert_eq!(sign_frame(&place).angles, [0, 180, 0]);
+    }
+
+    #[test]
+    fn exit_signs_are_like_the_original_ones() {
+        // The one of testchmb_a_07 at -316 -1120, with its arrow down.
+        let face = Face {
+            cell: Cell::new(2, 1, 0),
+            side: Side::West,
+        };
+        let element = Element::new(ElementKind::ExitSign, sgm_level::Facing::East);
+        let [arrow, exit] = signs(face, element).try_into().unwrap();
+        // To the left and to the right of who looks west.
+        assert_eq!(
+            (arrow.place.min, arrow.place.max),
+            ([256, 158, 48], [256, 190, 80])
+        );
+        assert_eq!(
+            (exit.place.min, exit.place.max),
+            ([256, 194, 48], [256, 226, 80])
+        );
+        assert_eq!(sign_axes(&exit.place, exit.up)[0], "[0 1 0 120] 0.25");
+        assert_eq!(exit_frame(face).origin, [260, 192, 64]);
+        // Turned to the left.
+        let element = Element::new(ElementKind::ExitSign, sgm_level::Facing::North);
+        let [arrow, exit] = signs(face, element).try_into().unwrap();
+        assert_eq!((arrow.up, exit.up), (Side::South, Side::Up));
+        assert_eq!(right_of(face.side, arrow.up), [0, 0, 1]);
     }
 
     #[test]

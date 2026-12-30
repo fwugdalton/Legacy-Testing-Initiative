@@ -35,7 +35,8 @@ fn surface_vertex(input: SurfaceInput) -> SurfaceOutput {
 
 @fragment
 fn surface_fragment(input: SurfaceOutput) -> @location(0) vec4<f32> {
-    let texel = textureSample(materials, material_sampler, input.uv, input.material).rgb;
+    let sample = textureSample(materials, material_sampler, input.uv, input.material);
+    let texel = sample.rgb;
 
     // Grid line at the border of each block, about one and a half pixels wide
     // at any distance.
@@ -47,6 +48,11 @@ fn surface_fragment(input: SurfaceOutput) -> @location(0) vec4<f32> {
     // Only the first five materials cover blocks. The others are for models.
     let on_block = select(0.0, 1.0, input.material < 5u);
     let strength = on_block * line * 0.55 * (1.0 - smoothstep(0.05, 0.25, density));
+
+    // Holes in the textures of models, such as around the digits of a sign.
+    if sample.a < 0.5 {
+        discard;
+    }
 
     // The textures are dark because the game lights them. The factor makes up
     // for the missing lamps.

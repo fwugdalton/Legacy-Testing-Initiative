@@ -88,6 +88,7 @@ impl GameFiles {
             let next = vmt::parse(&String::from_utf8_lossy(&text));
             found.base_texture = found.base_texture.or(next.base_texture);
             found.no_portal |= next.no_portal;
+            found.see_through |= next.see_through;
             match next.include {
                 Some(include) => path = include,
                 None => return Ok(found),
@@ -96,18 +97,24 @@ impl GameFiles {
         Err(AssetError::Unsupported(path))
     }
 
-    /// Decodes the main texture of a material, such as `METAL/METALWALL048B`.
+    /// Decodes the main texture of a material, such as `METAL/METALWALL048B`. The
+    /// alpha is what can be seen through.
     ///
     /// # Errors
     ///
     /// Fails if the material or its texture is missing or not supported.
     pub fn texture(&self, material: &str) -> Result<Image, AssetError> {
-        let name = self
-            .material(material)?
+        let found = self.material(material)?;
+        let name = found
             .base_texture
             .ok_or_else(|| AssetError::Unsupported(material.to_owned()))?;
         let path = format!("materials/{name}.vtf");
-        vtf::decode(&self.read(&path)?).ok_or(AssetError::Unsupported(path))
+        let image = vtf::decode(&self.read(&path)?);
+        let mut image = image.ok_or(AssetError::Unsupported(path))?;
+        if !found.see_through {
+            image.rgba.chunks_mut(4).for_each(|pixel| pixel[3] = 255);
+        }
+        Ok(image)
     }
 
     /// Reads the shape of a model, such as `models/props/metal_box.mdl`.

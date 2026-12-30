@@ -95,6 +95,8 @@ struct PlacedElement {
     height: u8,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     concrete: bool,
+    #[serde(default, skip_serializing_if = "no_angle")]
+    angle: u16,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -109,6 +111,15 @@ struct PlacedElement {
 )]
 const fn is_zero(seconds: &u8) -> bool {
     *seconds == 0
+}
+
+/// Tells whether an angle does not need to be written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+const fn no_angle(angle: &u16) -> bool {
+    *angle == 0
 }
 
 /// Tells whether a height does not need to be written.
@@ -152,6 +163,7 @@ impl Level {
                     seconds: element.seconds,
                     height: element.height,
                     concrete: element.concrete,
+                    angle: element.angle,
                     logic: None,
                 })
                 .collect(),
@@ -206,6 +218,7 @@ impl Level {
             seconds,
             height,
             concrete,
+            angle,
             ..
         } in project.elements
         {
@@ -215,6 +228,7 @@ impl Level {
                 seconds,
                 height,
                 concrete,
+                angle,
             };
             level.set_element(Face { cell, side }, Some(element));
         }
@@ -294,6 +308,7 @@ mod tests {
             seconds: 10,
             height: 3,
             concrete: true,
+            angle: 45,
             ..Element::new(ElementKind::PedestalButton, Facing::East)
         };
         level.set_element(button, Some(element));

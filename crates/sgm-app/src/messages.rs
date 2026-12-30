@@ -50,6 +50,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::Goo => "element-goo",
         ElementKind::Incinerator => "element-incinerator",
         ElementKind::Turret => "element-turret",
+        ElementKind::RocketTurret => "element-rocket-turret",
     }
 }
 

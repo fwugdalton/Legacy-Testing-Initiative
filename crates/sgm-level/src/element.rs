@@ -67,6 +67,8 @@ pub enum ElementKind {
     Incinerator,
     /// Sentry turret, which shoots at the people it sees in front of it.
     Turret,
+    /// Turret that follows people with a laser and fires rockets at them.
+    RocketTurret,
 }
 
 /// Portal gun the player has at the start.
@@ -102,6 +104,10 @@ pub struct Element {
     /// glass. Ignored by the other elements.
     #[serde(default)]
     pub concrete: bool,
+    /// How many degrees a turret is turned to the left of `facing`. Ignored by the
+    /// other elements.
+    #[serde(default)]
+    pub angle: u16,
 }
 
 /// Height of a lift in files that say nothing about it.
@@ -119,7 +125,21 @@ impl Element {
             seconds: 0,
             height: 1,
             concrete: false,
+            angle: 0,
         }
+    }
+
+    /// Direction a turret looks at, in degrees counted from the X axis.
+    #[must_use]
+    pub fn yaw(self) -> i32 {
+        (self.facing.yaw() + i32::from(self.angle)) % 360
+    }
+
+    /// The same turret, looking at another direction.
+    #[must_use]
+    pub fn with_yaw(self, yaw: i32) -> Self {
+        let angle = (yaw - self.facing.yaw()).rem_euclid(360) as u16;
+        Self { angle, ..self }
     }
 
     /// Solid cells behind the face that the element takes for itself, and solid
@@ -193,7 +213,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -217,6 +237,7 @@ impl ElementKind {
         Self::Goo,
         Self::Incinerator,
         Self::Turret,
+        Self::RocketTurret,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -235,6 +256,12 @@ impl ElementKind {
     #[must_use]
     pub const fn is_portal(self) -> bool {
         matches!(self, Self::BluePortal | Self::OrangePortal)
+    }
+
+    /// Tells whether this can look at any direction, and not only along the grid.
+    #[must_use]
+    pub const fn turns_freely(self) -> bool {
+        matches!(self, Self::Turret | Self::RocketTurret)
     }
 
     /// Tells whether placing this takes the other one away.

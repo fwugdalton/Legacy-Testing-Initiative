@@ -76,8 +76,10 @@ pub enum ElementKind {
     Glass,
     /// The same, but a grate, which portals can be fired through.
     Grate,
-    /// Wedge that goes up one block the way it faces. It has the surface of the
-    /// floor it is on.
+    /// Panel level with its face that rises around one of its edges, on a floor or a
+    /// wall. It goes up towards [`Element::edge`].
+    AngledPanel,
+    /// The same shape as a raised [`Self::AngledPanel`], but solid and always there.
     Ramp,
     /// Tall sign with the number of the chamber, two blocks high.
     ChamberSign,
@@ -128,6 +130,15 @@ pub struct Element {
     /// elements.
     #[serde(default)]
     pub number: u8,
+    /// How steep an angled panel or a ramp is, in degrees. See [`Element::slope`].
+    /// Ignored by the other elements.
+    #[serde(default = "usual_tilt")]
+    pub tilt: u8,
+}
+
+/// Slope of an angled panel or a ramp in files that say nothing about it.
+pub(crate) const fn usual_tilt() -> u8 {
+    45
 }
 
 /// Height of a lift in files that say nothing about it.
@@ -150,6 +161,7 @@ impl Element {
             concrete: false,
             angle: 0,
             number: 0,
+            tilt: usual_tilt(),
         }
     }
 
@@ -157,6 +169,17 @@ impl Element {
     #[must_use]
     pub fn countdown(self) -> u8 {
         self.seconds.clamp(1, 60)
+    }
+
+    /// Slope of an angled panel or a ramp, in degrees. People slide down from ramps
+    /// that are steeper than the limit here.
+    #[must_use]
+    pub fn slope(self) -> u8 {
+        let most = match self.kind {
+            ElementKind::Ramp => 45,
+            _ => 90,
+        };
+        self.tilt.clamp(MIN_TILT, most)
     }
 
     /// Direction a turret looks at, in degrees counted from the X axis.
@@ -221,7 +244,7 @@ impl Element {
                 let hole = (1..=i32::from(self.height) + 1).map(|depth| beyond(face, depth));
                 return (hole.collect(), Vec::new());
             }
-            ElementKind::BallCatcher | ElementKind::Goo => {
+            ElementKind::BallCatcher | ElementKind::Goo | ElementKind::AngledPanel => {
                 return (vec![face.cell.neighbor(face.side)], Vec::new());
             }
             _ => return (Vec::new(), Vec::new()),
@@ -268,7 +291,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -289,6 +312,7 @@ impl ElementKind {
         Self::Platform,
         Self::Lift,
         Self::Panel,
+        Self::AngledPanel,
         Self::Goo,
         Self::Incinerator,
         Self::Turret,
@@ -349,7 +373,7 @@ impl ElementKind {
             | Self::ExitSign
             | Self::Countdown => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
-            Self::Panel => !matches!(side, Side::Up),
+            Self::Panel | Self::AngledPanel | Self::Ramp => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             Self::Glass | Self::Grate => true,
             _ => matches!(side, Side::Down),
@@ -360,6 +384,9 @@ impl ElementKind {
 /// Highest a lift goes and farthest a panel comes out, in blocks. They are slow, so
 /// more would take too long.
 pub const MAX_LIFT: u8 = 4;
+
+/// Gentlest slope of an angled panel or a ramp, in degrees.
+pub const MIN_TILT: u8 = 10;
 
 /// Largest number there is a sign for.
 pub const MAX_NUMBER: u8 = 19;
@@ -451,8 +478,9 @@ impl Level {
         }
         if element.kind == ElementKind::Ramp {
             // The walls it hides.
-            let left = element.facing.turned_left().side();
-            let sides = [element.facing.side(), left, left.opposite()];
+            let sides = Side::ALL.into_iter().filter(|side| {
+                *side != face.side.opposite() && *side != element.edge(face).opposite()
+            });
             faces.extend(sides.map(|side| Face { side, ..face }));
         }
         faces
@@ -511,13 +539,17 @@ impl Level {
                     (!fits, !useful)
                 })
                 .unwrap_or(Facing::East),
+            // On walls, it looks up when it is out.
+            ElementKind::AngledPanel | ElementKind::Ramp if face.side != Side::Down => Facing::West,
             // Goes up to a higher floor, or at least to a wall.
-            ElementKind::Ramp => self.ledge(face, 1).unwrap_or_else(|| {
-                every
-                    .into_iter()
-                    .find(|facing| !self.is_open(face.cell.neighbor(facing.side())))
-                    .unwrap_or(Facing::East)
-            }),
+            ElementKind::AngledPanel | ElementKind::Ramp => {
+                self.ledge(face, 1).unwrap_or_else(|| {
+                    every
+                        .into_iter()
+                        .find(|facing| !self.is_open(face.cell.neighbor(facing.side())))
+                        .unwrap_or(Facing::East)
+                })
+            }
             // Leans on a wall if there is one.
             ElementKind::Incinerator => every
                 .into_iter()
@@ -824,6 +856,22 @@ mod tests {
         // One more column still fits, but not on top of another element.
         level.set_element(cube, Some(element(ElementKind::Cube)));
         assert_eq!(level.misplaced(), [(cube, ElementKind::Cube)]);
+    }
+
+    #[test]
+    fn slopes_stay_within_their_limits() {
+        let slope = |kind, tilt| {
+            Element {
+                tilt,
+                ..element(kind)
+            }
+            .slope()
+        };
+        assert_eq!(slope(ElementKind::AngledPanel, 60), 60);
+        assert_eq!(slope(ElementKind::Ramp, 60), 45);
+        // Damaged files may have any number.
+        assert_eq!(slope(ElementKind::AngledPanel, 0), MIN_TILT);
+        assert_eq!(slope(ElementKind::AngledPanel, 200), 90);
     }
 
     #[test]

@@ -223,9 +223,22 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let [near, far] = [face.cell, face.cell.neighbor(element.facing.side())].map(corner);
         return [near.min(far), near.max(far) + Vec3::ONE];
     }
-    if element.kind == ElementKind::Ramp {
-        let base = corner(face.cell);
-        return [base, base + Vec3::ONE];
+    if let ElementKind::AngledPanel | ElementKind::Ramp = element.kind {
+        // Up, from the edge it turns around. A ramp takes the whole face.
+        let (sin, cos) = f32::from(element.slope()).to_radians().sin_cos();
+        let (length, height) = if element.kind == ElementKind::Ramp {
+            (1.0, sin / cos)
+        } else {
+            (cos, sin)
+        };
+        let edge = IVec3::from_array(element.edge(face).normal()).as_vec3();
+        let across = normal(face).cross(edge).abs() * 0.5;
+        let hinge = crate::center(face) - edge * 0.5;
+        let [a, b] = [
+            hinge - across,
+            hinge + across + edge * length - normal(face) * height,
+        ];
+        return [a.min(b), a.max(b)];
     }
     if element.kind == ElementKind::Platform {
         // The place where it starts.
@@ -291,6 +304,7 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::SecurityCamera
         | ElementKind::Glass
         | ElementKind::Grate
+        | ElementKind::AngledPanel
         | ElementKind::Ramp
         | ElementKind::ExitSign
         | ElementKind::Countdown => Vec3::ZERO,

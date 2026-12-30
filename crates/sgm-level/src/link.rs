@@ -44,6 +44,7 @@ impl ElementKind {
                 | Self::Platform
                 | Self::Lift
                 | Self::Panel
+                | Self::AngledPanel
                 | Self::Incinerator
                 | Self::RocketTurret
                 | Self::Countdown

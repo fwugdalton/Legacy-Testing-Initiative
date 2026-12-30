@@ -9,7 +9,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
     Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER, MAX_PANE,
-    Problem, Side, StartingGun, Surface,
+    MIN_TILT, Problem, Side, StartingGun, Surface,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -58,6 +58,10 @@ enum Action {
     Height(u8),
     /// Sets whether the selected lifts are of concrete.
     Concrete(bool),
+    /// Sets how steep the selected angled panels and ramps are, in degrees.
+    Tilt(u8),
+    /// Turns the selected angled panels into ramps, or the other way around.
+    Kind(ElementKind),
     /// Removes the selected elements.
     Delete,
     /// Waits for a click on what to connect to the selected element.
@@ -537,6 +541,12 @@ impl App {
             Action::Height(height) => {
                 self.change_elements(|element| Some(Element { height, ..element }));
             }
+            Action::Tilt(tilt) => {
+                self.change_elements(|element| Some(Element { tilt, ..element }));
+            }
+            Action::Kind(kind) => {
+                self.change_elements(|element| Some(Element { kind, ..element }));
+            }
             Action::Concrete(concrete) => {
                 self.change_elements(|element| {
                     Some(Element {
@@ -798,7 +808,9 @@ impl App {
         let mut chosen = None;
         ui.add_space(6.0);
         ui.heading(texts.get("panel-elements"));
-        for kind in ElementKind::ALL {
+        // A ramp comes from the menu of an angled panel.
+        let kinds = ElementKind::ALL.into_iter();
+        for kind in kinds.filter(|kind| *kind != ElementKind::Ramp) {
             let button = egui::Button::new(texts.get(messages::element(kind)))
                 .sense(egui::Sense::click_and_drag())
                 .min_size(egui::vec2(ui.available_width(), 26.0));
@@ -871,13 +883,29 @@ impl App {
             return self.blocks(ui, "pane-length", height, MAX_PANE);
         }
         let face = self.selected_face()?;
+        let element = level.element(face)?;
         let Element {
             kind,
             seconds,
             height,
             number,
             ..
-        } = level.element(face)?;
+        } = element;
+        let mut tilt = || {
+            // A ramp does not go further than this.
+            let most = Element {
+                tilt: 90,
+                ..element
+            }
+            .slope();
+            let options = (MIN_TILT..=most).step_by(5);
+            let name = |tilt| format!("{tilt}°");
+            self.choose(ui, "panel-tilt", element.slope(), options, name)
+                .map(Action::Tilt)
+        };
+        if kind == ElementKind::Ramp {
+            return tilt();
+        }
         if kind == ElementKind::ChamberSign {
             let options = 0..=MAX_NUMBER;
             let name = |number| format!("{number:02}");
@@ -889,6 +917,9 @@ impl App {
             return None;
         }
         let mut chosen = None;
+        if kind == ElementKind::AngledPanel {
+            chosen = tilt();
+        }
         if kind == ElementKind::PedestalButton {
             let name = |seconds| match seconds {
                 0 => texts.get("button-forever"),
@@ -926,6 +957,8 @@ impl App {
                 (ElementKind::Lift, _) => "lift-all",
                 (ElementKind::Panel, 0) => "panel-out",
                 (ElementKind::Panel, _) => "panel-all",
+                (ElementKind::AngledPanel, 0) => "angled-panel-up",
+                (ElementKind::AngledPanel, _) => "angled-panel-all",
                 (ElementKind::Incinerator, 0) => "incinerator-open",
                 (ElementKind::Incinerator, _) => "incinerator-all",
                 (ElementKind::RocketTurret, 0) => "rocket-turret-on",
@@ -948,18 +981,28 @@ impl App {
         chosen
     }
 
-    /// Menu of the lift that was clicked with the other mouse button.
+    /// Menu of the lift, the angled panel or the ramp that was clicked with the other
+    /// mouse button.
     fn context_menu(&self, response: &egui::Response) -> Option<Action> {
         let element = self.document.level().element(self.selected_face()?)?;
-        if element.kind != ElementKind::Lift {
-            return None;
-        }
+        let options = match element.kind {
+            ElementKind::Lift => [
+                ("lift-glass", Action::Concrete(false), !element.concrete),
+                ("lift-concrete", Action::Concrete(true), element.concrete),
+            ],
+            ElementKind::AngledPanel | ElementKind::Ramp => {
+                [ElementKind::AngledPanel, ElementKind::Ramp].map(|kind| {
+                    let current = element.kind == kind;
+                    (messages::element(kind), Action::Kind(kind), current)
+                })
+            }
+            _ => return None,
+        };
         let mut chosen = None;
         egui::Popup::context_menu(response).show(|ui| {
-            for (text, concrete) in [("lift-glass", false), ("lift-concrete", true)] {
-                let current = element.concrete == concrete;
+            for (text, action, current) in options {
                 if ui.radio(current, self.texts.get(text)).clicked() && !current {
-                    chosen = Some(Action::Concrete(concrete));
+                    chosen = Some(action);
                 }
             }
         });

@@ -179,6 +179,7 @@ impl Level {
                         | ElementKind::Platform
                         | ElementKind::Lift
                         | ElementKind::Panel
+                        | ElementKind::AngledPanel
                         | ElementKind::RocketTurret
                         | ElementKind::Countdown
                 ) || element.kind.is_portal() =>
@@ -320,6 +321,7 @@ impl Level {
                 ElementKind::Exit
                     | ElementKind::Lift
                     | ElementKind::Panel
+                    | ElementKind::AngledPanel
                     | ElementKind::RocketTurret
             ) || element.kind.is_portal()
         };

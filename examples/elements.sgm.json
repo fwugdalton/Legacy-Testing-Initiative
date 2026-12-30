@@ -283,6 +283,13 @@
       "facing": "east"
     },
     {
+      "kind": "angled_panel",
+      "cell": "4 6 1",
+      "side": "north",
+      "facing": "west",
+      "tilt": 60
+    },
+    {
       "kind": "glass",
       "cell": "5 0 0",
       "side": "down",

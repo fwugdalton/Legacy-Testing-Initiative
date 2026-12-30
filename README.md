@@ -57,11 +57,13 @@ Portuguese (Portugal), English, Russian and Spanish, under Settings. Unsaved wor
 is copied every 20 seconds and offered again after a crash.
 
 A door with several buttons opens only while all of them are down. A door without
-buttons is open from the start.
+buttons is open from the start. Select a pedestal button to choose how long it
+stays down.
 
 `examples/elements.sgm.json` is a chamber with one of each element, and
 `examples/connections.sgm.json` has a door that needs four buttons and an exit
-that needs two.
+that needs two. The other files there try out one element each, such as
+`pedestal-button.sgm.json`.
 
 Installed maps always start with `sgm_`, so original maps are never replaced.
 

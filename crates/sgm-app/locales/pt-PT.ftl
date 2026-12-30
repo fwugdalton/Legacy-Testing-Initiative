@@ -61,6 +61,12 @@ connection-count = { $count ->
 door-open = Sem botões, está aberta desde o início.
 door-all = Abre enquanto todos os seus botões estão premidos.
 connect-hint = Clique num dos elementos verdes para o ligar ou desligar. Esc cancela.
+button-time = Tempo que fica premido
+button-forever = Para sempre
+button-seconds = { $seconds ->
+    [one] { $seconds } segundo
+   *[other] { $seconds } segundos
+}
 panel-elements = Elementos
 elements-hint = Arraste um elemento para a sala, ou selecione uma face e clique no elemento.
 element-start = Início
@@ -68,6 +74,7 @@ element-entrance = Elevador de entrada
 element-exit = Saída
 element-door = Porta
 element-floor-button = Botão de chão
+element-pedestal-button = Botão de pedestal
 element-cube = Cubo de armazenamento
 element-companion-cube = Companion Cube
 element-cube-dropper = Dispensador de cubos

@@ -3,7 +3,8 @@
 //! Portal has no single entity for a button or an elevator. The entities, sizes
 //! and delays below were read from the original maps: `testchmb_a_02` for the
 //! button, the door, the elevator and the dropper, `testchmb_a_08_advanced` for
-//! the end of the level, and `testchmb_a_07` for the pedestal.
+//! the end of the level, `testchmb_a_07` for the pedestal, and `testchmb_a_10`
+//! and `testchmb_a_13` for the pedestal button.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -184,6 +185,7 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
         (_, ElementKind::Door) => level.door_facing(face.cell, element.facing).yaw(),
         // The other elements look the same from every side, except for these.
         (_, ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube)
+        | (_, ElementKind::PedestalButton)
         | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal) => element.facing.yaw(),
         _ => Facing::East.yaw(),
     }
@@ -235,6 +237,7 @@ impl Builder<'_> {
                 self.door(0, [Surface::Portal; 2]);
             }
             ElementKind::FloorButton => self.button(),
+            ElementKind::PedestalButton => self.pedestal_button(element.seconds),
             ElementKind::Cube => self.cube([0, 0, 21], 0),
             ElementKind::CompanionCube => self.cube([0, 0, 21], 1),
             ElementKind::CubeDropper => self.dropper(),
@@ -646,20 +649,13 @@ impl Builder<'_> {
         self.add(node);
     }
 
-    /// Large button that something has to hold down. It remembers its own state
-    /// for the doors, and turns its lights on and off.
-    fn button(&mut self) {
-        self.scenery("models/props/button_base_reference.mdl", [0; 3], 90);
-        let plate = self.name("plate");
+    /// What every button has: it remembers its own state for the doors, turns its
+    /// lights on and off, and makes sounds. Returns what its moving part has to
+    /// do.
+    fn state(&mut self) -> Vec<(&'static str, String)> {
+        self.sound("down", "Portal.button_down", [0, 0, 8]);
+        self.sound("up", "Portal.button_up", [0, 0, 8]);
         let (pressed, toggle) = (self.name("pressed"), self.name("toggle"));
-        let outputs = [
-            output("OnOpen", &self.name("down"), "PlaySound", 0),
-            output("OnClose", &self.name("up"), "PlaySound", 0),
-            output("OnOpen", &pressed, "SetValue,1", 0),
-            output("OnClose", &pressed, "SetValue,0", 0),
-            output("OnOpen", &toggle, "SetTextureIndex,1", 0),
-            output("OnClose", &toggle, "SetTextureIndex,0", 0),
-        ];
         let node = self
             .point("logic_branch", [0, 0, 24])
             .with("targetname", &pressed)
@@ -671,6 +667,21 @@ impl Builder<'_> {
             .with("targetname", &toggle)
             .with("target", lights);
         self.add(node);
+        vec![
+            output("OnOpen", &self.name("down"), "PlaySound", 0),
+            output("OnClose", &self.name("up"), "PlaySound", 0),
+            output("OnOpen", &pressed, "SetValue,1", 0),
+            output("OnClose", &pressed, "SetValue,0", 0),
+            output("OnOpen", &toggle, "SetTextureIndex,1", 0),
+            output("OnClose", &toggle, "SetTextureIndex,0", 0),
+        ]
+    }
+
+    /// Large button that something has to hold down.
+    fn button(&mut self) {
+        self.scenery("models/props/button_base_reference.mdl", [0; 3], 90);
+        let plate = self.name("plate");
+        let outputs = self.state();
         let node = self
             .volume("func_door", material::NODRAW, [[-30, -29, 1], [30, 29, 10]])
             .with("targetname", &plate)
@@ -712,8 +723,61 @@ impl Builder<'_> {
             };
             self.trigger("trigger_multiple", area, flags, settings, outputs);
         }
-        self.sound("down", "Portal.button_down", [0, 0, 8]);
-        self.sound("up", "Portal.button_up", [0, 0, 8]);
+    }
+
+    /// Button that somebody presses by hand. It stays down for some seconds, or
+    /// forever if they are zero.
+    fn pedestal_button(&mut self, seconds: u8) {
+        let switch = self.name("switch");
+        let node = self
+            .model(
+                "prop_dynamic",
+                "models/props/switch001.mdl",
+                0,
+                [0; 3],
+                [0; 3],
+            )
+            .with("targetname", &switch);
+        self.add(node);
+        let mut outputs = self.state();
+        outputs.extend([
+            output("OnOpen", &switch, "SetAnimation,down", 0),
+            output("OnClose", &switch, "SetAnimation,up", 0),
+        ]);
+        if seconds > 0 {
+            let (timer, tick) = (self.name("timer"), self.name("tick"));
+            self.sound("tick", "Portal.room1_TickTock", [0, 0, 40]);
+            let node = self
+                .point("logic_timer", [0, 0, 56])
+                .with("targetname", &timer)
+                .with("StartDisabled", 1)
+                .with("UseRandomTime", 0)
+                .with("RefireTime", 1);
+            self.add(connect(node, [output("OnTimer", &tick, "PlaySound", 0)]));
+            outputs.extend([
+                output("OnOpen", &timer, "Enable", 0),
+                output("OnClose", &timer, "Disable", 0),
+            ]);
+        }
+        // An invisible door that does not move is what reacts to the use key and
+        // counts the time.
+        let wait = if seconds > 0 { i32::from(seconds) } else { -1 };
+        let node = self
+            .volume(
+                "func_door_rotating",
+                material::NODRAW,
+                [[-12, -16, 32], [12, 16, 64]],
+            )
+            .with("targetname", self.name("button"))
+            .with("angles", "0 0 0")
+            .with("distance", 0)
+            .with("speed", 500)
+            .with("wait", wait)
+            .with("lip", 0)
+            .with("dmg", 0)
+            // Silent, only moves with the use key.
+            .with("spawnflags", 4432);
+        self.add(connect(node, outputs));
     }
 
     /// Name of the cube of this element.

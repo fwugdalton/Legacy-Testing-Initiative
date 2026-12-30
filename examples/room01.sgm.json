@@ -1,11 +1,8 @@
 {
   "format": "super-glados-maker",
-  "version": 1,
+  "version": 4,
   "name": "room01",
-  "player_start": {
-    "cell": "0 2 0",
-    "facing": "east"
-  },
+  "starting_gun": "none",
   "open_cells": [
     "0 0 0",
     "0 0 1",
@@ -81,5 +78,14 @@
       "side": "east",
       "surface": "no_portal"
     }
-  ]
+  ],
+  "elements": [
+    {
+      "kind": "start",
+      "cell": "0 2 0",
+      "side": "down",
+      "facing": "east"
+    }
+  ],
+  "connections": []
 }

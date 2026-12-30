@@ -28,6 +28,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::Exit => "element-exit",
         ElementKind::Door => "element-door",
         ElementKind::FloorButton => "element-floor-button",
+        ElementKind::PedestalButton => "element-pedestal-button",
         ElementKind::Cube => "element-cube",
         ElementKind::CompanionCube => "element-companion-cube",
         ElementKind::CubeDropper => "element-cube-dropper",

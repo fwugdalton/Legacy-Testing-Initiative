@@ -16,8 +16,9 @@ pub const FORMAT_NAME: &str = "super-glados-maker";
 /// Newest version of the project format this build can read and write.
 ///
 /// Version 1 had a `player_start` instead of elements, and version 2 had no
-/// connections: every button opened every door.
-pub const FORMAT_VERSION: u32 = 3;
+/// connections: every button opened every door. Version 4 added elements that
+/// older builds do not know.
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -88,11 +89,22 @@ struct PlacedElement {
     cell: Cell,
     side: Side,
     facing: Facing,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    seconds: u8,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
     #[expect(dead_code, reason = "only accepted so that those files still open")]
     logic: Option<serde::de::IgnoredAny>,
+}
+
+/// Tells whether a time does not need to be written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+const fn is_zero(seconds: &u8) -> bool {
+    *seconds == 0
 }
 
 impl Level {
@@ -124,6 +136,7 @@ impl Level {
                     cell,
                     side,
                     facing: element.facing,
+                    seconds: element.seconds,
                     logic: None,
                 })
                 .collect(),
@@ -175,10 +188,15 @@ impl Level {
             cell,
             side,
             facing,
+            seconds,
             ..
         } in project.elements
         {
-            let element = Element::new(kind, facing);
+            let element = Element {
+                kind,
+                facing,
+                seconds,
+            };
             level.set_element(Face { cell, side }, Some(element));
         }
         for connection in project.connections {
@@ -253,7 +271,10 @@ mod tests {
             cell: Cell::new(x, 0, 0),
             side: Side::Down,
         });
-        let element = Element::new(ElementKind::FloorButton, Facing::East);
+        let element = Element {
+            seconds: 10,
+            ..Element::new(ElementKind::PedestalButton, Facing::East)
+        };
         level.set_element(button, Some(element));
         let element = Element::new(ElementKind::Door, Facing::East);
         level.set_element(door, Some(element));

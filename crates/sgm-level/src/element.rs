@@ -21,6 +21,8 @@ pub enum ElementKind {
     Door,
     /// Large button for cubes and people.
     FloorButton,
+    /// Small button on a stand, which people press by hand.
+    PedestalButton,
     /// Weighted storage cube.
     Cube,
     /// Weighted companion cube.
@@ -54,24 +56,33 @@ pub struct Element {
     pub kind: ElementKind,
     /// Which way it looks. Ignored by the ones that go on walls.
     pub facing: Facing,
+    /// How long a pedestal button stays down. Zero means forever. Ignored by the
+    /// other elements.
+    #[serde(default)]
+    pub seconds: u8,
 }
 
 impl Element {
     /// Creates an element with the usual settings.
     #[must_use]
     pub const fn new(kind: ElementKind, facing: Facing) -> Self {
-        Self { kind, facing }
+        Self {
+            kind,
+            facing,
+            seconds: 0,
+        }
     }
 }
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
         Self::Door,
         Self::FloorButton,
+        Self::PedestalButton,
         Self::Cube,
         Self::CompanionCube,
         Self::CubeDropper,

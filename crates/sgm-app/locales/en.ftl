@@ -62,6 +62,12 @@ connection-count = { $count ->
 door-open = Without buttons, it is open from the start.
 door-all = Opens while all its buttons are down.
 connect-hint = Click one of the green elements to connect or disconnect it. Esc cancels.
+button-time = Time it stays down
+button-forever = Forever
+button-seconds = { $seconds ->
+    [one] { $seconds } second
+   *[other] { $seconds } seconds
+}
 panel-elements = Elements
 elements-hint = Drag an element into the room, or select a face and click the element.
 element-start = Start
@@ -69,6 +75,7 @@ element-entrance = Entrance elevator
 element-exit = Exit
 element-door = Door
 element-floor-button = Floor button
+element-pedestal-button = Pedestal button
 element-cube = Storage cube
 element-companion-cube = Companion Cube
 element-cube-dropper = Cube dropper

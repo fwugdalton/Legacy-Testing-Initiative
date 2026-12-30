@@ -24,6 +24,9 @@ const EXTENSION: &str = "sgm.json";
 /// Size of the room a new level starts with, in blocks.
 const NEW_ROOM: [u8; 3] = [6, 6, 3];
 
+/// Choices for how long a pedestal button stays down. Zero means forever.
+const SECONDS: [u8; 9] = [0, 3, 5, 10, 15, 20, 30, 45, 60];
+
 /// Everything the user can ask for, from a menu, a button or the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -45,6 +48,8 @@ enum Action {
     Place(ElementKind),
     /// Turns the selected elements.
     Turn,
+    /// Sets how long the selected buttons stay down.
+    Seconds(u8),
     /// Removes the selected elements.
     Delete,
     /// Waits for a click on what to connect to the selected element.
@@ -508,6 +513,9 @@ impl App {
                     ..element
                 })
             }),
+            Action::Seconds(seconds) => {
+                self.change_elements(|element| Some(Element { seconds, ..element }));
+            }
             Action::Delete => self.change_elements(|_| None),
             Action::Connect => {
                 if let Some(face) = self.selected_face() {
@@ -787,18 +795,34 @@ impl App {
         chosen
     }
 
-    /// Tells what the selected element is connected to.
-    fn connections(&self, ui: &mut egui::Ui) {
+    /// Settings and connections of the selected element.
+    fn selected_element(&self, ui: &mut egui::Ui) -> Option<Action> {
         let texts = &self.texts;
         let level = self.document.level();
-        let Some(face) = self.selected_face() else {
-            return;
-        };
-        let Some(Element { kind, .. }) = level.element(face) else {
-            return;
-        };
+        let face = self.selected_face()?;
+        let Element { kind, seconds, .. } = level.element(face)?;
         if !kind.is_target() && !kind.is_activator() {
-            return;
+            return None;
+        }
+        let mut chosen = None;
+        if kind == ElementKind::PedestalButton {
+            let name = |seconds| match seconds {
+                0 => texts.get("button-forever"),
+                _ => texts.with("button-seconds", "seconds", seconds),
+            };
+            let label = ui.label(texts.get("button-time"));
+            egui::ComboBox::from_id_salt("button-time")
+                .selected_text(name(seconds))
+                .show_ui(ui, |ui| {
+                    for option in SECONDS {
+                        let current = option == seconds;
+                        if ui.selectable_label(current, name(option)).clicked() && !current {
+                            chosen = Some(Action::Seconds(option));
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label.id);
         }
         let count = level.connected(face).count();
         ui.label(texts.with("connection-count", "count", count));
@@ -808,10 +832,11 @@ impl App {
         if self.viewport.connecting().is_some() {
             ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));
         }
+        chosen
     }
 
     /// Panel with information about the level.
-    fn side_panel(&mut self, ui: &mut egui::Ui) {
+    fn side_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let texts = &self.texts;
         ui.add_space(6.0);
         ui.heading(texts.get("panel-level"));
@@ -828,7 +853,7 @@ impl App {
             0 => texts.get("selection-none"),
             faces => texts.with("selection-count", "faces", faces),
         });
-        self.connections(ui);
+        let chosen = self.selected_element(ui);
 
         ui.add_space(10.0);
         ui.heading(texts.get("panel-problems"));
@@ -881,6 +906,7 @@ impl App {
         if field.lost_focus() {
             self.commit_name();
         }
+        chosen
     }
 
     /// Question about unsaved changes.
@@ -1020,7 +1046,8 @@ impl eframe::App for App {
         egui::Panel::right("information")
             .default_size(270.0)
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+                let chosen = egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+                action = action.or(chosen.inner);
             });
         egui::Panel::left("elements")
             .default_size(200.0)

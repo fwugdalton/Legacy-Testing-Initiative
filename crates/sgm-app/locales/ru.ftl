@@ -64,6 +64,13 @@ connection-count = { $count ->
 door-open = Без кнопок дверь открыта с самого начала.
 door-all = Открыта, пока нажаты все её кнопки.
 connect-hint = Щёлкните один из зелёных элементов, чтобы соединить или разъединить. Esc — отмена.
+button-time = Сколько остаётся нажатой
+button-forever = Навсегда
+button-seconds = { $seconds ->
+    [one] { $seconds } секунда
+    [few] { $seconds } секунды
+   *[other] { $seconds } секунд
+}
 panel-elements = Элементы
 elements-hint = Перетащите элемент в комнату или выберите грань и нажмите на элемент.
 element-start = Начало
@@ -71,6 +78,7 @@ element-entrance = Входной лифт
 element-exit = Выход
 element-door = Дверь
 element-floor-button = Напольная кнопка
+element-pedestal-button = Кнопка на стойке
 element-cube = Грузовой куб
 element-companion-cube = Куб-компаньон
 element-cube-dropper = Раздатчик кубов

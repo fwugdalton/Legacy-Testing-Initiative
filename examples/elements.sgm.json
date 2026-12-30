@@ -1,6 +1,6 @@
 {
   "format": "super-glados-maker",
-  "version": 3,
+  "version": 4,
   "name": "Every element",
   "starting_gun": "blue",
   "open_cells": [
@@ -169,6 +169,13 @@
       "facing": "north"
     },
     {
+      "kind": "pedestal_button",
+      "cell": "2 0 0",
+      "side": "down",
+      "facing": "north",
+      "seconds": 10
+    },
+    {
       "kind": "floor_button",
       "cell": "2 2 0",
       "side": "down",
@@ -212,6 +219,16 @@
     }
   ],
   "connections": [
+    {
+      "from": {
+        "cell": "2 0 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "6 3 0",
+        "side": "east"
+      }
+    },
     {
       "from": {
         "cell": "2 2 0",

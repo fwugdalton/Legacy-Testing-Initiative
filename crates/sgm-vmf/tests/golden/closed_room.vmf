@@ -446,16 +446,6 @@ entity
 entity
 {
 	"id" "45"
-	"classname" "light"
-	"origin" "64 64 104"
-	"_light" "183 204 218 300"
-	"_lightHDR" "183 204 218 150"
-	"_lightscaleHDR" "1"
-	"_quadratic_attn" "1"
-}
-entity
-{
-	"id" "46"
 	"classname" "env_cubemap"
 	"origin" "64 64 64"
 }

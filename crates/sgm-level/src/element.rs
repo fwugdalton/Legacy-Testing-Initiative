@@ -84,6 +84,8 @@ pub enum ElementKind {
     Ramp,
     /// Clock on a wall. It gives its order when it gets to zero.
     Countdown,
+    /// Room behind a window, from where the chamber gets its light.
+    ObservationRoom,
 }
 
 /// Portal gun the player has at the start.
@@ -112,7 +114,8 @@ pub struct Element {
     #[serde(default)]
     pub seconds: u8,
     /// How many blocks a lift goes up, a panel comes out, or glass and grates go away
-    /// from their face. Ignored by the other elements.
+    /// from their face. For an observation room, how wide its window is, where zero is
+    /// less than a block. Ignored by the other elements.
     #[serde(default = "one")]
     pub height: u8,
     /// Whether a lift has a floor of concrete, which accepts portals, instead of
@@ -241,6 +244,13 @@ impl Element {
                 let hole = (1..=i32::from(self.height) + 1).map(|depth| beyond(face, depth));
                 return (hole.collect(), Vec::new());
             }
+            ElementKind::ObservationRoom => {
+                let room = self.floors(face).into_iter().flat_map(|part| {
+                    let [near, far] = [1, 2].map(|away| beyond(part, away));
+                    [near, far, near.neighbor(Side::Up), far.neighbor(Side::Up)]
+                });
+                return (room.collect(), Vec::new());
+            }
             ElementKind::BallCatcher | ElementKind::Goo | ElementKind::AngledPanel => {
                 return (vec![face.cell.neighbor(face.side)], Vec::new());
             }
@@ -267,9 +277,17 @@ impl Element {
         (cells(0..height), cells(-1..0))
     }
 
-    /// Pieces of floor that become the element, for the ones larger than a block.
-    /// Only the first one for the others.
-    fn floors(self, face: Face) -> Vec<Face> {
+    /// Tells whether the window of an observation room goes on to the right of its face,
+    /// for who looks at the wall, when it takes two blocks. Turning it changes that.
+    #[must_use]
+    pub const fn goes_right(self) -> bool {
+        matches!(self.facing, Facing::North | Facing::South)
+    }
+
+    /// Faces that become the element, for the ones larger than a block. Only the first
+    /// one for the others.
+    #[must_use]
+    pub fn floors(self, face: Face) -> Vec<Face> {
         let next = |face: Face, facing: Facing| Face {
             cell: face.cell.neighbor(facing.side()),
             ..face
@@ -282,13 +300,23 @@ impl Element {
             let left = self.facing.turned_left();
             floors.extend([next(floors[0], left), next(floors[1], left)]);
         }
+        if self.kind == ElementKind::ObservationRoom && self.height > 1 {
+            // The edge of an arrow that points to that side.
+            let facing = if self.goes_right() {
+                Facing::South
+            } else {
+                Facing::North
+            };
+            let cell = face.cell.neighbor(Self { facing, ..self }.edge(face));
+            floors.push(Face { cell, ..face });
+        }
         floors
     }
 }
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -319,6 +347,7 @@ impl ElementKind {
         Self::Grate,
         Self::Ramp,
         Self::Countdown,
+        Self::ObservationRoom,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -375,7 +404,8 @@ impl ElementKind {
             | Self::Exit
             | Self::Platform
             | Self::SecurityCamera
-            | Self::Countdown => !matches!(side, Side::Up | Side::Down),
+            | Self::Countdown
+            | Self::ObservationRoom => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
             Self::Panel | Self::AngledPanel | Self::Ramp => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
@@ -388,6 +418,9 @@ impl ElementKind {
 /// Highest a lift goes and farthest a panel comes out, in blocks. They are slow, so
 /// more would take too long.
 pub const MAX_LIFT: u8 = 4;
+
+/// Widest window of an observation room, in blocks.
+pub const MAX_WINDOW: u8 = 2;
 
 /// Gentlest slope of an angled panel or a ramp, in degrees.
 pub const MIN_TILT: u8 = 10;
@@ -423,13 +456,15 @@ impl Level {
         Face { cell, side }
     }
 
-    /// Tells whether this piece of floor is part of stairs or of an incinerator.
+    /// Tells whether this face is part of stairs, of an incinerator or of a window.
     pub(crate) fn is_opening(&self, face: Face) -> bool {
         // It begins on the face itself or on one of those around it.
         let begins = |from: Face| {
             self.element(from).is_some_and(|element| {
-                matches!(element.kind, ElementKind::Stairs | ElementKind::Incinerator)
-                    && element.floors(from).contains(&face)
+                matches!(
+                    element.kind,
+                    ElementKind::Stairs | ElementKind::Incinerator | ElementKind::ObservationRoom
+                ) && element.floors(from).contains(&face)
             })
         };
         let row = |cell: Cell| [cell, cell.neighbor(Side::East), cell.neighbor(Side::West)];
@@ -596,6 +631,10 @@ impl Level {
                     .floors(face)
                     .into_iter()
                     .all(|floor| self.has_face(floor)),
+                ElementKind::ObservationRoom => {
+                    let mut parts = element.floors(face).into_iter();
+                    element.height <= MAX_WINDOW && parts.all(|part| self.has_face(part))
+                }
                 ElementKind::Stairs => element.floors(face).into_iter().all(|floor| {
                     // People go up to the height of the next block.
                     self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
@@ -676,7 +715,8 @@ impl Level {
             | ElementKind::Grate
             | ElementKind::AngledPanel
             | ElementKind::Ramp
-            | ElementKind::Countdown => return face,
+            | ElementKind::Countdown
+            | ElementKind::ObservationRoom => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -686,6 +726,23 @@ impl Level {
             cell = cell.neighbor(direction);
         }
         Face { cell, side }
+    }
+
+    /// The element of a face with another length, see [`Element::height`]. A window that
+    /// gets wider goes on to the side that has room for it.
+    #[must_use]
+    pub fn resized(&self, face: Face, element: Element, height: u8) -> Element {
+        let same = Element { height, ..element };
+        let other = Element {
+            facing: element.facing.turned_left(),
+            ..same
+        };
+        let fits = |element| self.fits(face, element, Some(face));
+        if element.kind == ElementKind::ObservationRoom && !fits(same) && fits(other) {
+            other
+        } else {
+            same
+        }
     }
 
     /// Places an element, replacing the one a level can only have once. Returns
@@ -962,6 +1019,30 @@ mod tests {
         level.open_cell(Cell::new(1, 1, 2));
         level.open_cell(Cell::new(1, 1, -3));
         assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
+    }
+
+    #[test]
+    fn windows_grow_to_the_side_with_room() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        let kind = ElementKind::ObservationRoom;
+        let wall = |x| face(x, 2, 1, Side::North);
+        // To the left there is only the corner, and to the right another block.
+        assert!(level.place(wall(0), level.suited(wall(0), kind)));
+        let room = level.element(wall(0)).unwrap();
+        let wide = level.resized(wall(0), room, 2);
+        assert_eq!(wide.floors(wall(0)), [wall(0), wall(1)]);
+        level.set_element(wall(0), Some(wide));
+        assert!(!level.can_place(wall(1), kind, None));
+        assert!(level.can_place(wall(2), kind, None));
+        // The last one has room only to the left, which another window takes.
+        level.place(wall(2), level.suited(wall(2), kind));
+        let room = level.element(wall(2)).unwrap();
+        let wide = level.resized(wall(2), room, 2);
+        assert_eq!(wide.floors(wall(2)), [wall(2), wall(1)]);
+        level.set_element(wall(2), Some(wide));
+        assert!(!level.misplaced().is_empty());
+        // A small one takes a single block.
+        assert_eq!(level.resized(wall(2), room, 0).floors(wall(2)), [wall(2)]);
     }
 
     #[test]

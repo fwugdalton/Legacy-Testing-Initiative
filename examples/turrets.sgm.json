@@ -146,6 +146,13 @@
       "facing": "east"
     },
     {
+      "kind": "observation_room",
+      "cell": "1 4 1",
+      "side": "north",
+      "facing": "east",
+      "height": 0
+    },
+    {
       "kind": "turret",
       "cell": "5 1 0",
       "side": "down",
@@ -156,6 +163,13 @@
       "cell": "5 3 0",
       "side": "down",
       "facing": "west"
+    },
+    {
+      "kind": "observation_room",
+      "cell": "7 0 1",
+      "side": "south",
+      "facing": "east",
+      "height": 2
     },
     {
       "kind": "incinerator",

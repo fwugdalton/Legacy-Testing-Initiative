@@ -210,6 +210,13 @@
       "facing": "east"
     },
     {
+      "kind": "observation_room",
+      "cell": "1 0 1",
+      "side": "south",
+      "facing": "east",
+      "height": 2
+    },
+    {
       "kind": "cube",
       "cell": "1 5 0",
       "side": "down",
@@ -291,6 +298,12 @@
       "kind": "exit",
       "cell": "11 3 0",
       "side": "east",
+      "facing": "east"
+    },
+    {
+      "kind": "observation_room",
+      "cell": "11 5 1",
+      "side": "north",
       "facing": "east"
     }
   ],

@@ -247,24 +247,24 @@ impl Viewport {
     /// Rebuilds the faces and the models on screen.
     fn upload_surfaces(&mut self, level: &Level) {
         if let Some(screen) = &mut self.screen {
-            // These open a hole in their face.
-            let holed = |face: Face| {
+            // These open a hole in their faces.
+            let has_hole = |element: &Element| {
                 matches!(
-                    level.element(face).map(|element| element.kind),
-                    Some(
-                        ElementKind::Entrance
-                            | ElementKind::Exit
-                            | ElementKind::CubeDropper
-                            | ElementKind::BallCatcher
-                    )
+                    element.kind,
+                    ElementKind::Entrance
+                        | ElementKind::Exit
+                        | ElementKind::CubeDropper
+                        | ElementKind::BallCatcher
+                        | ElementKind::ObservationRoom
                 )
             };
-            let whole: Vec<Face> = self
-                .faces
-                .iter()
-                .copied()
-                .filter(|face| !holed(*face))
+            let holes: BTreeSet<Face> = level
+                .elements()
+                .filter(|(_, element)| has_hole(element))
+                .flat_map(|(face, element)| element.floors(face))
                 .collect();
+            let whole = self.faces.iter().copied();
+            let whole: Vec<Face> = whole.filter(|face| !holes.contains(face)).collect();
             let mut vertices = sgm_render::surfaces(level, &whole);
             if let Some(library) = &self.library {
                 for (face, element) in level.elements() {
@@ -921,8 +921,11 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
 }
 
 /// Draws what has no model: the player, the portals, the field of the emancipation
-/// grids, the beams and the glass of the platforms, and every other element if the models of the game are not available.
+/// grids, the beams and the glass of the platforms, the windows, and every other element if the models of the game are not available.
 fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
+    let blocks = |area: [[i32; 3]; 2]| {
+        area.map(|corner| IVec3::from_array(corner).as_vec3() / sgm_level::BLOCK_SIZE as f32)
+    };
     let mut vertices = Vec::new();
     for (face, element) in level.elements() {
         if element.kind == ElementKind::EmancipationGrid {
@@ -972,6 +975,14 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             vertices.extend(sgm_render::solid_box(corners, GOO_COLOR));
             continue;
         }
+        if element.kind == ElementKind::ObservationRoom {
+            let look = sgm_vmf::look(level, face, element);
+            let bars = look.bars.into_iter().map(|bar| (bar, FRAME_COLOR));
+            let glass = look.glass.map(|glass| (glass, GLASS_COLOR));
+            for (area, color) in bars.chain(glass) {
+                vertices.extend(sgm_render::solid_box(blocks(area), color));
+            }
+        }
         let is_player = element.kind == ElementKind::Start;
         if has_models && !is_player {
             continue;
@@ -987,9 +998,6 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             vertices.extend(sgm_render::direction(face, element.facing, color));
         }
     }
-    let blocks = |area: [[i32; 3]; 2]| {
-        area.map(|corner| IVec3::from_array(corner).as_vec3() / sgm_level::BLOCK_SIZE as f32)
-    };
     for pane in sgm_vmf::panes(level).into_iter().flatten() {
         for bar in pane.frame {
             vertices.extend(sgm_render::solid_box(blocks(bar), FRAME_COLOR));

@@ -13,6 +13,7 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::OutOfBounds(_) => "problem-out-of-bounds",
         Problem::MissingStart => "problem-missing-start",
         Problem::MissingExit => "problem-missing-exit",
+        Problem::Dark => "problem-dark",
         Problem::Misplaced(_, kind) => fit(kind),
         Problem::Unconnected(_, ElementKind::BallCatcher) => "problem-unconnected-catcher",
         Problem::Unconnected(..) => "problem-unconnected",
@@ -57,6 +58,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::AngledPanel => "element-angled-panel",
         ElementKind::Ramp => "element-ramp",
         ElementKind::Countdown => "element-countdown",
+        ElementKind::ObservationRoom => "element-observation-room",
     }
 }
 
@@ -80,7 +82,17 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Incinerator => "fit-incinerator",
         ElementKind::SecurityCamera | ElementKind::Countdown => "fit-wall",
         ElementKind::Glass | ElementKind::Grate => "fit-pane",
+        ElementKind::ObservationRoom => "fit-observation-room",
         _ => "fit-floor",
+    }
+}
+
+/// Message with the size of the window of an observation room.
+pub const fn window(blocks: u8) -> &'static str {
+    match blocks {
+        0 => "window-small",
+        1 => "window-one",
+        _ => "window-two",
     }
 }
 

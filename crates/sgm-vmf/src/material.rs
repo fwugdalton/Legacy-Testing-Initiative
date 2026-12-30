@@ -39,6 +39,18 @@ pub const GRATE: &str = "METAL/METALGRATE018";
 /// Frame around glass and grates.
 pub const PANE_FRAME: &str = "PLASTIC/PLASTICWALL001A";
 
+/// Frame of the windows of the observation rooms.
+pub const WINDOW_FRAME: &str = "PLASTIC/PLASTICWALL004A";
+
+/// Walls of the observation rooms, up to the height of a block and above it.
+pub const ROOM_WALLS: [&str; 2] = [
+    "CONCRETE/OBSERVATIONWALL_001B",
+    "CONCRETE/OBSERVATIONWALL_001A",
+];
+
+/// Floor of the observation rooms.
+pub const ROOM_FLOOR: &str = "TILE/OBSERVATION_TILEFLOOR001A";
+
 /// Pillars of machines. The original one, `metal_lift001`, only shows reflections,
 /// so it is black in a map without cubemaps.
 pub const PILLAR: &str = "METAL/METALWALL005B";

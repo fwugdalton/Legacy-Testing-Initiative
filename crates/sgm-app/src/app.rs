@@ -9,7 +9,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
     Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER, MAX_PANE,
-    MIN_TILT, Problem, Side, StartingGun, Surface,
+    MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -54,7 +54,8 @@ enum Action {
     Seconds(u8),
     /// Changes the number of the chamber.
     Number(u8),
-    /// Sets how many blocks the selected lifts go up and the panels come out.
+    /// Sets how many blocks the selected lifts go up and the panels come out, or how wide
+    /// the windows are.
     Height(u8),
     /// Sets whether the selected lifts are of concrete.
     Concrete(bool),
@@ -539,7 +540,14 @@ impl App {
                 self.change_elements(|element| Some(Element { number, ..element }));
             }
             Action::Height(height) => {
-                self.change_elements(|element| Some(Element { height, ..element }));
+                let faces = self.viewport.selection().clone();
+                self.edit(|level| {
+                    for face in faces {
+                        let element = level.element(face);
+                        let element = element.map(|element| level.resized(face, element, height));
+                        level.set_element(face, element);
+                    }
+                });
             }
             Action::Tilt(tilt) => {
                 self.change_elements(|element| Some(Element { tilt, ..element }));
@@ -913,6 +921,12 @@ impl App {
                 .choose(ui, "sign-number", number, options, name)
                 .map(Action::Number);
         }
+        if kind == ElementKind::ObservationRoom {
+            let name = |blocks| texts.get(messages::window(blocks));
+            return self
+                .choose(ui, "window-size", height, 0..=MAX_WINDOW, name)
+                .map(Action::Height);
+        }
         if !kind.is_target() && !kind.is_activator() {
             return None;
         }
@@ -981,20 +995,32 @@ impl App {
         chosen
     }
 
-    /// Menu of the lift, the angled panel or the ramp that was clicked with the other
-    /// mouse button.
+    /// Menu of the lift, the angled panel, the ramp or the observation room that was
+    /// clicked with the other mouse button.
     fn context_menu(&self, response: &egui::Response) -> Option<Action> {
         let element = self.document.level().element(self.selected_face()?)?;
         let options = match element.kind {
-            ElementKind::Lift => [
+            ElementKind::Lift => vec![
                 ("lift-glass", Action::Concrete(false), !element.concrete),
                 ("lift-concrete", Action::Concrete(true), element.concrete),
             ],
             ElementKind::AngledPanel | ElementKind::Ramp => {
-                [ElementKind::AngledPanel, ElementKind::Ramp].map(|kind| {
-                    let current = element.kind == kind;
-                    (messages::element(kind), Action::Kind(kind), current)
-                })
+                let kinds = [ElementKind::AngledPanel, ElementKind::Ramp].into_iter();
+                let option = |kind| {
+                    (
+                        messages::element(kind),
+                        Action::Kind(kind),
+                        element.kind == kind,
+                    )
+                };
+                kinds.map(option).collect()
+            }
+            ElementKind::ObservationRoom => {
+                let option = |blocks| {
+                    let current = element.height == blocks;
+                    (messages::window(blocks), Action::Height(blocks), current)
+                };
+                (0..=MAX_WINDOW).map(option).collect()
             }
             _ => return None,
         };
@@ -1053,6 +1079,7 @@ impl App {
                 Problem::Empty
                 | Problem::MissingStart
                 | Problem::MissingExit
+                | Problem::Dark
                 | Problem::TooFewLaunchers
                 | Problem::TooManyOpenPortals
                 | Problem::TooManyLights => {
@@ -1266,13 +1293,15 @@ fn find_portal(settings: &Settings) -> Result<PortalInstall, InstallError> {
     }
 }
 
-/// The level a new project starts with: a room with a way in and a way out.
+/// The level a new project starts with: a room with a way in, a way out and light.
 fn new_level(texts: &Texts) -> Level {
     let mut level = Level::room(texts.get("untitled"), NEW_ROOM);
     level.starting_gun = StartingGun::Full;
     for (kind, cell, side) in [
         (ElementKind::Entrance, Cell::new(0, 2, 0), Side::West),
         (ElementKind::Exit, Cell::new(3, 5, 0), Side::North),
+        // Its light.
+        (ElementKind::ObservationRoom, Cell::new(5, 2, 1), Side::East),
     ] {
         let facing = Facing::East;
         level.place(Face { cell, side }, Element::new(kind, facing));

@@ -232,6 +232,13 @@
       "facing": "north"
     },
     {
+      "kind": "observation_room",
+      "cell": "5 3 2",
+      "side": "north",
+      "facing": "east",
+      "height": 2
+    },
+    {
       "kind": "lift",
       "cell": "7 1 1",
       "side": "down",

@@ -108,6 +108,12 @@
       "facing": "east"
     },
     {
+      "kind": "observation_room",
+      "cell": "6 0 1",
+      "side": "south",
+      "facing": "east"
+    },
+    {
       "kind": "exit",
       "cell": "6 2 0",
       "side": "east",

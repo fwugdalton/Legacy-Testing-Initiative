@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(steps, 3);
         assert_eq!(level.open_cells().len(), 10);
         assert!(moved.contains(&face(4, 1, 0, Side::East)));
-        assert_eq!(level.validate(), [Problem::MissingExit]);
+        assert_eq!(level.validate(), [Problem::MissingExit, Problem::Dark]);
     }
 
     #[test]
@@ -262,7 +262,7 @@ mod tests {
         assert!(moved.is_empty());
         assert_eq!(steps, 1);
         assert_eq!(level.open_cells().len(), 4);
-        assert_eq!(level.validate(), [Problem::MissingExit]);
+        assert_eq!(level.validate(), [Problem::MissingExit, Problem::Dark]);
     }
 
     #[test]
@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(height(&level), -2);
         level.move_faces(&floor, -3);
         assert_eq!(height(&level), 1);
-        assert_eq!(level.validate(), [Problem::MissingExit]);
+        assert_eq!(level.validate(), [Problem::MissingExit, Problem::Dark]);
     }
 
     #[test]
@@ -299,7 +299,7 @@ mod tests {
         level.move_faces(&wall, -2);
         let (start, _) = level.elements().next().unwrap();
         assert_eq!(start, face(2, 0, 0, Side::Down));
-        assert_eq!(level.validate(), [Problem::MissingExit]);
+        assert_eq!(level.validate(), [Problem::MissingExit, Problem::Dark]);
     }
 
     #[test]

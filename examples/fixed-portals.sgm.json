@@ -131,6 +131,13 @@
       "facing": "east"
     },
     {
+      "kind": "observation_room",
+      "cell": "4 4 1",
+      "side": "north",
+      "facing": "east",
+      "height": 2
+    },
+    {
       "kind": "orange_portal",
       "cell": "7 1 0",
       "side": "west",
@@ -149,10 +156,24 @@
       "facing": "east"
     },
     {
+      "kind": "observation_room",
+      "cell": "9 2 1",
+      "side": "north",
+      "facing": "east",
+      "height": 0
+    },
+    {
       "kind": "exit",
       "cell": "9 6 0",
       "side": "east",
       "facing": "east"
+    },
+    {
+      "kind": "observation_room",
+      "cell": "9 7 1",
+      "side": "north",
+      "facing": "east",
+      "height": 0
     }
   ],
   "connections": [

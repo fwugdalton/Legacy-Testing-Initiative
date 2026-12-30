@@ -85,6 +85,13 @@
       "cell": "0 2 0",
       "side": "down",
       "facing": "east"
+    },
+    {
+      "kind": "observation_room",
+      "cell": "3 3 1",
+      "side": "north",
+      "facing": "east",
+      "height": 2
     }
   ],
   "connections": []

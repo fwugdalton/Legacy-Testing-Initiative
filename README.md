@@ -63,6 +63,9 @@ A door with several buttons opens only while all of them are down. A door withou
 buttons is open from the start. Select a pedestal button to choose how long it
 stays down.
 
+A chamber gets its light from observation rooms, so it needs at least one. The
+other mouse button on their window chooses between three sizes.
+
 `examples/elements.sgm.json` is a chamber with one of each element, and
 `examples/connections.sgm.json` has a door that needs four buttons and an exit
 that needs two. The other files there try out one element each, such as

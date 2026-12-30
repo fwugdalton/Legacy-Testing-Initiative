@@ -920,7 +920,7 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     let blocks = |area: [[i32; 3]; 2]| {
         area.map(|corner| IVec3::from_array(corner).as_vec3() / sgm_level::BLOCK_SIZE as f32)
     };
-    for pane in sgm_vmf::panes(level) {
+    for pane in sgm_vmf::panes(level).into_iter().flatten() {
         for bar in pane.frame {
             vertices.extend(sgm_render::solid_box(blocks(bar), FRAME_COLOR));
         }

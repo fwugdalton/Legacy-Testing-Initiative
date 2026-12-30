@@ -12,6 +12,16 @@ pub const NODRAW: &str = "TOOLS/TOOLSNODRAW";
 /// Texture scale that maps one 512 pixel texture to one 128 unit block.
 pub const TEXTURE_SCALE: &str = "0.25";
 
+/// One representative of every material a surface can have, as arguments for
+/// [`for_surface`]. The walls stand for the four horizontal sides.
+pub const SURFACE_MATERIALS: [(Surface, Side); 5] = [
+    (Surface::Portal, Side::Up),
+    (Surface::Portal, Side::Down),
+    (Surface::Portal, Side::East),
+    (Surface::NoPortal, Side::Up),
+    (Surface::NoPortal, Side::East),
+];
+
 /// Chooses the material of a visible brush side.
 ///
 /// `side` is the side of the solid block, so [`Side::Up`] is a floor.

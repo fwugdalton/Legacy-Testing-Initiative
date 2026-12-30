@@ -218,7 +218,9 @@ fn build(options: &Build) -> Result<(), Failure> {
     let install = find_portal(options.portal.as_deref())?;
     let data = match &options.data_dir {
         Some(folder) => std::path::absolute(folder)?,
-        None => default_data_dir()?,
+        None => {
+            sgm_compile::data_dir().ok_or("could not find the user data folder; use --data-dir")?
+        }
     };
     let runner = if options.system_wine {
         Runner::system_wine(&data)?
@@ -228,13 +230,7 @@ fn build(options: &Build) -> Result<(), Failure> {
     println!("Portal: {}", install.root().display());
     println!("Runner: {}", describe(&runner));
 
-    // Everything the tools write stays here and disappears at the end.
-    let workspace = tempfile::Builder::new().prefix("sgm-build-").tempdir()?;
-    // vbsp stores this name inside the map, in the materials it creates.
     let map = MapName::from_level(&level.name);
-    let vmf = workspace.path().join(format!("{map}.vmf"));
-    std::fs::write(&vmf, vmf_text)?;
-
     let cancel = Cancel::default();
     let on_interrupt = cancel.clone();
     ctrlc::set_handler(move || on_interrupt.cancel())?;
@@ -248,21 +244,23 @@ fn build(options: &Build) -> Result<(), Failure> {
             Profile::Fast
         },
     };
-    let compiled = compiler
-        .compile(&vmf, &cancel, |event| show(&event, options.verbose))
+    let build = compiler
+        .compile_text(&vmf_text, &map, &cancel, |event| {
+            show(&event, options.verbose);
+        })
         .inspect_err(|error| {
             if let CompileError::Failed { diagnostics, .. } = error {
                 report(diagnostics);
             }
         })?;
-    report(&compiled.warnings);
+    report(&build.compiled.warnings);
 
     if let Some(output) = &options.output {
-        std::fs::copy(&compiled.bsp, output)?;
+        std::fs::copy(&build.compiled.bsp, output)?;
         println!("wrote {}", output.display());
         return Ok(());
     }
-    install.install_map(&compiled.bsp, &map)?;
+    install.install_map(&build.compiled.bsp, &map)?;
     println!("installed map {map}");
     if options.play {
         launch::play(&install, map.as_str())?;
@@ -271,20 +269,6 @@ fn build(options: &Build) -> Result<(), Failure> {
         println!("play it with: sgm play {map}");
     }
     Ok(())
-}
-
-/// Folder where the Wine prefix is kept between runs.
-fn default_data_dir() -> Result<PathBuf, Failure> {
-    let base = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| Some(std::env::home_dir()?.join(".local/share")))
-    };
-    base.map(|folder| folder.join("super-glados-maker"))
-        .ok_or_else(|| "could not find the user data folder; use --data-dir".into())
 }
 
 /// Short description of the runner, for the console.

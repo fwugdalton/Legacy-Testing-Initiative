@@ -1,0 +1,387 @@
+//! Uses the program as a person would, with a simulated mouse and keyboard.
+//!
+//! Most tests run without a graphics card. The ignored ones need Portal, and
+//! run with `cargo test -p sgm-app -- --ignored`.
+
+#[cfg(unix)]
+use std::time::{Duration, Instant};
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use sgm_level::Face;
+use sgm_render::glam::Vec3;
+
+use super::*;
+
+/// The program running in a test, with its own data folder.
+struct Session {
+    harness: Harness<'static, App>,
+    folder: tempfile::TempDir,
+}
+
+/// Starts the program with an empty data folder.
+fn start(language: Language) -> Session {
+    start_in(tempfile::tempdir().unwrap(), language, false)
+}
+
+/// Starts the program with the given data folder.
+fn start_in(folder: tempfile::TempDir, language: Language, graphics: bool) -> Session {
+    let settings = Settings {
+        language: Some(language),
+        ..Settings::default()
+    };
+    settings.save(folder.path()).unwrap();
+    let data = folder.path().to_path_buf();
+    let mut builder = Harness::builder()
+        .with_size([1280.0, 800.0])
+        // Short enough for two clicks to count as a double click.
+        .with_step_dt(0.02);
+    if graphics {
+        builder = builder.wgpu();
+    }
+    let harness = builder.build_eframe(move |cc| {
+        let mut app = App::new(cc, Some(data));
+        app.launch_game = false;
+        app
+    });
+    let mut session = Session { harness, folder };
+    session.frames(3);
+    session
+}
+
+/// Shorthand for a face.
+fn face(x: i32, y: i32, z: i32, side: Side) -> Face {
+    Face {
+        cell: Cell::new(x, y, z),
+        side,
+    }
+}
+
+impl Session {
+    /// Lets the program draw a few times.
+    fn frames(&mut self, count: usize) {
+        self.harness.run_steps(count);
+    }
+
+    /// The program being tested.
+    fn app(&self) -> &App {
+        self.harness.state()
+    }
+
+    /// The open level.
+    fn level(&self) -> &Level {
+        self.app().document.level()
+    }
+
+    /// Place of a point of the level in the window.
+    fn at(&self, point: Vec3) -> egui::Pos2 {
+        self.app().viewport.locate(point).unwrap()
+    }
+
+    /// Place of the middle of a face in the window.
+    fn on(&self, face: Face) -> egui::Pos2 {
+        self.at(sgm_render::center(face))
+    }
+
+    /// Presses or releases a mouse button.
+    fn press(&mut self, pos: egui::Pos2, pressed: bool, modifiers: Modifiers) {
+        self.harness.event_modifiers(
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            },
+            modifiers,
+        );
+        self.frames(1);
+    }
+
+    /// Clicks a point of the window.
+    fn click(&mut self, pos: egui::Pos2, modifiers: Modifiers) {
+        self.harness.hover_at(pos);
+        self.frames(1);
+        self.press(pos, true, modifiers);
+        self.press(pos, false, modifiers);
+    }
+
+    /// Drags from one point of the window to another, in small movements.
+    fn drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
+        self.harness.hover_at(from);
+        self.frames(1);
+        self.press(from, true, Modifiers::NONE);
+        for step in 1..=10u8 {
+            self.harness.hover_at(from.lerp(to, f32::from(step) / 10.0));
+            self.frames(1);
+        }
+        self.press(to, false, Modifiers::NONE);
+        self.frames(1);
+    }
+
+    /// Presses a key.
+    fn key(&mut self, modifiers: Modifiers, key: Key) {
+        self.harness.key_press_modifiers(modifiers, key);
+        self.frames(2);
+    }
+
+    /// Clicks a button or menu item.
+    fn button(&mut self, label: &str) {
+        self.harness.get_by_label(label).click();
+        self.frames(3);
+    }
+
+    /// Turns the initial room into an L, using nothing but the mouse.
+    fn build_l_shape(&mut self) {
+        let corner = face(5, 0, 0, Side::East);
+        let opposite = face(5, 2, 2, Side::East);
+        self.drag(self.on(corner), self.on(opposite));
+        assert_eq!(self.app().viewport.selection().len(), 9);
+
+        // Grabs a selected face and takes it four blocks further.
+        let grabbed = sgm_render::center(face(5, 1, 1, Side::East));
+        self.drag(self.at(grabbed), self.at(grabbed + Vec3::X * 4.0));
+    }
+}
+
+#[test]
+fn an_l_shaped_room_can_be_built_with_the_mouse() {
+    let mut session = start(Language::English);
+    session.build_l_shape();
+    let level = session.level();
+    assert_eq!(level.open_cells().len(), 6 * 6 * 3 + 4 * 3 * 3);
+    assert!(level.is_open(Cell::new(9, 0, 0)));
+    assert!(!level.is_open(Cell::new(6, 3, 0)));
+    assert_eq!(level.validate(), []);
+    assert!(sgm_vmf::export(level).is_ok());
+
+    // One undo reverts the whole drag, and not only its last block.
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(session.level().open_cells().len(), 6 * 6 * 3);
+    assert!(!session.app().document.can_undo());
+}
+
+#[test]
+fn clicks_select_and_keys_edit() {
+    let mut session = start(Language::English);
+    let first = face(5, 2, 1, Side::East);
+    let second = face(5, 4, 1, Side::East);
+    session.click(session.on(first), Modifiers::NONE);
+    session.click(session.on(second), Modifiers::COMMAND);
+    assert_eq!(*session.app().viewport.selection(), [first, second].into());
+
+    session.key(Modifiers::NONE, Key::P);
+    assert_eq!(session.level().surface(first), Surface::NoPortal);
+    assert_eq!(session.level().surface(second), Surface::NoPortal);
+    session.button("Accepts portals");
+    assert_eq!(session.level().painted_faces().count(), 0);
+
+    session.key(Modifiers::NONE, Key::Plus);
+    assert!(session.level().is_open(Cell::new(6, 2, 1)));
+    session.key(Modifiers::NONE, Key::Minus);
+    assert_eq!(session.level().open_cells().len(), 6 * 6 * 3);
+
+    session.click(session.on(second), Modifiers::COMMAND);
+    assert_eq!(*session.app().viewport.selection(), [first].into());
+    session.key(Modifiers::NONE, Key::Escape);
+    assert!(session.app().viewport.selection().is_empty());
+}
+
+#[test]
+fn double_click_selects_the_wall() {
+    let mut session = start(Language::English);
+    let pos = session.on(face(3, 5, 1, Side::North));
+    session.harness.hover_at(pos);
+    // Quick enough to count as a double click.
+    for pressed in [true, false, true, false] {
+        session.harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    session.frames(1);
+    assert_eq!(session.app().viewport.selection().len(), 6 * 3);
+}
+
+#[test]
+fn escape_cancels_a_drag() {
+    let mut session = start(Language::English);
+    let grabbed = face(5, 1, 1, Side::East);
+    session.click(session.on(grabbed), Modifiers::NONE);
+    let from = session.on(grabbed);
+    let to = session.at(sgm_render::center(grabbed) + Vec3::X * 2.0);
+    session.press(from, true, Modifiers::NONE);
+    session.harness.hover_at(to);
+    session.frames(2);
+    session.key(Modifiers::NONE, Key::Escape);
+    session.press(to, false, Modifiers::NONE);
+    assert_eq!(session.level().open_cells().len(), 6 * 6 * 3);
+    assert_eq!(*session.app().viewport.selection(), [grabbed].into());
+    assert!(!session.app().document.is_modified());
+}
+
+#[test]
+fn the_start_can_be_placed_and_turned() {
+    let mut session = start(Language::English);
+    let floor = face(4, 4, 0, Side::Down);
+    session.click(session.on(floor), Modifiers::NONE);
+    session.button("Place start here");
+    session.button("Turn start");
+    let start = session.level().player_start.unwrap();
+    assert_eq!(start.cell, floor.cell);
+    assert_eq!(start.facing, sgm_level::Facing::North);
+}
+
+#[test]
+fn unsaved_changes_are_never_lost_silently() {
+    let mut session = start(Language::English);
+    session.click(session.on(face(5, 1, 1, Side::East)), Modifiers::NONE);
+    session.key(Modifiers::NONE, Key::Plus);
+    let cells = session.level().open_cells().len();
+
+    session.key(Modifiers::COMMAND, Key::N);
+    session.button("Cancel");
+    assert_eq!(session.level().open_cells().len(), cells);
+
+    // Saved without the extension, which must be added.
+    let path = session.folder.path().join("my level");
+    session.harness.state_mut().save_to(path);
+    let saved = session.folder.path().join("my level.sgm.json");
+    assert_eq!(Level::load(&saved).unwrap(), *session.level());
+
+    // Nothing to lose anymore, so there is no question.
+    session.key(Modifiers::COMMAND, Key::N);
+    assert_eq!(session.level().open_cells().len(), 6 * 6 * 3);
+
+    session.harness.state_mut().open(saved);
+    session.frames(1);
+    assert_eq!(session.level().open_cells().len(), cells);
+}
+
+#[test]
+fn work_is_recovered_after_a_crash() {
+    let folder = tempfile::tempdir().unwrap();
+    let copies = folder.path().join("autosave");
+    std::fs::create_dir_all(&copies).unwrap();
+    // What a crash leaves: a copy, and a lock file nobody holds.
+    let lost = Level::room("Lost work", [2, 2, 2]);
+    lost.save(&copies.join("1-1.sgm.json")).unwrap();
+    std::fs::write(copies.join("1-1.lock"), "/levels/lost.sgm.json").unwrap();
+
+    let mut session = start_in(folder, Language::English, false);
+    session.button("Recover");
+    assert_eq!(*session.level(), lost);
+    assert!(session.app().document.is_modified());
+    let project = Path::new("/levels/lost.sgm.json");
+    assert_eq!(session.app().project.as_deref(), Some(project));
+    assert!(!copies.join("1-1.lock").exists());
+}
+
+#[test]
+fn every_language_can_be_displayed() {
+    for language in Language::ALL {
+        let mut session = start(language);
+        // The test fails if a letter is missing in the fonts.
+        let title = session.app().texts.get("panel-problems");
+        session.harness.get_by_label(&title);
+        session.harness.state_mut().run(Action::Language(language));
+        session.frames(1);
+        assert_eq!(
+            Settings::load(session.folder.path()).language,
+            Some(language)
+        );
+    }
+}
+
+#[test]
+fn file_names_are_safe() {
+    assert_eq!(file_name("Câmara 01"), "Câmara 01.sgm.json");
+    assert_eq!(file_name("a/b:c"), "a_b_c.sgm.json");
+    let added = |name: &str| with_extension(name.into());
+    assert_eq!(added("a/b.sgm.json"), Path::new("a/b.sgm.json"));
+    assert_eq!(added("a/b.json"), Path::new("a/b.sgm.json"));
+    assert_eq!(added("a/b 1.5"), Path::new("a/b 1.5.sgm.json"));
+}
+
+/// Folder for the pictures of the ignored tests.
+fn pictures() -> PathBuf {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn pictures_of_the_window() {
+    for language in Language::ALL {
+        let mut session = start_in(tempfile::tempdir().unwrap(), language, true);
+        // Metal on part of a wall and of the floor, to see both materials.
+        for (from, to, side) in [
+            ((0, 5, 0), (3, 5, 2), Side::North),
+            ((0, 4, 0), (3, 5, 0), Side::Down),
+        ] {
+            let [from, to] = [from, to].map(|(x, y, z)| session.on(face(x, y, z, side)));
+            session.drag(from, to);
+            session.key(Modifiers::NONE, Key::P);
+        }
+        session.build_l_shape();
+        session.frames(2);
+        let image = session.harness.render().unwrap();
+        image
+            .save(pictures().join(format!("window-{}.png", language.code())))
+            .unwrap();
+    }
+}
+
+/// Copy of the Portal folder made of links to the real files, except for the
+/// maps folder, so the test does not touch the game.
+#[cfg(unix)]
+fn linked_portal(root: &Path) {
+    use std::os::unix::fs::symlink;
+    let real = PortalInstall::detect().unwrap();
+    std::fs::create_dir_all(root.join("portal/maps")).unwrap();
+    for (from, to) in [
+        (real.root().to_path_buf(), root.to_path_buf()),
+        (real.game_dir(), root.join("portal")),
+    ] {
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let link = to.join(entry.file_name());
+            if !link.exists() {
+                symlink(entry.path(), link).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "needs Portal"]
+fn the_play_button_compiles_the_l_shaped_room() {
+    let portal = tempfile::tempdir().unwrap();
+    linked_portal(portal.path());
+    let mut session = start(Language::English);
+    session.build_l_shape();
+    session.harness.state_mut().install = PortalInstall::at(portal.path());
+    session.button("Play");
+
+    let started = Instant::now();
+    loop {
+        session.frames(1);
+        let job = session.app().job.as_ref().unwrap();
+        if let Some(result) = job.result() {
+            // Any leak would be an error, and a missing texture a warning.
+            assert_eq!(result.as_ref().unwrap(), &[]);
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(90));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(portal.path().join("portal/maps/sgm_untitled.bsp").is_file());
+    // The dialog takes a moment to settle at its new size.
+    session.frames(10);
+    session.harness.get_by_label("map sgm_untitled");
+    session.button("Close");
+    assert!(session.app().job.is_none());
+}

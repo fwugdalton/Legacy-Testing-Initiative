@@ -21,4 +21,3 @@ ctrlc.workspace = true
 sgm-compile.workspace = true
 sgm-level.workspace = true
 sgm-vmf.workspace = true
-tempfile.workspace = true

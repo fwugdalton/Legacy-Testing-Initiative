@@ -1,0 +1,941 @@
+//! The window: open level, menus, tools and panels.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
+use sgm_assets::{AssetError, GameFiles, Image};
+use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
+use sgm_level::{Cell, Document, Level, PlayerStart, Problem, Side, Surface};
+use sgm_render::MATERIAL_COUNT;
+
+use crate::autosave::{Autosave, INTERVAL, Recovered};
+use crate::messages;
+use crate::play::{Job, Request};
+use crate::settings::Settings;
+use crate::texts::{Language, Texts};
+use crate::viewport::Viewport;
+
+/// Extension of the project files.
+const EXTENSION: &str = "sgm.json";
+
+/// Size of the room a new level starts with, in blocks.
+const NEW_ROOM: [u8; 3] = [6, 6, 3];
+
+/// Everything the user can ask for, from a menu, a button or the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    Quit,
+    Undo,
+    Redo,
+    Escape,
+    Frame,
+    Push,
+    Pull,
+    Paint(Surface),
+    /// Switches between the two surfaces.
+    TogglePaint,
+    PlaceStart,
+    TurnStart,
+    Play,
+    ChooseFolder,
+    Language(Language),
+    FullQuality(bool),
+}
+
+/// Shortcut that uses Ctrl, or Command on other systems.
+const fn command(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::COMMAND, key)
+}
+
+/// Shortcut with a single key.
+const fn plain(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::NONE, key)
+}
+
+/// Shortcuts that work anywhere. The ones with more modifiers come first,
+/// because they would also match the simpler ones.
+const GLOBAL_SHORTCUTS: [(KeyboardShortcut, Action); 6] = [
+    (
+        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S),
+        Action::SaveAs,
+    ),
+    (command(Key::S), Action::Save),
+    (command(Key::N), Action::New),
+    (command(Key::O), Action::Open),
+    (command(Key::Q), Action::Quit),
+    (plain(Key::F9), Action::Play),
+];
+
+/// Shortcuts that would get in the way of typing.
+const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 11] = [
+    (
+        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
+        Action::Redo,
+    ),
+    (command(Key::Z), Action::Undo),
+    (command(Key::Y), Action::Redo),
+    (plain(Key::Escape), Action::Escape),
+    (plain(Key::F), Action::Frame),
+    (plain(Key::Plus), Action::Push),
+    (plain(Key::Equals), Action::Push),
+    (plain(Key::Minus), Action::Pull),
+    (plain(Key::P), Action::TogglePaint),
+    (plain(Key::I), Action::PlaceStart),
+    (plain(Key::R), Action::TurnStart),
+];
+
+/// Something that would lose unsaved changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Departure {
+    New,
+    Open,
+    Quit,
+}
+
+/// Answer of a file dialog.
+enum Picked {
+    Open(PathBuf),
+    Save(PathBuf),
+    PortalFolder(PathBuf),
+}
+
+/// The whole program.
+pub struct App {
+    ctx: egui::Context,
+    texts: Texts,
+    settings: Settings,
+    /// Folder for settings, automatic copies and the Wine prefix.
+    data: Option<PathBuf>,
+    install: Result<PortalInstall, InstallError>,
+
+    document: Document,
+    /// File of the open level, once it has one.
+    project: Option<PathBuf>,
+    /// Text of the name field, which only changes the level when it is ready.
+    name: String,
+    /// Grows with every change of the level.
+    revision: u64,
+    problems: Vec<Problem>,
+    viewport: Viewport,
+
+    autosave: Option<Autosave>,
+    recovered: Vec<Recovered>,
+    /// File dialog in progress. It runs in another thread.
+    dialog: Option<Receiver<Picked>>,
+    /// Waiting for the user to decide about unsaved changes.
+    confirming: Option<Departure>,
+    /// What to do after the level is saved.
+    after_saving: Option<Departure>,
+    /// The window may close without more questions.
+    quitting: bool,
+    job: Option<Job>,
+    /// Error shown at the top of the window.
+    notice: Option<String>,
+    title: String,
+    /// Open the game after compiling. Tests turn this off.
+    launch_game: bool,
+}
+
+impl App {
+    /// Prepares the program. `data` is the folder for its own files.
+    pub fn new(cc: &eframe::CreationContext<'_>, data: Option<PathBuf>) -> Self {
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        let settings = data.as_deref().map(Settings::load).unwrap_or_default();
+        let texts = Texts::new(settings.language.unwrap_or_else(Language::of_system));
+        let copies = data.as_ref().map(|folder| folder.join("autosave"));
+        // Looked up before starting our own session.
+        let recovered = copies
+            .as_deref()
+            .map(Autosave::recoverable)
+            .unwrap_or_default();
+        let mut notice = None;
+        let autosave = copies.and_then(|folder| {
+            Autosave::start(&folder)
+                .map_err(|error| {
+                    notice = Some(texts.with("error-autosave", "reason", error.to_string()));
+                })
+                .ok()
+        });
+        let mut app = Self {
+            ctx: cc.egui_ctx.clone(),
+            install: find_portal(&settings),
+            document: Document::new(Level::room(texts.get("untitled"), NEW_ROOM)),
+            texts,
+            settings,
+            data,
+            project: None,
+            name: String::new(),
+            revision: 0,
+            problems: Vec::new(),
+            viewport: Viewport::new(cc.wgpu_render_state.clone()),
+            autosave,
+            recovered,
+            dialog: None,
+            confirming: None,
+            after_saving: None,
+            quitting: false,
+            job: None,
+            notice,
+            title: String::new(),
+            launch_game: true,
+        };
+        app.load_materials();
+        app.replace(app.document.clone(), None);
+        app
+    }
+
+    /// Shows an error at the top of the window.
+    fn complain(&mut self, id: &str, reason: String) {
+        self.notice = Some(self.texts.with(id, "reason", reason));
+    }
+
+    /// Reads the textures of the game, if it was found.
+    fn load_materials(&mut self) {
+        match &self.install {
+            Ok(install) => match read_materials(install) {
+                Ok(materials) => self.viewport.set_materials(&materials),
+                Err(error) => self.complain("error-textures", error.to_string()),
+            },
+            Err(error) => self.notice = Some(messages::install(&self.texts, error)),
+        }
+    }
+
+    // ----- Open level -----
+
+    /// Starts working on another document.
+    fn replace(&mut self, document: Document, project: Option<PathBuf>) {
+        self.document = document;
+        self.project = project;
+        self.viewport.select([].into());
+        self.changed();
+        self.viewport.frame(self.document.level());
+        if let Some(autosave) = &mut self.autosave {
+            autosave.clear(self.revision);
+        }
+        self.remember_project();
+    }
+
+    /// Tells the automatic copy which file is open.
+    fn remember_project(&mut self) {
+        if let Some(autosave) = &mut self.autosave
+            && let Err(error) = autosave.set_project(self.project.as_deref())
+        {
+            self.complain("error-autosave", error.to_string());
+        }
+    }
+
+    /// Updates everything that depends on the content of the level.
+    fn changed(&mut self) {
+        self.revision += 1;
+        self.problems = self.document.level().validate();
+        self.name.clone_from(&self.document.level().name);
+        self.viewport.refresh(self.document.level());
+    }
+
+    /// Changes the level, recording the change for undo.
+    fn edit(&mut self, change: impl FnOnce(&mut Level)) {
+        if self.document.edit(change) {
+            self.changed();
+        }
+    }
+
+    /// Opens a project file.
+    pub fn open(&mut self, path: PathBuf) {
+        match Level::load(&path) {
+            Ok(level) => self.replace(Document::new(level), Some(path)),
+            Err(error) => {
+                let reason = messages::project(&self.texts, &error);
+                self.complain("error-open", reason);
+            }
+        }
+    }
+
+    /// Saves to the given file and continues with what was waiting for it.
+    fn save_to(&mut self, path: PathBuf) {
+        let path = with_extension(path);
+        if let Err(error) = self.document.level().save(&path) {
+            let reason = messages::project(&self.texts, &error);
+            self.complain("error-save", reason);
+            self.after_saving = None;
+            return;
+        }
+        self.document.mark_saved();
+        self.project = Some(path);
+        if let Some(autosave) = &mut self.autosave {
+            autosave.clear(self.revision);
+        }
+        self.remember_project();
+        if let Some(departure) = self.after_saving.take() {
+            self.depart(departure);
+        }
+    }
+
+    /// Saves to the current file, or asks for one.
+    fn save(&mut self) {
+        match self.project.clone() {
+            Some(path) => self.save_to(path),
+            None => self.ask_where_to_save(),
+        }
+    }
+
+    /// Leaves the current level, asking first if there are unsaved changes.
+    fn leave(&mut self, departure: Departure) {
+        if self.document.is_modified() {
+            self.confirming = Some(departure);
+        } else {
+            self.depart(departure);
+        }
+    }
+
+    /// Leaves the current level without asking.
+    fn depart(&mut self, departure: Departure) {
+        match departure {
+            Departure::New => {
+                let level = Level::room(self.texts.get("untitled"), NEW_ROOM);
+                self.replace(Document::new(level), None);
+            }
+            Departure::Open => self.ask(|dialog| dialog.pick_file().map(Picked::Open)),
+            Departure::Quit => {
+                self.quitting = true;
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    // ----- File dialogs -----
+
+    /// Opens a file dialog in another thread, so the window keeps responding.
+    fn ask(&mut self, pick: impl FnOnce(rfd::FileDialog) -> Option<Picked> + Send + 'static) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let mut dialog = rfd::FileDialog::new().add_filter("Super GLaDOS Maker", &[EXTENSION]);
+        if let Some(folder) = self.project.as_deref().and_then(Path::parent) {
+            dialog = dialog.set_directory(folder);
+        }
+        let (sender, receiver) = mpsc::channel();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            if let Some(picked) = pick(dialog) {
+                // Fails only if the program is closing.
+                let _ = sender.send(picked);
+            }
+            // The end of the channel tells that nothing was chosen.
+            drop(sender);
+            ctx.request_repaint();
+        });
+        self.dialog = Some(receiver);
+    }
+
+    /// Asks for the file of a level that has none.
+    fn ask_where_to_save(&mut self) {
+        let name = file_name(&self.document.level().name);
+        self.ask(move |dialog| dialog.set_file_name(name).save_file().map(Picked::Save));
+    }
+
+    /// Takes the answer of the file dialog, if there is one.
+    fn poll_dialog(&mut self) {
+        let Some(dialog) = &self.dialog else { return };
+        let picked = match dialog.try_recv() {
+            Ok(picked) => picked,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.dialog = None;
+                self.after_saving = None;
+                return;
+            }
+        };
+        self.dialog = None;
+        match picked {
+            Picked::Open(path) => self.open(path),
+            Picked::Save(path) => self.save_to(path),
+            Picked::PortalFolder(path) => {
+                self.settings.portal_folder = Some(path);
+                self.save_settings();
+                self.notice = None;
+                self.install = find_portal(&self.settings);
+                self.load_materials();
+            }
+        }
+    }
+
+    /// Writes the settings to disk.
+    fn save_settings(&mut self) {
+        if let Some(folder) = &self.data
+            && let Err(error) = self.settings.save(folder)
+        {
+            self.complain("error-settings", error.to_string());
+        }
+    }
+
+    // ----- Actions -----
+
+    /// Tells whether an action makes sense now.
+    fn is_available(&self, action: Action) -> bool {
+        let selection = self.viewport.selection();
+        match action {
+            Action::Undo => self.document.can_undo(),
+            Action::Redo => self.document.can_redo(),
+            Action::Push | Action::Pull | Action::Paint(_) | Action::TogglePaint => {
+                !selection.is_empty()
+            }
+            Action::PlaceStart => self.selected_floor().is_some(),
+            Action::TurnStart => self.document.level().player_start.is_some(),
+            Action::Play => self.problems.is_empty() && self.job.is_none(),
+            _ => true,
+        }
+    }
+
+    /// Cell above the only selected face, if that face is a floor.
+    fn selected_floor(&self) -> Option<Cell> {
+        let selection = self.viewport.selection();
+        selection
+            .first()
+            .filter(|face| selection.len() == 1 && face.side == Side::Down)
+            .map(|face| face.cell)
+    }
+
+    /// Does what the user asked for.
+    fn run(&mut self, action: Action) {
+        self.commit_name();
+        if !self.is_available(action) {
+            return;
+        }
+        match action {
+            Action::New => self.leave(Departure::New),
+            Action::Open => self.leave(Departure::Open),
+            Action::Quit => self.leave(Departure::Quit),
+            Action::Save => self.save(),
+            Action::SaveAs => self.ask_where_to_save(),
+            Action::Undo => {
+                self.document.undo();
+                self.changed();
+            }
+            Action::Redo => {
+                self.document.redo();
+                self.changed();
+            }
+            Action::Escape => self.viewport.escape(self.document.level()),
+            Action::Frame => self.viewport.frame(self.document.level()),
+            Action::Push => self.move_selection(1),
+            Action::Pull => self.move_selection(-1),
+            Action::Paint(surface) => self.paint(surface),
+            Action::TogglePaint => {
+                let level = self.document.level();
+                let any_portal = self
+                    .viewport
+                    .selection()
+                    .iter()
+                    .any(|face| level.surface(*face) == Surface::Portal);
+                self.paint(if any_portal {
+                    Surface::NoPortal
+                } else {
+                    Surface::Portal
+                });
+            }
+            Action::PlaceStart => {
+                if let Some(cell) = self.selected_floor() {
+                    self.edit(|level| {
+                        let facing = level.player_start.map(|s| s.facing).unwrap_or_default();
+                        level.player_start = Some(PlayerStart { cell, facing });
+                    });
+                }
+            }
+            Action::TurnStart => self.edit(|level| {
+                if let Some(start) = &mut level.player_start {
+                    start.facing = start.facing.turned_left();
+                }
+            }),
+            Action::Play => self.play(),
+            Action::ChooseFolder => {
+                self.ask(|dialog| dialog.pick_folder().map(Picked::PortalFolder));
+            }
+            Action::Language(language) => {
+                self.texts = Texts::new(language);
+                self.settings.language = Some(language);
+                self.save_settings();
+            }
+            Action::FullQuality(full) => {
+                self.settings.full_quality = full;
+                self.save_settings();
+            }
+        }
+    }
+
+    /// Pushes or pulls the selected faces by one block.
+    fn move_selection(&mut self, steps: i32) {
+        let faces = self.viewport.selection().clone();
+        let mut moved = faces.clone();
+        self.edit(|level| (moved, _) = level.move_faces(&faces, steps));
+        self.viewport.select(moved);
+    }
+
+    /// Changes the surface of the selected faces.
+    fn paint(&mut self, surface: Surface) {
+        let faces = self.viewport.selection().clone();
+        self.edit(|level| {
+            for face in faces {
+                level.set_surface(face, surface);
+            }
+        });
+    }
+
+    /// Applies the name field to the level.
+    fn commit_name(&mut self) {
+        let name = self.name.trim().to_owned();
+        if name.is_empty() {
+            self.name.clone_from(&self.document.level().name);
+        } else {
+            self.edit(|level| level.name = name);
+        }
+    }
+
+    /// Compiles the level and opens the game.
+    fn play(&mut self) {
+        let install = match &self.install {
+            Ok(install) => install.clone(),
+            Err(error) => {
+                self.notice = Some(messages::install(&self.texts, error));
+                return;
+            }
+        };
+        // The button is disabled while there are problems, so this only fails
+        // if the two checks ever disagree. Then the list shows why.
+        let vmf = match sgm_vmf::export(self.document.level()) {
+            Ok(vmf) => vmf,
+            Err(error) => {
+                self.problems = error.0;
+                return;
+            }
+        };
+        let request = Request {
+            vmf,
+            map: MapName::from_level(&self.document.level().name),
+            install,
+            data: self.data.clone().unwrap_or_else(std::env::temp_dir),
+            profile: if self.settings.full_quality {
+                Profile::Final
+            } else {
+                Profile::Fast
+            },
+            launch: self.launch_game,
+        };
+        self.job = Some(Job::start(request, &self.ctx));
+    }
+
+    // ----- Window -----
+
+    /// Tells whether a dialog is covering the window.
+    fn is_blocked(&self) -> bool {
+        self.job.is_some() || self.confirming.is_some() || !self.recovered.is_empty()
+    }
+
+    /// Finds the action of the keys that were pressed.
+    fn shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        if self.is_blocked() {
+            return None;
+        }
+        let typing = ctx.text_edit_focused();
+        let edit: &[_] = if typing { &[] } else { &EDIT_SHORTCUTS };
+        ctx.input_mut(|input| {
+            GLOBAL_SHORTCUTS
+                .iter()
+                .chain(edit)
+                .find(|(shortcut, _)| input.consume_shortcut(shortcut))
+                .map(|(_, action)| *action)
+        })
+    }
+
+    /// Menu item or button for an action, with its shortcut.
+    fn button(&self, ui: &mut egui::Ui, text: &str, action: Action) -> Option<Action> {
+        let mut button = egui::Button::new(self.texts.get(text));
+        let shortcut = GLOBAL_SHORTCUTS
+            .iter()
+            .chain(&EDIT_SHORTCUTS)
+            .find(|(_, other)| *other == action)
+            .map(|(shortcut, _)| ui.format_shortcut(shortcut));
+        let in_menu = egui::containers::menu::is_in_menu(ui);
+        if let Some(shortcut) = shortcut.as_ref().filter(|_| in_menu) {
+            button = button.shortcut_text(shortcut);
+        }
+        let mut response = ui.add_enabled(self.is_available(action), button);
+        if !in_menu {
+            let hint = match action {
+                Action::Push => Some("hint-push"),
+                Action::Pull => Some("hint-pull"),
+                Action::Paint(Surface::Portal) => Some("hint-portal-surface"),
+                Action::Paint(Surface::NoPortal) => Some("hint-no-portal-surface"),
+                Action::PlaceStart => Some("hint-place-start"),
+                Action::Play => Some("hint-play"),
+                _ => None,
+            };
+            let hint: Vec<_> = hint.map(|id| self.texts.get(id)).into_iter().collect();
+            let lines = [hint, shortcut.into_iter().collect()].concat();
+            if !lines.is_empty() {
+                let lines = lines.join("\n");
+                response = response
+                    .on_hover_text(&lines)
+                    .on_disabled_hover_text(&lines);
+            }
+        }
+        response.clicked().then_some(action)
+    }
+
+    /// Menus at the top of the window.
+    fn menus(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut chosen = None;
+        let mut section = |ui: &mut egui::Ui, title: &str, items: &[(&str, Action)]| {
+            ui.menu_button(self.texts.get(title), |ui| {
+                for (text, action) in items {
+                    chosen = chosen.or(self.button(ui, text, *action));
+                }
+            });
+        };
+        section(
+            ui,
+            "menu-file",
+            &[
+                ("action-new", Action::New),
+                ("action-open", Action::Open),
+                ("action-save", Action::Save),
+                ("action-save-as", Action::SaveAs),
+                ("action-quit", Action::Quit),
+            ],
+        );
+        section(
+            ui,
+            "menu-edit",
+            &[
+                ("action-undo", Action::Undo),
+                ("action-redo", Action::Redo),
+                ("action-clear-selection", Action::Escape),
+                ("action-turn-start", Action::TurnStart),
+            ],
+        );
+        section(ui, "menu-view", &[("action-frame", Action::Frame)]);
+        ui.menu_button(self.texts.get("menu-settings"), |ui| {
+            ui.menu_button(self.texts.get("language"), |ui| {
+                for language in Language::ALL {
+                    let current = language == self.texts.language();
+                    if ui.radio(current, language.name()).clicked() {
+                        chosen = Some(Action::Language(language));
+                    }
+                }
+            });
+            ui.menu_button(self.texts.get("quality"), |ui| {
+                for (text, full) in [("quality-fast", false), ("quality-final", true)] {
+                    let current = self.settings.full_quality == full;
+                    if ui.radio(current, self.texts.get(text)).clicked() {
+                        chosen = Some(Action::FullQuality(full));
+                    }
+                }
+            });
+            chosen = chosen.or(self.button(ui, "action-portal-folder", Action::ChooseFolder));
+        });
+        chosen
+    }
+
+    /// Row of tools below the menus.
+    fn tools(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut chosen = None;
+        let groups: [&[(&str, Action)]; 4] = [
+            &[("action-undo", Action::Undo), ("action-redo", Action::Redo)],
+            &[("action-push", Action::Push), ("action-pull", Action::Pull)],
+            &[
+                ("action-portal-surface", Action::Paint(Surface::Portal)),
+                ("action-no-portal-surface", Action::Paint(Surface::NoPortal)),
+            ],
+            &[
+                ("action-place-start", Action::PlaceStart),
+                ("action-turn-start", Action::TurnStart),
+            ],
+        ];
+        for group in groups {
+            for (text, action) in group {
+                chosen = chosen.or(self.button(ui, text, *action));
+            }
+            ui.separator();
+        }
+        chosen.or(self.button(ui, "action-play", Action::Play))
+    }
+
+    /// Panel with information about the level.
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
+        let texts = &self.texts;
+        ui.add_space(6.0);
+        ui.heading(texts.get("panel-level"));
+        let label = ui.label(texts.get("level-name"));
+        let field = ui
+            .text_edit_singleline(&mut self.name)
+            .labelled_by(label.id);
+        let cells = self.document.level().open_cells().len();
+        ui.weak(texts.with("level-size", "cells", cells));
+
+        ui.add_space(10.0);
+        ui.heading(texts.get("panel-selection"));
+        ui.label(match self.viewport.selection().len() {
+            0 => texts.get("selection-none"),
+            faces => texts.with("selection-count", "faces", faces),
+        });
+
+        ui.add_space(10.0);
+        ui.heading(texts.get("panel-problems"));
+        if self.problems.is_empty() {
+            ui.label(texts.get("problems-none"));
+        }
+        for problem in &self.problems {
+            let text = egui::RichText::new(messages::problem(texts, *problem))
+                .color(ui.visuals().warn_fg_color);
+            match problem {
+                // Clicking shows where the problem is.
+                Problem::OutOfBounds(cell)
+                | Problem::PlayerStartInSolid(cell)
+                | Problem::PlayerStartWithoutFloor(cell)
+                | Problem::Unreachable(cell) => {
+                    if ui.link(text).clicked() {
+                        self.viewport.look_at(*cell);
+                    }
+                }
+                Problem::Empty | Problem::MissingPlayerStart => {
+                    ui.label(text);
+                }
+            }
+        }
+
+        ui.add_space(10.0);
+        ui.heading(texts.get("panel-controls"));
+        for id in [
+            "control-select",
+            "control-add",
+            "control-wall",
+            "control-move",
+            "control-orbit",
+            "control-pan",
+            "control-zoom",
+        ] {
+            ui.label(texts.get(id));
+        }
+        ui.add_space(10.0);
+        ui.weak(texts.get("disclaimer"));
+        if field.lost_focus() {
+            self.commit_name();
+        }
+    }
+
+    /// Question about unsaved changes.
+    fn show_confirmation(&mut self, ctx: &egui::Context) {
+        let Some(departure) = self.confirming else {
+            return;
+        };
+        let texts = &self.texts;
+        let name = self.document.level().name.as_str();
+        let mut save = false;
+        let mut discard = false;
+        let mut cancel = false;
+        let response = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(texts.get("confirm-title"));
+            ui.label(texts.with("confirm-text", "name", name));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                save = ui.button(texts.get("confirm-save")).clicked();
+                discard = ui.button(texts.get("confirm-discard")).clicked();
+                cancel = ui.button(texts.get("cancel")).clicked();
+            });
+        });
+        if save {
+            self.confirming = None;
+            self.after_saving = Some(departure);
+            self.save();
+        } else if discard {
+            self.confirming = None;
+            self.depart(departure);
+        } else if cancel || response.should_close() {
+            self.confirming = None;
+        }
+    }
+
+    /// Offer to bring back work lost in a crash.
+    fn show_recovery(&mut self, ctx: &egui::Context) {
+        let Some(found) = self.recovered.first() else {
+            return;
+        };
+        let texts = &self.texts;
+        let mut accept = false;
+        let mut discard = false;
+        egui::Modal::new(egui::Id::unique("recover")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(texts.get("recover-title"));
+            ui.label(texts.with("recover-text", "name", found.level.name.as_str()));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                accept = ui.button(texts.get("recover-accept")).clicked();
+                discard = ui.button(texts.get("recover-discard")).clicked();
+            });
+        });
+        if discard {
+            self.recovered.remove(0).discard();
+        } else if accept {
+            let found = self.recovered.remove(0);
+            let document = Document::unsaved(found.level.clone());
+            self.replace(document, found.project.clone());
+            // The old copy goes away only after a new one exists.
+            if let Some(autosave) = &mut self.autosave {
+                match autosave.copy(self.document.level(), self.revision) {
+                    Ok(()) => found.discard(),
+                    Err(error) => {
+                        let reason = messages::project(&self.texts, &error);
+                        self.complain("error-autosave", reason);
+                    }
+                }
+            }
+            // Other sessions stay on disk and are offered the next time.
+            self.recovered.clear();
+        }
+    }
+
+    /// Keeps the title of the window up to date.
+    fn update_title(&mut self, ctx: &egui::Context) {
+        let title = format!(
+            "{}{} - {}",
+            self.document.level().name,
+            if self.document.is_modified() { "*" } else { "" },
+            self.texts.get("app-title"),
+        );
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    /// Makes the automatic copy when it is time.
+    fn update_autosave(&mut self, ctx: &egui::Context) {
+        if !self.document.is_modified() {
+            return;
+        }
+        if let Some(autosave) = &mut self.autosave
+            && let Err(error) = autosave.update(self.document.level(), self.revision)
+        {
+            let reason = messages::project(&self.texts, &error);
+            self.complain("error-autosave", reason);
+        }
+        // The window only redraws when something happens, so it must be woken
+        // up for the next copy.
+        ctx.request_repaint_after(INTERVAL);
+    }
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_dialog();
+        if ctx.input(|input| input.viewport().close_requested())
+            && !self.quitting
+            && self.document.is_modified()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.confirming = Some(Departure::Quit);
+        }
+        self.update_autosave(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let mut action = self.shortcut(&ctx);
+        egui::Panel::top("tools").show(ui, |ui| {
+            let chosen = egui::MenuBar::new().ui(ui, |ui| self.menus(ui)).inner;
+            action = action.or(chosen);
+            let chosen = ui.horizontal_wrapped(|ui| self.tools(ui)).inner;
+            action = action.or(chosen);
+            ui.add_space(4.0);
+            if let Some(notice) = self.notice.clone() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(ui.visuals().error_fg_color, notice);
+                    if ui.small_button(self.texts.get("close")).clicked() {
+                        self.notice = None;
+                    }
+                });
+            }
+        });
+        egui::Panel::right("information")
+            .default_size(270.0)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+            });
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            if self.viewport.show(ui, &mut self.document) {
+                self.changed();
+            }
+        });
+        if let Some(action) = action {
+            self.run(action);
+        }
+
+        self.show_recovery(&ctx);
+        self.show_confirmation(&ctx);
+        if let Some(job) = &mut self.job
+            && !job.show(&ctx, &self.texts)
+        {
+            self.job = None;
+        }
+        self.update_title(&ctx);
+    }
+}
+
+/// Finds Portal where the settings say, or through Steam.
+fn find_portal(settings: &Settings) -> Result<PortalInstall, InstallError> {
+    match &settings.portal_folder {
+        Some(folder) => PortalInstall::at(folder),
+        None => PortalInstall::detect(),
+    }
+}
+
+/// Reads the textures in the order the renderer expects.
+fn read_materials(install: &PortalInstall) -> Result<[Image; MATERIAL_COUNT], AssetError> {
+    let files = GameFiles::open(install.root())?;
+    let mut images = Vec::with_capacity(MATERIAL_COUNT);
+    for (surface, side) in sgm_vmf::SURFACE_MATERIALS {
+        images.push(files.texture(sgm_vmf::material_name(surface, side))?);
+    }
+    // The two lists have the same length, so this conversion cannot fail.
+    images
+        .try_into()
+        .map_err(|_| AssetError::Unsupported(String::new()))
+}
+
+/// Adds the extension of our projects if the user did not type it.
+fn with_extension(path: PathBuf) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if name.to_lowercase().ends_with(&format!(".{EXTENSION}")) {
+        return path;
+    }
+    // Avoids "level.json.sgm.json" when the dialog adds half of it.
+    let base = name.strip_suffix(".json").unwrap_or(&name);
+    let base = base.strip_suffix(".sgm").unwrap_or(base);
+    path.with_file_name(format!("{base}.{EXTENSION}"))
+}
+
+/// Suggests a file name for a level, without characters systems refuse.
+fn file_name(level: &str) -> String {
+    let name: String = level
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let path = Path::new(&name);
+    let base = path.file_name().unwrap_or(OsStr::new("level"));
+    format!("{}.{EXTENSION}", base.to_string_lossy())
+}
+
+#[cfg(test)]
+mod tests;

@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use sgm_level::{
-    Cell, Connection, Document, Element, ElementKind, Face, Facing, Level, Line, MAX_COORDINATE,
-    Side,
+    Cell, Connection, Document, Element, ElementKind, Face, Level, Line, MAX_COORDINATE,
 };
 use sgm_render::glam::{Vec2, Vec3};
 use sgm_render::{Camera, ColorVertex, Ray, Renderer};
@@ -26,8 +25,17 @@ const FIT_COLORS: [[f32; 4]; 2] = [[0.1, 1.0, 0.25, 0.45], [1.0, 0.05, 0.05, 0.4
 /// Color of the player: orange, like the jumpsuit of the test subject.
 const PLAYER_COLOR: [f32; 4] = [0.95, 0.42, 0.08, 1.0];
 
+/// Colors of the blue and the orange portals.
+const PORTAL_COLORS: [[f32; 3]; 2] = [[0.2, 0.55, 1.0], [1.0, 0.5, 0.05]];
+
 /// Color of the elements while the models of the game are not available.
 const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
+
+/// Color of an emancipation grid.
+const GRID_COLOR: [f32; 4] = [0.45, 0.8, 1.0, 0.3];
+
+/// Color of the pillars of the lifts.
+const PILLAR_COLOR: [f32; 4] = [0.33, 0.35, 0.38, 1.0];
 
 /// Colors of the lines of lights: blue, as in the game before the button is
 /// pressed, and orange for the ones of the selected element.
@@ -184,12 +192,23 @@ impl Viewport {
         self.faces = level.faces().collect();
         self.lights = level.lights();
         if let Some(screen) = &mut self.screen {
-            // An elevator or a dropper opens a hole in its face.
+            // These open a hole in their face.
+            let holed = |face: Face| {
+                matches!(
+                    level.element(face).map(|element| element.kind),
+                    Some(
+                        ElementKind::Entrance
+                            | ElementKind::Exit
+                            | ElementKind::CubeDropper
+                            | ElementKind::BallCatcher
+                    )
+                )
+            };
             let whole: Vec<Face> = self
                 .faces
                 .iter()
                 .copied()
-                .filter(|face| face.side == Side::Down || level.element(*face).is_none())
+                .filter(|face| !holed(*face))
                 .collect();
             let mut vertices = sgm_render::surfaces(level, &whole);
             if let Some(library) = &self.library {
@@ -281,11 +300,10 @@ impl Viewport {
         if let Some(kind) = response.dnd_release_payload::<ElementKind>()
             && let Some((face, true)) = landing(self, *kind)
         {
-            let element = Element::new(*kind, Facing::East);
             self.landing = None;
             self.selection = [face].into();
             let changed = document.edit(|level| {
-                level.place(face, element);
+                level.place(face, level.suited(face, *kind));
             });
             if changed {
                 self.refresh(document.level());
@@ -588,6 +606,19 @@ impl Viewport {
             }
             screen.draw(&painter, rect, &self.camera, &overlay);
         }
+        // Elements in rooms with nothing but portals between them have no line of
+        // lights, not even in the game.
+        for Connection { from, to } in level.connections() {
+            if !self.lights.contains_key(&Connection { from, to })
+                && let Some(start) = self.project(rect, sgm_render::center(from))
+                && let Some(end) = self.project(rect, sgm_render::center(to))
+            {
+                let selected = self.selection.contains(&from) || self.selection.contains(&to);
+                let [r, g, b, _] = LIGHT_COLORS[usize::from(selected)];
+                let stroke = Stroke::new(2.0, egui::Rgba::from_rgb(r, g, b));
+                painter.extend(egui::Shape::dashed_line(&[start, end], stroke, 8.0, 6.0));
+            }
+        }
         if let Some(from) = self.connecting
             && let Some(from) = self.project(rect, sgm_render::center(from))
             && let Some(to) = ui.input(|input| input.pointer.hover_pos())
@@ -680,11 +711,45 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
     }
 }
 
-/// Draws what has no model: the player, and every other element if the models
-/// of the game are not available.
+/// Draws what has no model: the player, the portals, the field of the emancipation
+/// grids, the beams and the glass of the platforms, and every other element if the models of the game are not available.
 fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     for (face, element) in level.elements() {
+        if element.kind == ElementKind::EmancipationGrid {
+            for cell in level.grid(face, element.facing).unwrap_or_default() {
+                let corners = sgm_render::element_box(Face { cell, ..face }, element);
+                vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
+            }
+            continue;
+        }
+        if element.kind.is_portal() {
+            let color = PORTAL_COLORS[usize::from(element.kind == ElementKind::OrangePortal)];
+            vertices.extend(sgm_render::portal(face, element.facing, color));
+            continue;
+        }
+        if element.kind == ElementKind::Platform {
+            // The beam it follows, and the glass inside the frame.
+            let ends = [face, level.across_from(face)].map(sgm_render::center);
+            let [a, b] = ends.map(|end| end + Vec3::Z * 0.3);
+            let half = Vec3::splat(0.015);
+            let beam = [a.min(b) - half, a.max(b) + half];
+            let [_, top] = sgm_render::element_box(face, element);
+            let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
+            for corners in [beam, glass] {
+                vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
+            }
+        }
+        if element.kind == ElementKind::Lift {
+            let [_, top] = sgm_render::element_box(face, element);
+            let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
+            vertices.extend(sgm_render::solid_box(glass, GRID_COLOR));
+            let foot = sgm_render::center(face);
+            let half = Vec3::new(0.125, 0.125, 0.0);
+            let height = Vec3::Z * (top.z - foot.z - 0.08);
+            let pillar = [foot - half, foot + half + height];
+            vertices.extend(sgm_render::solid_box(pillar, PILLAR_COLOR));
+        }
         let is_player = element.kind == ElementKind::Start;
         if has_models && !is_player {
             continue;

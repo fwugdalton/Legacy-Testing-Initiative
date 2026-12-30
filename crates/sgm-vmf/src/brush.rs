@@ -162,7 +162,7 @@ fn shell(level: &Level) -> BTreeMap<Cell, SideSurfaces> {
             )
         })
         .chain(level.elements().flat_map(|(face, element)| {
-            let (taken, support) = element.kind.footprint(face);
+            let (taken, support) = element.footprint(face);
             taken.into_iter().chain(support)
         }))
         .filter(|cell| !level.is_open(*cell))

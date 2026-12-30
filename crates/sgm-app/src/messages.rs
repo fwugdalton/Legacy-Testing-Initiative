@@ -14,7 +14,11 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::MissingStart => "problem-missing-start",
         Problem::MissingExit => "problem-missing-exit",
         Problem::Misplaced(_, kind) => fit(kind),
+        Problem::Unconnected(_, ElementKind::BallCatcher) => "problem-unconnected-catcher",
         Problem::Unconnected(..) => "problem-unconnected",
+        Problem::TooFewLaunchers => "problem-too-few-launchers",
+        Problem::TooManyOpenPortals => "problem-too-many-open-portals",
+        Problem::UnpairedPortal(..) => "problem-unpaired-portal",
         Problem::TooManyLights => "problem-too-many-lights",
         Problem::Unreachable(_) => "problem-unreachable",
     })
@@ -28,11 +32,20 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::Exit => "element-exit",
         ElementKind::Door => "element-door",
         ElementKind::FloorButton => "element-floor-button",
+        ElementKind::PedestalButton => "element-pedestal-button",
         ElementKind::Cube => "element-cube",
         ElementKind::CompanionCube => "element-companion-cube",
         ElementKind::CubeDropper => "element-cube-dropper",
         ElementKind::BlueGunPedestal => "element-blue-gun-pedestal",
         ElementKind::FullGunPedestal => "element-full-gun-pedestal",
+        ElementKind::EmancipationGrid => "element-emancipation-grid",
+        ElementKind::BallLauncher => "element-ball-launcher",
+        ElementKind::BallCatcher => "element-ball-catcher",
+        ElementKind::Stairs => "element-stairs",
+        ElementKind::BluePortal => "element-blue-portal",
+        ElementKind::OrangePortal => "element-orange-portal",
+        ElementKind::Platform => "element-platform",
+        ElementKind::Lift => "element-lift",
     }
 }
 
@@ -43,6 +56,13 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::Exit => "fit-exit",
         ElementKind::Door => "fit-door",
         ElementKind::CubeDropper => "fit-cube-dropper",
+        ElementKind::EmancipationGrid => "fit-emancipation-grid",
+        ElementKind::BallLauncher => "fit-ball-launcher",
+        ElementKind::BallCatcher => "fit-ball-catcher",
+        ElementKind::Stairs => "fit-stairs",
+        ElementKind::BluePortal | ElementKind::OrangePortal => "fit-portal",
+        ElementKind::Platform => "fit-platform",
+        ElementKind::Lift => "fit-lift",
         _ => "fit-floor",
     }
 }

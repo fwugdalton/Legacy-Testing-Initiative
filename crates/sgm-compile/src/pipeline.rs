@@ -63,7 +63,9 @@ impl Tool {
         match (self, profile) {
             (Self::Vbsp, _) | (Self::Vvis, Profile::Final) => &[],
             (Self::Vvis, Profile::Fast) => &["-fast"],
-            (Self::Vrad, Profile::Fast) => &["-both", "-fast"],
+            // Not `-fast`, which gives lights that turn on and off the brightness
+            // of the other ones.
+            (Self::Vrad, Profile::Fast) => &["-both", "-noextra"],
             (Self::Vrad, Profile::Final) => {
                 &["-both", "-final", "-StaticPropLighting", "-StaticPropPolys"]
             }

@@ -23,13 +23,19 @@ impl ElementKind {
     /// Tells whether the element can give orders to others.
     #[must_use]
     pub const fn is_activator(self) -> bool {
-        matches!(self, Self::FloorButton)
+        matches!(
+            self,
+            Self::FloorButton | Self::PedestalButton | Self::BallCatcher
+        )
     }
 
     /// Tells whether the element can obey a button.
     #[must_use]
     pub const fn is_target(self) -> bool {
-        matches!(self, Self::Door | Self::Exit)
+        matches!(
+            self,
+            Self::Door | Self::Exit | Self::Stairs | Self::Platform | Self::Lift
+        ) || self.is_portal()
     }
 }
 

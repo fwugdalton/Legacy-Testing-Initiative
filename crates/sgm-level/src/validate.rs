@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use crate::element::ElementKind;
+use crate::element::{ElementKind, StartingGun};
 use crate::grid::{Cell, Side};
 use crate::level::{Face, Level};
 
@@ -24,6 +24,13 @@ pub enum Problem {
     MissingExit,
     /// The button does nothing.
     Unconnected(Face, ElementKind),
+    /// There are more catchers than launchers. Each launcher only fills one.
+    TooFewLaunchers,
+    /// Several portals of one color are open from the start, but the game links
+    /// only one of them.
+    TooManyOpenPortals,
+    /// Nothing can open the portal of the other color, so this one leads nowhere.
+    UnpairedPortal(Face, ElementKind),
     /// The connections need more lights than the engine supports.
     TooManyLights,
     /// The element does not fit where it is.
@@ -37,7 +44,14 @@ impl Problem {
     /// Tells whether the level cannot be compiled because of this.
     #[must_use]
     pub const fn is_blocking(self) -> bool {
-        !matches!(self, Self::MissingExit | Self::Unconnected(..))
+        !matches!(
+            self,
+            Self::MissingExit
+                | Self::Unconnected(..)
+                | Self::TooFewLaunchers
+                | Self::TooManyOpenPortals
+                | Self::UnpairedPortal(..)
+        )
     }
 }
 
@@ -63,13 +77,16 @@ impl Level {
             element.kind.is_activator() && self.connected(*face).next().is_none()
         });
         problems.extend(idle.map(|(face, element)| Problem::Unconnected(face, element.kind)));
-        if self
-            .lights()
-            .values()
-            .map(|line| line.lights.len())
-            .sum::<usize>()
-            > MAX_LIGHTS
-        {
+        let count = |kind| self.elements().filter(|(_, e)| e.kind == kind).count();
+        let catchers = count(ElementKind::BallCatcher);
+        if catchers > count(ElementKind::BallLauncher) {
+            problems.push(Problem::TooFewLaunchers);
+        }
+        self.check_portals(&mut problems);
+        let lights = self.lights();
+        let lights = lights.values().map(|line| line.lights.len());
+        // Every catcher shines on the wall across from it.
+        if lights.sum::<usize>() + catchers > MAX_LIGHTS {
             problems.push(Problem::TooManyLights);
         }
         let has_exit = self.elements().any(|(_, e)| e.kind == ElementKind::Exit);
@@ -90,6 +107,12 @@ impl Level {
         // the map, so they must be reported instead of silently dropped.
         let mut visited = BTreeSet::new();
         self.flood(start, &mut visited);
+        // A portal is a way in too.
+        for (face, _) in self.elements().filter(|(_, e)| e.kind.is_portal()) {
+            if self.is_open(face.cell) {
+                self.flood(face.cell, &mut visited);
+            }
+        }
         for cell in self.open_cells() {
             if !visited.contains(&cell) {
                 problems.push(Problem::Unreachable(cell));
@@ -97,6 +120,29 @@ impl Level {
             }
         }
         problems
+    }
+
+    /// Finds the fixed portals that cannot work.
+    fn check_portals(&self, problems: &mut Vec<Problem>) {
+        let has = |kind| self.elements().any(|(_, e)| e.kind == kind);
+        let full = self.starting_gun == StartingGun::Full || has(ElementKind::FullGunPedestal);
+        let blue =
+            full || self.starting_gun == StartingGun::Blue || has(ElementKind::BlueGunPedestal);
+        for (kind, other, fired) in [
+            (ElementKind::BluePortal, ElementKind::OrangePortal, full),
+            (ElementKind::OrangePortal, ElementKind::BluePortal, blue),
+        ] {
+            let faces = self.elements().filter(|(_, e)| e.kind == kind);
+            let faces: Vec<_> = faces.map(|(face, _)| face).collect();
+            let open = |face: &&Face| self.connected(**face).next().is_none();
+            if faces.iter().filter(open).count() > 1 {
+                problems.push(Problem::TooManyOpenPortals);
+            }
+            if !fired && !has(other) {
+                let alone = faces.into_iter();
+                problems.extend(alone.map(|face| Problem::UnpairedPortal(face, kind)));
+            }
+        }
     }
 
     /// Adds to `visited` every open cell connected to `from`.
@@ -139,6 +185,46 @@ mod tests {
                 .validate()
                 .contains(&Problem::Misplaced(wall, ElementKind::Exit))
         );
+    }
+
+    #[test]
+    fn every_catcher_needs_a_launcher() {
+        let mut level = Level::room("test", [4, 4, 2]);
+        for (y, kind) in [
+            (0, ElementKind::BallCatcher),
+            (2, ElementKind::BallLauncher),
+        ] {
+            let wall = Face {
+                cell: Cell::new(3, y, 0),
+                side: Side::East,
+            };
+            assert!(level.place(wall, Element::new(kind, Facing::East)));
+            let missing = level.validate().contains(&Problem::TooFewLaunchers);
+            assert_eq!(missing, kind == ElementKind::BallCatcher);
+        }
+        assert!(!Problem::TooFewLaunchers.is_blocking());
+    }
+
+    #[test]
+    fn portals_need_another_one_and_lead_to_other_rooms() {
+        let mut level = Level::room("test", [4, 4, 2]);
+        level.open_cell(Cell::new(9, 0, 0));
+        let face = |x, y| Face {
+            cell: Cell::new(x, y, 0),
+            side: Side::South,
+        };
+        let mut place = |x, kind| {
+            assert!(level.place(face(x, 0), Element::new(kind, Facing::East)));
+            level.validate()
+        };
+        // The room on the other side can be reached now.
+        let alone = Problem::UnpairedPortal(face(9, 0), ElementKind::OrangePortal);
+        let exit = Problem::MissingExit;
+        assert_eq!(place(9, ElementKind::OrangePortal), [alone, exit]);
+        assert_eq!(place(0, ElementKind::BluePortal), [exit]);
+        let both = Problem::TooManyOpenPortals;
+        assert_eq!(place(2, ElementKind::BluePortal), [both, exit]);
+        assert!(!both.is_blocking() && !alone.is_blocking());
     }
 
     #[test]

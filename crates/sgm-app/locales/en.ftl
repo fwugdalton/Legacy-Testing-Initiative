@@ -59,9 +59,28 @@ connection-count = { $count ->
     [one] { $count } connection
    *[other] { $count } connections
 }
-door-open = Without buttons, it is open from the start.
-door-all = Opens while all its buttons are down.
+door-open = Without buttons or catchers, it is open from the start.
+door-all = Opens while all its buttons and catchers are active.
+stairs-up = Without buttons or catchers, they are always up.
+stairs-all = They rise while all their buttons and catchers are active.
+portal-open = Without buttons or catchers, it is open from the start.
+portal-all = Opens while all its buttons and catchers are active, and closes the other fixed portals of its color.
+platform-always = Without buttons or catchers, it never stops going back and forth.
+platform-all = Moves while all its buttons and catchers are active, and stops where it is when they are not.
+lift-step = Without buttons or catchers, it goes up when somebody steps on it, and down 3 seconds after they leave.
+lift-all = Rises while all its buttons and catchers are active.
+lift-height = Height it goes up
+lift-blocks = { $blocks ->
+    [one] { $blocks } block
+   *[other] { $blocks } blocks
+}
 connect-hint = Click one of the green elements to connect or disconnect it. Esc cancels.
+button-time = Time it stays down
+button-forever = Forever
+button-seconds = { $seconds ->
+    [one] { $seconds } second
+   *[other] { $seconds } seconds
+}
 panel-elements = Elements
 elements-hint = Drag an element into the room, or select a face and click the element.
 element-start = Start
@@ -69,15 +88,31 @@ element-entrance = Entrance elevator
 element-exit = Exit
 element-door = Door
 element-floor-button = Floor button
+element-pedestal-button = Pedestal button
 element-cube = Storage cube
 element-companion-cube = Companion Cube
 element-cube-dropper = Cube dropper
 element-blue-gun-pedestal = Pedestal: blue portal
 element-full-gun-pedestal = Pedestal: both portals
+element-emancipation-grid = Emancipation grid
+element-ball-launcher = High energy pellet launcher
+element-ball-catcher = High energy pellet catcher
+element-stairs = Rising stairs
+element-blue-portal = Fixed portal: blue
+element-orange-portal = Fixed portal: orange
+element-platform = Moving platform
+element-lift = Lift
 fit-entrance = The entrance elevator needs a wall with floor in front, and solid blocks behind it: 3 wide, 3 deep and 2 high, plus the floor.
 fit-exit = The exit needs a wall with floor in front, and solid blocks behind it: 3 wide, 4 deep and 3 high, plus the floor.
 fit-door = The door needs a corridor one block wide and one block high.
 fit-cube-dropper = The cube dropper needs a ceiling with two solid blocks above it.
+fit-emancipation-grid = The emancipation grid needs walls on both sides, at most 8 blocks apart, and nothing else in its way. R turns it.
+fit-ball-launcher = The launcher needs a free face of a wall, a floor or a ceiling.
+fit-ball-catcher = The catcher needs a free face with a solid block behind.
+fit-stairs = The stairs need two free blocks of floor in a row, solid ground below them and one free block above.
+fit-portal = The portal needs a free face that accepts portals.
+fit-platform = The platform needs a free wall with another one across from it, at least two blocks between them, and a free block above all the way.
+fit-lift = The lift needs a free piece of floor, free blocks above it up to where it goes and one more, and solid ground below as deep as it goes up.
 fit-floor = This element needs a free floor face.
 starting-gun = Portal gun at the start
 gun-none = None
@@ -106,6 +141,10 @@ problem-out-of-bounds = There is a block too far from the center.
 problem-missing-start = The start is missing. Drag a start or an entrance elevator into the room.
 problem-missing-exit = There is no exit. You can test the level, but it will not end.
 problem-unconnected = A button is not connected to anything.
+problem-unconnected-catcher = There is a pellet catcher that is not connected to anything.
+problem-too-few-launchers = There are more pellet catchers than launchers, and each launcher only fills one.
+problem-too-many-open-portals = Several fixed portals of the same color are open from the start, but the game only uses one. Connect the others to buttons.
+problem-unpaired-portal = A fixed portal leads nowhere: nothing opens the other color.
 problem-too-many-lights = The connections need more lights than the game supports. Shorten or remove some.
 problem-unreachable = There is a space separated from the start.
 

@@ -1,6 +1,6 @@
 {
   "format": "super-glados-maker",
-  "version": 3,
+  "version": 4,
   "name": "Every element",
   "starting_gun": "blue",
   "open_cells": [
@@ -69,6 +69,8 @@
     "2 6 0",
     "2 6 1",
     "2 6 2",
+    "3 -2 0",
+    "3 -1 0",
     "3 0 0",
     "3 0 1",
     "3 0 2",
@@ -169,6 +171,25 @@
       "facing": "north"
     },
     {
+      "kind": "orange_portal",
+      "cell": "1 2 0",
+      "side": "down",
+      "facing": "north"
+    },
+    {
+      "kind": "blue_portal",
+      "cell": "1 6 1",
+      "side": "north",
+      "facing": "east"
+    },
+    {
+      "kind": "pedestal_button",
+      "cell": "2 0 0",
+      "side": "down",
+      "facing": "north",
+      "seconds": 10
+    },
+    {
       "kind": "floor_button",
       "cell": "2 2 0",
       "side": "down",
@@ -181,16 +202,46 @@
       "facing": "north"
     },
     {
+      "kind": "ball_catcher",
+      "cell": "2 6 1",
+      "side": "north",
+      "facing": "east"
+    },
+    {
+      "kind": "emancipation_grid",
+      "cell": "3 -1 0",
+      "side": "down",
+      "facing": "north"
+    },
+    {
       "kind": "companion_cube",
       "cell": "3 4 0",
       "side": "down",
       "facing": "north"
     },
     {
+      "kind": "ball_launcher",
+      "cell": "4 0 1",
+      "side": "south",
+      "facing": "east"
+    },
+    {
       "kind": "cube_dropper",
       "cell": "4 4 2",
       "side": "up",
       "facing": "north"
+    },
+    {
+      "kind": "stairs",
+      "cell": "4 6 0",
+      "side": "down",
+      "facing": "east"
+    },
+    {
+      "kind": "platform",
+      "cell": "5 0 1",
+      "side": "south",
+      "facing": "east"
     },
     {
       "kind": "blue_gun_pedestal",
@@ -205,6 +256,13 @@
       "facing": "north"
     },
     {
+      "kind": "lift",
+      "cell": "6 1 0",
+      "side": "down",
+      "facing": "east",
+      "height": 2
+    },
+    {
       "kind": "exit",
       "cell": "6 3 0",
       "side": "east",
@@ -212,6 +270,26 @@
     }
   ],
   "connections": [
+    {
+      "from": {
+        "cell": "2 0 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "1 2 0",
+        "side": "down"
+      }
+    },
+    {
+      "from": {
+        "cell": "2 0 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "6 3 0",
+        "side": "east"
+      }
+    },
     {
       "from": {
         "cell": "2 2 0",
@@ -226,6 +304,26 @@
       "from": {
         "cell": "2 2 0",
         "side": "down"
+      },
+      "to": {
+        "cell": "4 6 0",
+        "side": "down"
+      }
+    },
+    {
+      "from": {
+        "cell": "2 2 0",
+        "side": "down"
+      },
+      "to": {
+        "cell": "6 3 0",
+        "side": "east"
+      }
+    },
+    {
+      "from": {
+        "cell": "2 6 1",
+        "side": "north"
       },
       "to": {
         "cell": "6 3 0",

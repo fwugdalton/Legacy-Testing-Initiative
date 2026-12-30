@@ -308,6 +308,19 @@ fn buttons_are_connected_with_the_mouse() {
 }
 
 #[test]
+fn the_time_of_a_pedestal_button_is_chosen_in_the_panel() {
+    let mut session = start(Language::English);
+    let place = face(4, 4, 0, Side::Down);
+    session.bring("Pedestal button", place);
+    session.click(session.on(place), Modifiers::NONE);
+    session.button("Time it stays down");
+    session.button("10 seconds");
+    assert_eq!(session.level().element(place).unwrap().seconds, 10);
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(session.level().element(place).unwrap().seconds, 0);
+}
+
+#[test]
 fn elements_are_placed_turned_copied_and_deleted() {
     let mut session = start(Language::English);
     let [first, second] = [face(4, 4, 0, Side::Down), face(4, 1, 0, Side::Down)];

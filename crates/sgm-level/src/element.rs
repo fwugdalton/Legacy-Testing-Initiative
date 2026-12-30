@@ -5,7 +5,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{Cell, Facing, Side};
-use crate::level::{Face, Level};
+use crate::level::{Face, Level, Surface};
+
+/// Largest distance between the walls that hold an emancipation grid, in blocks.
+const MAX_GRID_WIDTH: usize = 8;
 
 /// Everything that can be placed in a level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -21,6 +24,8 @@ pub enum ElementKind {
     Door,
     /// Large button for cubes and people.
     FloorButton,
+    /// Small button on a stand, which people press by hand.
+    PedestalButton,
     /// Weighted storage cube.
     Cube,
     /// Weighted companion cube.
@@ -31,6 +36,26 @@ pub enum ElementKind {
     BlueGunPedestal,
     /// Pedestal with a portal gun that fires both portals.
     FullGunPedestal,
+    /// Field that destroys cubes and portals, from wall to wall and from the
+    /// floor to the ceiling. One walks through it the way it faces.
+    EmancipationGrid,
+    /// Machine that fires high energy pellets, on any surface.
+    BallLauncher,
+    /// Machine that catches a pellet and keeps it, on any surface.
+    BallCatcher,
+    /// Steps that rise out of the floor, two blocks long and one block high.
+    /// They go up the way they face.
+    Stairs,
+    /// Blue portal that is already there, on any surface that accepts portals.
+    BluePortal,
+    /// The same, but orange.
+    OrangePortal,
+    /// Platform that goes back and forth between a wall and the one across from it,
+    /// level with the floor of the block above.
+    Platform,
+    /// Piston with a platform on top, which goes up to a higher floor. One leaves it
+    /// the way it faces.
+    Lift,
 }
 
 /// Portal gun the player has at the start.
@@ -54,55 +79,29 @@ pub struct Element {
     pub kind: ElementKind,
     /// Which way it looks. Ignored by the ones that go on walls.
     pub facing: Facing,
+    /// How long a pedestal button stays down. Zero means forever. Ignored by the
+    /// other elements.
+    #[serde(default)]
+    pub seconds: u8,
+    /// How many blocks a lift goes up. Ignored by the other elements.
+    #[serde(default = "one")]
+    pub height: u8,
+}
+
+/// Height of a lift in files that say nothing about it.
+pub(crate) const fn one() -> u8 {
+    1
 }
 
 impl Element {
     /// Creates an element with the usual settings.
     #[must_use]
     pub const fn new(kind: ElementKind, facing: Facing) -> Self {
-        Self { kind, facing }
-    }
-}
-
-impl ElementKind {
-    /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 10] = [
-        Self::Start,
-        Self::Entrance,
-        Self::Exit,
-        Self::Door,
-        Self::FloorButton,
-        Self::Cube,
-        Self::CompanionCube,
-        Self::CubeDropper,
-        Self::BlueGunPedestal,
-        Self::FullGunPedestal,
-    ];
-
-    /// Tells whether the element is where the player appears.
-    #[must_use]
-    pub const fn is_start(self) -> bool {
-        matches!(self, Self::Start | Self::Entrance)
-    }
-
-    /// Tells whether a level has only one of these.
-    #[must_use]
-    pub const fn is_unique(self) -> bool {
-        self.is_start() || matches!(self, Self::Exit)
-    }
-
-    /// Tells whether placing this takes the other one away.
-    const fn excludes(self, other: Self) -> bool {
-        self.is_unique() && other.is_unique() && self.is_start() == other.is_start()
-    }
-
-    /// Tells whether the element goes on faces that point to this side.
-    #[must_use]
-    pub const fn goes_on(self, side: Side) -> bool {
-        match self {
-            Self::Entrance | Self::Exit => !matches!(side, Side::Up | Side::Down),
-            Self::CubeDropper => matches!(side, Side::Up),
-            _ => matches!(side, Side::Down),
+        Self {
+            kind,
+            facing,
+            seconds: 0,
+            height: 1,
         }
     }
 
@@ -110,13 +109,31 @@ impl ElementKind {
     /// cells that only have to stay solid.
     #[must_use]
     pub fn footprint(self, face: Face) -> (Vec<Cell>, Vec<Cell>) {
-        let (depth, height) = match self {
-            Self::Entrance => (3, 2),
-            Self::Exit => (4, 3),
-            Self::CubeDropper => {
+        let (depth, height) = match self.kind {
+            ElementKind::Entrance => (3, 2),
+            ElementKind::Exit => (4, 3),
+            ElementKind::CubeDropper => {
                 let first = face.cell.neighbor(Side::Up);
                 return (vec![first, first.neighbor(Side::Up)], Vec::new());
             }
+            ElementKind::Stairs => {
+                // The pit under both blocks, deep enough for the pillars.
+                let pit = stairs(face, self.facing).into_iter().flat_map(|floor| {
+                    let first = floor.cell.neighbor(Side::Down);
+                    [first, first.neighbor(Side::Down)]
+                });
+                return (pit.collect(), Vec::new());
+            }
+            ElementKind::Lift => {
+                // The piston is there while the lift is down.
+                let below = |depth| Cell {
+                    z: face.cell.z.saturating_sub(depth),
+                    ..face.cell
+                };
+                let hole = (1..=i32::from(self.height)).map(below);
+                return (hole.collect(), Vec::new());
+            }
+            ElementKind::BallCatcher => return (vec![face.cell.neighbor(face.side)], Vec::new()),
             _ => return (Vec::new(), Vec::new()),
         };
         let [dx, dy, _] = face.side.normal();
@@ -141,14 +158,203 @@ impl ElementKind {
     }
 }
 
+impl ElementKind {
+    /// Every kind, in the order of the palette.
+    pub const ALL: [Self; 19] = [
+        Self::Start,
+        Self::Entrance,
+        Self::Exit,
+        Self::Door,
+        Self::FloorButton,
+        Self::PedestalButton,
+        Self::Cube,
+        Self::CompanionCube,
+        Self::CubeDropper,
+        Self::BlueGunPedestal,
+        Self::FullGunPedestal,
+        Self::EmancipationGrid,
+        Self::BallLauncher,
+        Self::BallCatcher,
+        Self::Stairs,
+        Self::BluePortal,
+        Self::OrangePortal,
+        Self::Platform,
+        Self::Lift,
+    ];
+
+    /// Tells whether the element is where the player appears.
+    #[must_use]
+    pub const fn is_start(self) -> bool {
+        matches!(self, Self::Start | Self::Entrance)
+    }
+
+    /// Tells whether a level has only one of these.
+    #[must_use]
+    pub const fn is_unique(self) -> bool {
+        self.is_start() || matches!(self, Self::Exit)
+    }
+
+    /// Tells whether this is a portal that is already there.
+    #[must_use]
+    pub const fn is_portal(self) -> bool {
+        matches!(self, Self::BluePortal | Self::OrangePortal)
+    }
+
+    /// Tells whether placing this takes the other one away.
+    const fn excludes(self, other: Self) -> bool {
+        self.is_unique() && other.is_unique() && self.is_start() == other.is_start()
+    }
+
+    /// Tells whether the element goes on faces that point to this side.
+    #[must_use]
+    pub const fn goes_on(self, side: Side) -> bool {
+        match self {
+            Self::Entrance | Self::Exit | Self::Platform => !matches!(side, Side::Up | Side::Down),
+            Self::CubeDropper => matches!(side, Side::Up),
+            Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
+            _ => matches!(side, Side::Down),
+        }
+    }
+}
+
+/// Highest a lift goes, in blocks. It is slow, so more would take too long.
+pub const MAX_LIFT: u8 = 4;
+
+/// The two pieces of floor that become stairs.
+fn stairs(face: Face, facing: Facing) -> [Face; 2] {
+    let cell = face.cell.neighbor(facing.side());
+    [face, Face { cell, ..face }]
+}
+
 impl Level {
+    /// The face one sees by looking straight away from another one.
+    #[must_use]
+    pub fn across_from(&self, face: Face) -> Face {
+        let side = face.side.opposite();
+        let mut cell = face.cell;
+        // Damaged files may have blocks where there is no next one.
+        while cell.in_bounds() && self.is_open(cell.neighbor(side)) {
+            cell = cell.neighbor(side);
+        }
+        Face { cell, side }
+    }
+
+    /// Tells whether this piece of floor moves with stairs.
+    pub(crate) fn is_stairs(&self, face: Face) -> bool {
+        // The stairs are on the face itself or begin beside it.
+        let begins = |from: Face| {
+            self.element(from).is_some_and(|element| {
+                element.kind == ElementKind::Stairs && stairs(from, element.facing).contains(&face)
+            })
+        };
+        let beside = Side::ALL.map(|side| face.cell.neighbor(side));
+        begins(face) || beside.into_iter().any(|cell| begins(Face { cell, ..face }))
+    }
+
+    /// Blocks an emancipation grid fills, or `None` if there are no walls on both
+    /// sides to hold it.
+    #[must_use]
+    pub fn grid(&self, face: Face, facing: Facing) -> Option<Vec<Cell>> {
+        let run = |from: Cell, side: Side| {
+            std::iter::successors(Some(from), move |cell| Some(cell.neighbor(side)))
+                // Damaged files may have blocks where there is no next one.
+                .take_while(|cell| cell.in_bounds() && self.is_open(*cell))
+        };
+        let left = facing.turned_left().side();
+        let row: Vec<Cell> = run(face.cell, left)
+            .chain(run(face.cell, left.opposite()).skip(1))
+            .take(MAX_GRID_WIDTH + 1)
+            .collect();
+        (row.len() <= MAX_GRID_WIDTH).then(|| {
+            // Each column has its own floor and ceiling.
+            row.into_iter()
+                .flat_map(|cell| run(cell, Side::Up).chain(run(cell, Side::Down).skip(1)))
+                .collect()
+        })
+    }
+
+    /// Faces where nothing else can be because of an element.
+    pub(crate) fn covered(&self, face: Face, element: Element) -> BTreeSet<Face> {
+        let mut faces = BTreeSet::from([face]);
+        if element.kind == ElementKind::EmancipationGrid {
+            let through = element.facing.side();
+            for cell in self.grid(face, element.facing).unwrap_or_default() {
+                let sides = Side::ALL.into_iter();
+                let sides = sides.filter(|side| *side != through && *side != through.opposite());
+                faces.extend(sides.map(|side| Face { cell, side }));
+            }
+        }
+        if element.kind == ElementKind::Stairs {
+            faces.extend(stairs(face, element.facing));
+        }
+        if element.kind == ElementKind::Platform {
+            faces.insert(self.across_from(face));
+        }
+        faces
+    }
+
+    /// The way to a floor that is some blocks higher, right beside this one.
+    fn ledge(&self, face: Face, height: u8) -> Option<Facing> {
+        [Facing::East, Facing::North, Facing::West, Facing::South]
+            .into_iter()
+            .find(|facing| {
+                let mut cell = face.cell.neighbor(facing.side());
+                cell.z = cell.z.saturating_add(i32::from(height));
+                self.is_open(cell) && !self.is_open(cell.neighbor(Side::Down))
+            })
+    }
+
+    /// A new element for this face, looking the way it usually makes sense
+    /// there.
+    #[must_use]
+    pub fn suited(&self, face: Face, kind: ElementKind) -> Element {
+        let width = |facing: &Facing| {
+            self.grid(face, *facing)
+                .map_or(usize::MAX, |cells| cells.len())
+        };
+        if kind == ElementKind::Lift {
+            // Goes up to the first floor there is.
+            let mut lifts = (1..=MAX_LIFT).filter_map(|height| {
+                let facing = self.ledge(face, height)?;
+                let lift = Element {
+                    height,
+                    ..Element::new(kind, facing)
+                };
+                self.has_room(face, lift).then_some(lift)
+            });
+            return lifts.next().unwrap_or(Element::new(kind, Facing::East));
+        }
+        let every = [Facing::East, Facing::North, Facing::West, Facing::South];
+        let facing = match kind {
+            // Goes up to a higher floor if there is one.
+            ElementKind::Stairs => every
+                .into_iter()
+                .min_by_key(|facing| {
+                    let [_, last] = stairs(face, *facing);
+                    let end = last.cell.neighbor(facing.side());
+                    let fits = self.has_room(face, Element::new(kind, *facing));
+                    let useful = !self.is_open(end) && self.is_open(end.neighbor(Side::Up));
+                    (!fits, !useful)
+                })
+                .unwrap_or(Facing::East),
+            // Closes the way where it is narrower.
+            ElementKind::EmancipationGrid => [Facing::East, Facing::North]
+                .into_iter()
+                .min_by_key(width)
+                .unwrap_or(Facing::East),
+            _ => Facing::East,
+        };
+        Element::new(kind, facing)
+    }
+
     /// Tells whether an element fits on a face, without looking at the ones
     /// already there.
-    fn has_room(&self, face: Face, kind: ElementKind) -> bool {
+    fn has_room(&self, face: Face, element: Element) -> bool {
+        let Element { kind, facing, .. } = element;
         let walled = |a: Side, b: Side| {
             !self.is_open(face.cell.neighbor(a)) && !self.is_open(face.cell.neighbor(b))
         };
-        let (taken, support) = kind.footprint(face);
+        let (taken, support) = element.footprint(face);
         self.has_face(face)
             && kind.goes_on(face.side)
             && taken
@@ -163,6 +369,32 @@ impl Level {
                     walled(Side::Up, Side::Down)
                         && (walled(Side::East, Side::West) || walled(Side::North, Side::South))
                 }
+                ElementKind::EmancipationGrid => self.grid(face, facing).is_some(),
+                ElementKind::Stairs => stairs(face, facing).into_iter().all(|floor| {
+                    // People go up to the height of the next block.
+                    self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
+                }),
+                ElementKind::Lift => {
+                    element.height > 0
+                        && (1..=i32::from(element.height)).all(|up| {
+                            // The last one is for the people on it.
+                            let z = face.cell.z.saturating_add(up);
+                            self.is_open(Cell { z, ..face.cell })
+                        })
+                }
+                ElementKind::Platform => {
+                    // One block would leave it nowhere to go.
+                    let last = self.across_from(face).cell;
+                    let next =
+                        |cell: &Cell| (*cell != last).then(|| cell.neighbor(face.side.opposite()));
+                    last != face.cell
+                        && std::iter::successors(Some(face.cell), next)
+                            // People ride on it.
+                            .all(|cell| self.is_open(cell.neighbor(Side::Up)))
+                }
+                ElementKind::BluePortal | ElementKind::OrangePortal => {
+                    self.surface(face) == Surface::Portal
+                }
                 _ => true,
             }
     }
@@ -173,14 +405,23 @@ impl Level {
     /// it is the one being moved.
     #[must_use]
     pub fn can_place(&self, face: Face, kind: ElementKind, moving: Option<Face>) -> bool {
-        let (taken, support) = kind.footprint(face);
-        self.has_room(face, kind)
+        let moved = moving.and_then(|from| self.element(from));
+        let element = moved.unwrap_or_else(|| self.suited(face, kind));
+        self.fits(face, element, moving)
+    }
+
+    /// Does the same as [`Level::can_place`] for an element that already exists.
+    fn fits(&self, face: Face, element: Element, moving: Option<Face>) -> bool {
+        let kind = element.kind;
+        let (taken, support) = element.footprint(face);
+        let covered = self.covered(face, element);
+        self.has_room(face, element)
             && self.elements().all(|(other_face, other)| {
                 if Some(other_face) == moving || kind.excludes(other.kind) {
                     return true;
                 }
-                let (other_taken, other_support) = other.kind.footprint(other_face);
-                other_face != face
+                let (other_taken, other_support) = other.footprint(other_face);
+                self.covered(other_face, other).is_disjoint(&covered)
                     && !taken
                         .iter()
                         .any(|cell| other_taken.contains(cell) || other_support.contains(cell))
@@ -196,6 +437,11 @@ impl Level {
     #[must_use]
     pub fn landing(&self, face: Face, kind: ElementKind) -> Face {
         let (side, direction) = match kind {
+            ElementKind::BallLauncher
+            | ElementKind::BallCatcher
+            | ElementKind::BluePortal
+            | ElementKind::OrangePortal
+            | ElementKind::Platform => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -210,7 +456,7 @@ impl Level {
     /// Places an element, replacing the one a level can only have once. Returns
     /// whether there was a place for it.
     pub fn place(&mut self, face: Face, element: Element) -> bool {
-        if !self.can_place(face, element.kind, None) {
+        if !self.fits(face, element, None) {
             return false;
         }
         let replaced: Vec<Face> = self
@@ -231,7 +477,7 @@ impl Level {
         let Some(element) = self.element(from) else {
             return false;
         };
-        if !self.can_place(to, element.kind, Some(from)) {
+        if !self.fits(to, element, Some(from)) {
             return false;
         }
         self.relocate(&[(from, to)]);
@@ -258,17 +504,21 @@ impl Level {
         // The first of two elements that overlap keeps the place.
         let mut taken = BTreeSet::new();
         let mut supporting = BTreeSet::new();
+        let mut covered = BTreeSet::new();
         self.elements()
             .filter(|(face, element)| {
-                let (own, support) = element.kind.footprint(*face);
-                let free = !own
-                    .iter()
-                    .any(|cell| taken.contains(cell) || supporting.contains(cell))
+                let (own, support) = element.footprint(*face);
+                let faces = self.covered(*face, *element);
+                let free = faces.is_disjoint(&covered)
+                    && !own
+                        .iter()
+                        .any(|cell| taken.contains(cell) || supporting.contains(cell))
                     && !support.iter().any(|cell| taken.contains(cell));
-                let fits = free && self.has_room(*face, element.kind);
+                let fits = free && self.has_room(*face, *element);
                 if fits {
                     taken.extend(own);
                     supporting.extend(support);
+                    covered.extend(faces);
                 }
                 !fits
             })
@@ -342,6 +592,114 @@ mod tests {
         let cube = face(2, 2, 0, Side::Down);
         assert!(level.place(cube, element(ElementKind::Cube)));
         assert!(!level.place(cube, element(ElementKind::FloorButton)));
+    }
+
+    #[test]
+    fn grids_go_from_wall_to_wall() {
+        let mut level = Level::room("test", [9, 5, 2]);
+        let place = face(4, 2, 0, Side::Down);
+        // Across the narrow side. The other one is too long.
+        let grid = level.suited(place, ElementKind::EmancipationGrid);
+        assert_eq!(grid.facing, Facing::East);
+        assert_eq!(level.grid(place, Facing::North), None);
+        // A pit in one of the columns.
+        level.open_cell(Cell::new(4, 0, -1));
+        assert_eq!(level.grid(place, Facing::East).unwrap().len(), 11);
+
+        // Nothing can be on the floor under it, whichever comes first.
+        let cube = face(4, 4, 0, Side::Down);
+        assert!(level.place(cube, element(ElementKind::Cube)));
+        assert!(!level.place(place, grid));
+        assert!(level.move_element(cube, face(5, 4, 0, Side::Down)));
+        assert!(level.place(place, grid));
+        assert!(!level.place(cube, element(ElementKind::Cube)));
+        // One more column still fits, but not on top of another element.
+        level.set_element(cube, Some(element(ElementKind::Cube)));
+        assert_eq!(level.misplaced(), [(cube, ElementKind::Cube)]);
+    }
+
+    #[test]
+    fn catchers_need_a_solid_block_behind() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        level.open_cell(Cell::new(4, 1, 1));
+        for side in Side::ALL {
+            let free = level.faces().find(|face| face.side == side).unwrap();
+            assert!(level.can_place(free, ElementKind::BallCatcher, None));
+        }
+        // Two of them on both sides of the same block.
+        let [a, b] = [face(2, 1, 1, Side::East), face(4, 1, 1, Side::West)];
+        assert!(level.place(a, element(ElementKind::BallCatcher)));
+        assert!(!level.place(b, element(ElementKind::BallCatcher)));
+        assert!(level.place(b, element(ElementKind::BallLauncher)));
+    }
+
+    #[test]
+    fn stairs_take_two_blocks_of_floor() {
+        let mut level = Level::room("test", [5, 5, 2]);
+        // A higher floor to the north of where the stairs end.
+        for x in 0..5 {
+            level.set_element(face(x, 4, 0, Side::Down), None);
+            level.close_cell(Cell::new(x, 4, 0));
+        }
+        let place = face(2, 2, 0, Side::Down);
+        let element_there = level.suited(place, ElementKind::Stairs);
+        assert_eq!(element_there.facing, Facing::North);
+        assert!(level.place(place, element_there));
+        // Neither the floor nor the pit is free.
+        assert!(!level.place(face(2, 3, 0, Side::Down), element(ElementKind::Cube)));
+        assert!(level.is_stairs(face(2, 3, 0, Side::Down)));
+        assert!(!level.is_stairs(face(2, 1, 0, Side::Down)));
+        // Too close to the wall behind, and under a low ceiling.
+        let east = element(ElementKind::Stairs);
+        assert!(!level.place(face(4, 0, 0, Side::Down), east));
+        assert!(level.place(face(3, 0, 0, Side::Down), east));
+        level.close_cell(Cell::new(4, 0, 1));
+        assert_eq!(
+            level.misplaced(),
+            [(face(3, 0, 0, Side::Down), ElementKind::Stairs)]
+        );
+    }
+
+    #[test]
+    fn lifts_go_up_to_the_first_floor_beside_them() {
+        let mut level = Level::room("test", [3, 3, 4]);
+        for z in 0..2 {
+            level.close_cell(Cell::new(1, 2, z));
+        }
+        let floor = face(1, 1, 0, Side::Down);
+        let lift = level.suited(floor, ElementKind::Lift);
+        assert_eq!((lift.height, lift.facing), (2, Facing::North));
+        assert!(level.place(floor, lift));
+        // There has to be room for people up there, and for the piston below.
+        level.close_cell(Cell::new(1, 1, 2));
+        assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
+        level.open_cell(Cell::new(1, 1, 2));
+        level.open_cell(Cell::new(1, 1, -2));
+        assert_eq!(level.misplaced(), [(floor, ElementKind::Lift)]);
+    }
+
+    #[test]
+    fn platforms_need_both_walls_and_room_for_people() {
+        let mut level = Level::room("test", [4, 3, 2]);
+        let kind = ElementKind::Platform;
+        assert!(!level.can_place(face(0, 1, 1, Side::West), kind, None));
+        assert!(!level.can_place(face(0, 1, 0, Side::Down), kind, None));
+        assert!(level.place(face(0, 1, 0, Side::West), element(kind)));
+        // The other end is taken too.
+        assert!(!level.can_place(face(3, 1, 0, Side::East), kind, None));
+        level.close_cell(Cell::new(2, 1, 1));
+        assert_eq!(level.misplaced(), [(face(0, 1, 0, Side::West), kind)]);
+    }
+
+    #[test]
+    fn portals_need_a_surface_that_accepts_them() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        let wall = face(2, 1, 1, Side::East);
+        assert_eq!(level.landing(wall, ElementKind::BluePortal), wall);
+        assert!(level.place(wall, element(ElementKind::BluePortal)));
+        level.set_surface(wall, Surface::NoPortal);
+        assert_eq!(level.misplaced(), [(wall, ElementKind::BluePortal)]);
+        assert!(!level.can_place(wall, ElementKind::OrangePortal, Some(wall)));
     }
 
     #[test]

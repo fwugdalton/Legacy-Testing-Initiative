@@ -58,9 +58,28 @@ connection-count = { $count ->
     [one] { $count } conexión
    *[other] { $count } conexiones
 }
-door-open = Sin botones, está abierta desde el principio.
-door-all = Se abre mientras todos sus botones están pulsados.
+door-open = Sin botones ni receptores, está abierta desde el principio.
+door-all = Se abre mientras todos sus botones y receptores están activos.
+stairs-up = Sin botones ni receptores, siempre está subida.
+stairs-all = Sube mientras todos sus botones y receptores están activos.
+portal-open = Sin botones ni receptores, está abierto desde el principio.
+portal-all = Se abre mientras todos sus botones y receptores están activos, y cierra los demás portales fijos de su color.
+platform-always = Sin botones ni receptores, va y vuelve sin parar.
+platform-all = Se mueve mientras todos sus botones y receptores están activos, y se detiene donde esté cuando alguno deja de estarlo.
+lift-step = Sin botones ni receptores, sube cuando alguien se pone encima y baja 3 segundos después de que salga.
+lift-all = Sube mientras todos sus botones y receptores están activos.
+lift-height = Altura a la que sube
+lift-blocks = { $blocks ->
+    [one] { $blocks } bloque
+   *[other] { $blocks } bloques
+}
 connect-hint = Haz clic en uno de los elementos verdes para conectarlo o desconectarlo. Esc cancela.
+button-time = Tiempo que queda pulsado
+button-forever = Para siempre
+button-seconds = { $seconds ->
+    [one] { $seconds } segundo
+   *[other] { $seconds } segundos
+}
 panel-elements = Elementos
 elements-hint = Arrastra un elemento a la sala, o selecciona una cara y haz clic en el elemento.
 element-start = Inicio
@@ -68,15 +87,31 @@ element-entrance = Ascensor de entrada
 element-exit = Salida
 element-door = Puerta
 element-floor-button = Botón de suelo
+element-pedestal-button = Botón de pedestal
 element-cube = Cubo de almacenamiento
 element-companion-cube = Cubo de compañía
 element-cube-dropper = Dispensador de cubos
 element-blue-gun-pedestal = Pedestal: portal azul
 element-full-gun-pedestal = Pedestal: dos portales
+element-emancipation-grid = Rejilla de emancipación
+element-ball-launcher = Lanzador de esferas de energía
+element-ball-catcher = Receptor de esferas de energía
+element-stairs = Escalera móvil
+element-blue-portal = Portal fijo: azul
+element-orange-portal = Portal fijo: naranja
+element-platform = Plataforma móvil
+element-lift = Plataforma elevadora
 fit-entrance = El ascensor de entrada necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 3 de fondo y 2 de alto, más el suelo.
 fit-exit = La salida necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 4 de fondo y 3 de alto, más el suelo.
 fit-door = La puerta necesita un pasillo de un bloque de ancho y uno de alto.
 fit-cube-dropper = El dispensador de cubos necesita un techo con dos bloques sólidos encima.
+fit-emancipation-grid = La rejilla de emancipación necesita paredes a ambos lados, a 8 bloques de distancia como máximo, y nada más en su camino. R la gira.
+fit-ball-launcher = El lanzador necesita una cara libre de una pared, un suelo o un techo.
+fit-ball-catcher = El receptor necesita una cara libre con un bloque sólido detrás.
+fit-stairs = La escalera necesita dos bloques de suelo libres seguidos, terreno sólido debajo y un bloque libre encima.
+fit-portal = El portal necesita una cara libre que acepte portales.
+fit-platform = La plataforma necesita una pared libre con otra enfrente, al menos dos bloques entre ellas y un bloque libre encima de todo el camino.
+fit-lift = La plataforma elevadora necesita un suelo libre, bloques libres encima hasta donde sube y uno más, y terreno sólido debajo con la misma profundidad.
 fit-floor = Este elemento necesita una cara de suelo libre.
 starting-gun = Portal gun al inicio
 gun-none = Ninguna
@@ -105,6 +140,10 @@ problem-out-of-bounds = Hay un bloque demasiado lejos del centro.
 problem-missing-start = Falta el inicio. Arrastra un inicio o un ascensor de entrada a la sala.
 problem-missing-exit = No hay salida. Puedes probar el nivel, pero no terminará.
 problem-unconnected = Hay un botón que no está conectado a nada.
+problem-unconnected-catcher = Hay un receptor de esferas que no está conectado a nada.
+problem-too-few-launchers = Hay más receptores de esferas que lanzadores, y cada lanzador solo llena uno.
+problem-too-many-open-portals = Hay varios portales fijos del mismo color abiertos desde el principio, pero el juego solo usa uno. Conecta los demás a botones.
+problem-unpaired-portal = Un portal fijo no lleva a ninguna parte: nada abre el otro color.
 problem-too-many-lights = Las conexiones necesitan más luces de las que admite el juego. Acorta o quita algunas.
 problem-unreachable = Hay un espacio separado del inicio.
 

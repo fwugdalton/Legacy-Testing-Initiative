@@ -3,6 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::mdl::{self, ModelMesh};
 use crate::vmt;
 use crate::vpk::Vpk;
 use crate::vtf::{self, Image};
@@ -107,6 +108,32 @@ impl GameFiles {
             .ok_or_else(|| AssetError::Unsupported(material.to_owned()))?;
         let path = format!("materials/{name}.vtf");
         vtf::decode(&self.read(&path)?).ok_or(AssetError::Unsupported(path))
+    }
+
+    /// Reads the shape of a model, such as `models/props/metal_box.mdl`.
+    ///
+    /// The materials of the meshes come with their folder, ready to be given to
+    /// [`GameFiles::texture`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if one of the files of the model is missing or not supported.
+    pub fn model(&self, path: &str, skin: usize) -> Result<Vec<ModelMesh>, AssetError> {
+        let base = path.strip_suffix(".mdl").unwrap_or(path);
+        let mdl = self.read(path)?;
+        let vvd = self.read(&format!("{base}.vvd"))?;
+        let vtx = self.read(&format!("{base}.dx90.vtx"))?;
+        let unsupported = || AssetError::Unsupported(path.to_owned());
+        let mut meshes = mdl::decode(&mdl, &vvd, &vtx, skin).ok_or_else(unsupported)?;
+        let folders = mdl::material_folders(&mdl).ok_or_else(unsupported)?;
+        for mesh in &mut meshes {
+            let found = folders
+                .iter()
+                .map(|folder| format!("{folder}{}", mesh.material))
+                .find(|name| self.material(name).is_ok());
+            mesh.material = found.ok_or_else(|| AssetError::NotFound(mesh.material.clone()))?;
+        }
+        Ok(meshes)
     }
 
     /// Tells whether the engine rejects portals on a material.

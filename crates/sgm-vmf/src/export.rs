@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use sgm_level::{BLOCK_SIZE, Cell, Level, Problem, Side};
+use sgm_level::{BLOCK_SIZE, Cell, Face, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
 use crate::material;
+use crate::prefab;
 
 /// Distance between a light and the ceiling, in Source units.
 const LIGHT_DROP: i32 = 24;
@@ -21,11 +22,11 @@ pub struct ExportError(pub Vec<Problem>);
 
 /// Hands out the unique identifiers every VMF object needs.
 #[derive(Default)]
-struct Ids(u32);
+pub struct Ids(u32);
 
 impl Ids {
     /// Returns the next unused identifier.
-    const fn next(&mut self) -> u32 {
+    pub const fn next(&mut self) -> u32 {
         self.0 += 1;
         self.0
     }
@@ -37,12 +38,14 @@ impl Ids {
 ///
 /// Returns the list of problems when the level does not pass validation.
 pub fn export(level: &Level) -> Result<String, ExportError> {
-    let problems = level.validate();
+    let mut problems = level.validate();
+    problems.retain(|problem| problem.is_blocking());
     if !problems.is_empty() {
         return Err(ExportError(problems));
     }
 
     let mut ids = Ids::default();
+    let elements = prefab::build(level, &mut ids);
     let version = Node::new("versioninfo")
         .with("editorversion", 400)
         .with("editorbuild", 0)
@@ -58,31 +61,24 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         .with("maxpropscreenwidth", -1)
         .with("skyname", "sky_day01_01")
         .with_children(
-            brush::build(level)
+            brush::build(level, &elements.holes)
                 .iter()
+                .chain(&elements.world)
                 .map(|brush| solid(brush, &mut ids)),
         );
 
     let mut out = String::new();
     version.write(&mut out);
     world.write(&mut out);
-    for entity in entities(level, &mut ids) {
+    for entity in elements.entities.iter().chain(&entities(level, &mut ids)) {
         entity.write(&mut out);
     }
     Ok(out)
 }
 
-/// Creates the point entities: player start, lights and cubemaps.
+/// Creates the lights and the cubemaps of the rooms.
 fn entities(level: &Level, ids: &mut Ids) -> Vec<Node> {
     let mut nodes = Vec::new();
-    if let Some(start) = level.player_start {
-        // One unit above the floor, so the player never starts inside it.
-        let origin = point_in(start.cell, 1);
-        nodes.push(
-            entity("info_player_start", origin, ids)
-                .with("angles", format_args!("0 {} 0", start.facing.yaw())),
-        );
-    }
     for cell in spread(level, Side::Up) {
         // Color and brightness taken from the lights of the original maps.
         nodes.push(
@@ -107,7 +103,10 @@ fn entities(level: &Level, ids: &mut Ids) -> Vec<Node> {
 fn spread(level: &Level, side: Side) -> BTreeSet<Cell> {
     let mut chosen = BTreeSet::new();
     for cell in level.open_cells() {
-        if level.is_open(cell.neighbor(side)) {
+        // An element in the ceiling would block the light.
+        if level.is_open(cell.neighbor(side))
+            || side == Side::Up && level.element(Face { cell, side }).is_some()
+        {
             continue;
         }
         let served = (-1..=1).any(|dx| {
@@ -123,8 +122,8 @@ fn spread(level: &Level, side: Side) -> BTreeSet<Cell> {
     chosen
 }
 
-/// Creates a point entity with the fields they all share.
-fn entity(class: &'static str, [x, y, z]: [i32; 3], ids: &mut Ids) -> Node {
+/// Creates an entity with the fields they all share.
+pub fn entity(class: &'static str, [x, y, z]: [i32; 3], ids: &mut Ids) -> Node {
     Node::new("entity")
         .with("id", ids.next())
         .with("classname", class)
@@ -141,31 +140,29 @@ const fn point_in(cell: Cell, height: i32) -> [i32; 3] {
 }
 
 /// Writes one brush with its six sides.
-fn solid(brush: &Brush, ids: &mut Ids) -> Node {
+pub fn solid(brush: &Brush, ids: &mut Ids) -> Node {
     let id = ids.next();
-    let sides = Side::ALL.into_iter().zip(brush.sides).map(|(side, shown)| {
-        let (plane, u_axis, v_axis) = side_geometry(brush, side);
-        Node::new("side")
-            .with("id", ids.next())
-            .with("plane", plane)
-            .with(
-                "material",
-                shown.map_or(material::NODRAW, |surface| {
-                    material::for_surface(surface, side)
-                }),
-            )
-            .with(
-                "uaxis",
-                format_args!("[{u_axis} 0] {}", material::TEXTURE_SCALE),
-            )
-            .with(
-                "vaxis",
-                format_args!("[{v_axis} 0] {}", material::TEXTURE_SCALE),
-            )
-            .with("rotation", 0)
-            .with("lightmapscale", 16)
-            .with("smoothing_groups", 0)
-    });
+    let sides = Side::ALL
+        .into_iter()
+        .zip(brush.sides)
+        .map(|(side, material)| {
+            let (plane, u_axis, v_axis) = side_geometry(brush, side);
+            Node::new("side")
+                .with("id", ids.next())
+                .with("plane", plane)
+                .with("material", material)
+                .with(
+                    "uaxis",
+                    format_args!("[{u_axis} 0] {}", material::TEXTURE_SCALE),
+                )
+                .with(
+                    "vaxis",
+                    format_args!("[{v_axis} 0] {}", material::TEXTURE_SCALE),
+                )
+                .with("rotation", 0)
+                .with("lightmapscale", 16)
+                .with("smoothing_groups", 0)
+        });
     // Collected first because the closure above borrows `ids`.
     let sides: Vec<_> = sides.collect();
     Node::new("solid").with("id", id).with_children(sides)
@@ -176,8 +173,8 @@ fn solid(brush: &Brush, ids: &mut Ids) -> Node {
 /// The three points must turn clockwise when seen from outside the brush,
 /// otherwise `vbsp` takes the inside for the outside.
 fn side_geometry(brush: &Brush, side: Side) -> (String, &'static str, &'static str) {
-    let [x0, y0, z0] = brush.min_units();
-    let [x1, y1, z1] = brush.max_units();
+    let [x0, y0, z0] = brush.min;
+    let [x1, y1, z1] = brush.max;
     let (points, u_axis, v_axis) = match side {
         Side::Up => (
             [[x0, y1, z1], [x1, y1, z1], [x1, y0, z1]],
@@ -230,11 +227,7 @@ mod tests {
 
     #[test]
     fn every_plane_faces_outwards() {
-        let brush = Brush {
-            min: Cell::new(-1, 2, 0),
-            max: Cell::new(3, 2, 1),
-            sides: [None; 6],
-        };
+        let brush = Brush::plain([-128, 256, 0], [512, 384, 256], material::NODRAW);
         for side in Side::ALL {
             let [a, b, c] = parse_plane(&side_geometry(&brush, side).0);
             let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];

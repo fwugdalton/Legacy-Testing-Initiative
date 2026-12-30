@@ -1,7 +1,7 @@
 //! Turns the errors of the other crates into translated texts.
 
 use sgm_compile::{CompileError, Diagnostic, InstallError, RunnerError, Tool};
-use sgm_level::{Problem, ProjectError};
+use sgm_level::{ElementKind, Problem, ProjectError};
 
 use crate::play::Failure;
 use crate::texts::Texts;
@@ -11,11 +11,38 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
     texts.get(match problem {
         Problem::Empty => "problem-empty",
         Problem::OutOfBounds(_) => "problem-out-of-bounds",
-        Problem::MissingPlayerStart => "problem-missing-start",
-        Problem::PlayerStartInSolid(_) => "problem-start-in-solid",
-        Problem::PlayerStartWithoutFloor(_) => "problem-start-without-floor",
+        Problem::MissingStart => "problem-missing-start",
+        Problem::MissingExit => "problem-missing-exit",
+        Problem::Misplaced(_, kind) => fit(kind),
         Problem::Unreachable(_) => "problem-unreachable",
     })
+}
+
+/// Message with the name of an element.
+pub const fn element(kind: ElementKind) -> &'static str {
+    match kind {
+        ElementKind::Start => "element-start",
+        ElementKind::Entrance => "element-entrance",
+        ElementKind::Exit => "element-exit",
+        ElementKind::Door => "element-door",
+        ElementKind::FloorButton => "element-floor-button",
+        ElementKind::Cube => "element-cube",
+        ElementKind::CompanionCube => "element-companion-cube",
+        ElementKind::CubeDropper => "element-cube-dropper",
+        ElementKind::BlueGunPedestal => "element-blue-gun-pedestal",
+        ElementKind::FullGunPedestal => "element-full-gun-pedestal",
+    }
+}
+
+/// Message that tells where an element can be placed.
+pub const fn fit(kind: ElementKind) -> &'static str {
+    match kind {
+        ElementKind::Entrance => "fit-entrance",
+        ElementKind::Exit => "fit-exit",
+        ElementKind::Door => "fit-door",
+        ElementKind::CubeDropper => "fit-cube-dropper",
+        _ => "fit-floor",
+    }
 }
 
 /// Explains why a project file cannot be used.

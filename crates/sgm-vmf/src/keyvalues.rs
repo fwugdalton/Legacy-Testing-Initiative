@@ -28,6 +28,20 @@ impl Node {
         self
     }
 
+    /// Changes a property that was already added.
+    #[must_use]
+    pub fn replace(mut self, key: &'static str, value: impl ToString) -> Self {
+        self.properties.retain(|(other, _)| *other != key);
+        self.with(key, value)
+    }
+
+    /// Tells whether a property has the given value.
+    pub fn has(&self, key: &str, value: &str) -> bool {
+        self.properties
+            .iter()
+            .any(|(other, found)| *other == key && found == value)
+    }
+
     /// Adds nested blocks and returns the block, for chaining.
     #[must_use]
     pub fn with_children(mut self, children: impl IntoIterator<Item = Self>) -> Self {

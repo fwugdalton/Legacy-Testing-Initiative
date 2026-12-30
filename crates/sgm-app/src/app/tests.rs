@@ -130,6 +130,27 @@ impl Session {
         self.frames(3);
     }
 
+    /// Drags an element from the palette to a face.
+    fn bring(&mut self, label: &str, to: Face) {
+        let from = self.harness.get_by_label(label).rect().center();
+        self.drag(from, self.on(to));
+        self.frames(1);
+    }
+
+    /// Adds a cube, a dropper, a button and a pedestal to the initial room.
+    fn build_chamber(&mut self) {
+        self.bring("Storage cube", face(1, 4, 0, Side::Down));
+        self.bring("Floor button", face(4, 4, 0, Side::Down));
+        // Rises to the ceiling, which cannot be seen from above.
+        self.bring("Cube dropper", face(2, 3, 0, Side::Down));
+        self.bring("Pedestal: blue portal", face(4, 1, 0, Side::Down));
+    }
+
+    /// Kind of the element of a face.
+    fn kind(&self, face: Face) -> Option<ElementKind> {
+        self.level().element(face).map(|element| element.kind)
+    }
+
     /// Turns the initial room into an L, using nothing but the mouse.
     fn build_l_shape(&mut self) {
         let corner = face(5, 0, 0, Side::East);
@@ -222,15 +243,65 @@ fn escape_cancels_a_drag() {
 }
 
 #[test]
-fn the_start_can_be_placed_and_turned() {
+fn elements_are_dragged_from_the_palette_and_moved() {
     let mut session = start(Language::English);
-    let floor = face(4, 4, 0, Side::Down);
-    session.click(session.on(floor), Modifiers::NONE);
-    session.button("Place start here");
-    session.button("Turn start");
-    let start = session.level().player_start.unwrap();
-    assert_eq!(start.cell, floor.cell);
-    assert_eq!(start.facing, sgm_level::Facing::North);
+    session.build_chamber();
+    let [cube, button] = [face(1, 4, 0, Side::Down), face(4, 4, 0, Side::Down)];
+    assert_eq!(session.kind(cube), Some(ElementKind::Cube));
+    assert_eq!(session.kind(button), Some(ElementKind::FloorButton));
+    let ceiling = face(2, 3, 2, Side::Up);
+    assert_eq!(session.kind(ceiling), Some(ElementKind::CubeDropper));
+    assert_eq!(session.level().validate(), []);
+
+    // Moving to a free face works, and to a busy one does not.
+    let free = face(3, 1, 0, Side::Down);
+    session.drag(session.on(cube), session.on(free));
+    assert_eq!(session.kind(cube), None);
+    assert_eq!(session.kind(free), Some(ElementKind::Cube));
+    session.drag(session.on(free), session.on(button));
+    assert_eq!(session.kind(free), Some(ElementKind::Cube));
+    assert_eq!(session.kind(button), Some(ElementKind::FloorButton));
+
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(session.kind(cube), Some(ElementKind::Cube));
+}
+
+#[test]
+fn elements_are_placed_turned_copied_and_deleted() {
+    let mut session = start(Language::English);
+    let [first, second] = [face(4, 4, 0, Side::Down), face(4, 1, 0, Side::Down)];
+    session.click(session.on(first), Modifiers::NONE);
+    session.button("Companion Cube");
+    session.key(Modifiers::NONE, Key::R);
+    let element = session.level().element(first).unwrap();
+    assert_eq!(element.kind, ElementKind::CompanionCube);
+    assert_eq!(element.facing, Facing::North);
+
+    session.harness.event(egui::Event::Copy);
+    session.frames(1);
+    let copied = session.harness.output().platform_output.commands.iter();
+    let copied = copied.clone().find_map(|command| match command {
+        egui::OutputCommand::CopyText(text) => Some(text.clone()),
+        _ => None,
+    });
+    session.click(session.on(second), Modifiers::NONE);
+    session.harness.event(egui::Event::Paste(copied.unwrap()));
+    session.frames(1);
+    assert_eq!(session.level().element(second), Some(element));
+
+    session.key(Modifiers::NONE, Key::Delete);
+    assert_eq!(session.kind(second), None);
+    assert_eq!(session.kind(first), Some(ElementKind::CompanionCube));
+
+    // A door needs a corridor, which must be explained.
+    session.click(session.on(face(5, 0, 0, Side::East)), Modifiers::NONE);
+    let before = session.level().clone();
+    session.button("Door");
+    assert_eq!(*session.level(), before);
+    assert!(session.app().notice.is_some());
+
+    session.button("Blue portal only");
+    assert_eq!(session.level().starting_gun, StartingGun::Blue);
 }
 
 #[test]
@@ -326,6 +397,18 @@ fn pictures_of_the_window() {
             session.key(Modifiers::NONE, Key::P);
         }
         session.build_l_shape();
+        // The names in the palette change with the language.
+        for (kind, face) in [
+            (ElementKind::Cube, face(1, 4, 0, Side::Down)),
+            (ElementKind::CompanionCube, face(1, 1, 0, Side::Down)),
+            (ElementKind::FloorButton, face(4, 4, 0, Side::Down)),
+            (ElementKind::CubeDropper, face(3, 3, 0, Side::Down)),
+            (ElementKind::FullGunPedestal, face(7, 1, 0, Side::Down)),
+        ] {
+            let label = session.app().texts.get(messages::element(kind));
+            session.bring(&label, face);
+        }
+        session.key(Modifiers::NONE, Key::Escape);
         session.frames(2);
         let image = session.harness.render().unwrap();
         image
@@ -358,11 +441,12 @@ fn linked_portal(root: &Path) {
 #[test]
 #[cfg(unix)]
 #[ignore = "needs Portal"]
-fn the_play_button_compiles_the_l_shaped_room() {
+fn the_play_button_compiles_a_chamber() {
     let portal = tempfile::tempdir().unwrap();
     linked_portal(portal.path());
     let mut session = start(Language::English);
     session.build_l_shape();
+    session.build_chamber();
     session.harness.state_mut().install = PortalInstall::at(portal.path());
     session.button("Play");
 

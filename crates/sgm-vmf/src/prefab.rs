@@ -1,0 +1,739 @@
+//! Builds each element out of the pieces the original maps use.
+//!
+//! Portal has no single entity for a button or an elevator. The entities, sizes
+//! and delays below were read from the original maps: `testchmb_a_02` for the
+//! button, the door, the elevator and the dropper, `testchmb_a_08_advanced` for
+//! the end of the level, and `testchmb_a_07` for the pedestal.
+//!
+//! Positions are relative to the middle of the face, with X pointing where the
+//! element looks. For elements on walls, X goes into the wall and zero is the
+//! height of the floor.
+
+use sgm_level::{BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Side, StartingGun};
+
+use crate::brush::Brush;
+use crate::export::{Ids, entity, solid};
+use crate::keyvalues::Node;
+use crate::material;
+
+/// Start of the name of every cube, so that one filter recognizes them all.
+const CUBE: &str = "box";
+
+/// Name of the filter that only lets cubes through.
+const CUBE_FILTER: &str = "filter_boxes";
+
+/// Color and brightness of the lamps in elevators, from the original maps.
+const LAMP: [(&str, &str); 4] = [
+    ("_light", "183 204 218 60"),
+    ("_lightHDR", "183 204 218 40"),
+    ("_lightscaleHDR", "1"),
+    ("_quadratic_attn", "1"),
+];
+
+/// Distance the exit elevator goes up. The shaft ends right above it.
+const RIDE: i32 = 184;
+
+/// A model that is part of an element, placed in the world.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    /// Path inside the game.
+    pub path: &'static str,
+    /// Which set of textures to use.
+    pub skin: usize,
+    /// Position in Source units.
+    pub origin: [i32; 3],
+    /// Pitch, yaw and roll, in degrees.
+    pub angles: [i32; 3],
+}
+
+/// Everything the elements of a level add to the map.
+#[derive(Default)]
+pub struct Parts {
+    /// Boxes to dig out of the solid blocks, by their two corners.
+    pub holes: Vec<[[i32; 3]; 2]>,
+    /// Extra solids of the world.
+    pub world: Vec<Brush>,
+    /// Entities.
+    pub entities: Vec<Node>,
+    /// Models among those entities.
+    models: Vec<Model>,
+}
+
+/// Builds every element of a level.
+pub fn build(level: &Level, ids: &mut Ids) -> Parts {
+    let mut parts = Parts::default();
+    let mut doors = Vec::new();
+    let mut has_button = false;
+    for (index, (_, element)) in level.elements().enumerate() {
+        has_button |= element.kind == ElementKind::FloorButton;
+        if matches!(element.kind, ElementKind::Door | ElementKind::Exit) {
+            doors.extend(["left", "right"].map(|leaf| format!("e{index}_{leaf}")));
+        }
+    }
+    for (index, (face, element)) in level.elements().enumerate() {
+        Builder {
+            ids: &mut *ids,
+            parts: &mut parts,
+            origin: origin(face),
+            yaw: yaw(level, face, element),
+            prefix: format!("e{index}"),
+        }
+        .element(element.kind, level.starting_gun, &doors);
+    }
+    if level.elements().any(|(_, e)| needs_filter(e.kind)) {
+        parts.entities.push(
+            entity("filter_activator_name", [0; 3], ids)
+                .with("targetname", CUBE_FILTER)
+                .with("filtername", format_args!("{CUBE}*"))
+                .with("Negated", "Allow entities that match criteria"),
+        );
+    }
+    // Without a button nothing would ever open the doors.
+    if !has_button && !doors.is_empty() {
+        let open = doors
+            .iter()
+            .map(|door| output("OnMapSpawn", door, "Open", 0));
+        let node = entity("logic_auto", [0; 3], ids).with("spawnflags", 1);
+        parts.entities.push(connect(node, open));
+    }
+    parts
+}
+
+/// Models of one element, for showing it outside the game.
+#[must_use]
+pub fn models(level: &Level, face: Face, element: Element) -> Vec<Model> {
+    let mut parts = Parts::default();
+    Builder {
+        ids: &mut Ids::default(),
+        parts: &mut parts,
+        origin: origin(face),
+        yaw: yaw(level, face, element),
+        prefix: String::new(),
+    }
+    .element(element.kind, StartingGun::None, &[]);
+    parts.models
+}
+
+/// Tells whether the element reacts to cubes only.
+const fn needs_filter(kind: ElementKind) -> bool {
+    matches!(kind, ElementKind::FloorButton | ElementKind::CubeDropper)
+}
+
+/// Middle of a face in Source units. For walls, at the height of the floor.
+fn origin(face: Face) -> [i32; 3] {
+    let [dx, dy, dz] = face.side.normal();
+    let Cell { x, y, z } = face.cell;
+    let half = BLOCK_SIZE / 2;
+    [
+        x * BLOCK_SIZE + half + dx * half,
+        y * BLOCK_SIZE + half + dy * half,
+        z * BLOCK_SIZE + dz.max(0) * BLOCK_SIZE,
+    ]
+}
+
+/// Direction of the X axis of an element, in degrees.
+fn yaw(level: &Level, face: Face, element: Element) -> i32 {
+    match (face.side, element.kind) {
+        (Side::East, _) => 0,
+        (Side::North, _) => 90,
+        (Side::West, _) => 180,
+        (Side::South, _) => 270,
+        (_, ElementKind::Door) => level.door_facing(face.cell, element.facing).yaw(),
+        // The other elements look the same from every side, except for these.
+        (_, ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube)
+        | (_, ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal) => element.facing.yaw(),
+        _ => Facing::East.yaw(),
+    }
+}
+
+/// One line of the connections of an entity: when `event` happens, `target`
+/// receives `input` after `delay` seconds.
+///
+/// `input` may include a parameter, separated by a comma.
+fn output(event: &'static str, target: &str, input: &str, delay: i32) -> (&'static str, String) {
+    let comma = if input.contains(',') { "" } else { "," };
+    (event, format!("{target},{input}{comma},{delay},-1"))
+}
+
+/// Adds connections to an entity.
+fn connect(node: Node, outputs: impl IntoIterator<Item = (&'static str, String)>) -> Node {
+    let connections = outputs
+        .into_iter()
+        .fold(Node::new("connections"), |node, (event, action)| {
+            node.with(event, action)
+        });
+    node.with_children([connections])
+}
+
+/// Creates the pieces of one element.
+struct Builder<'a> {
+    ids: &'a mut Ids,
+    parts: &'a mut Parts,
+    origin: [i32; 3],
+    yaw: i32,
+    /// Start of the names of the entities, unique for each element.
+    prefix: String,
+}
+
+impl Builder<'_> {
+    /// Creates everything an element needs.
+    fn element(&mut self, kind: ElementKind, gun: StartingGun, doors: &[String]) {
+        match kind {
+            ElementKind::Start => self.player([0, 0, 1], 0, gun),
+            ElementKind::Entrance => self.entrance(gun),
+            ElementKind::Exit => self.exit(),
+            ElementKind::Door => {
+                self.door(0);
+                // Closes the gap between the frame and the ceiling.
+                let [min, max] = self.area([-8, -64, 104], [8, 64, 128]);
+                let metal = "METAL/METALWALL048B";
+                self.parts.world.push(Brush::plain(min, max, metal));
+            }
+            ElementKind::FloorButton => self.button(doors),
+            ElementKind::Cube => self.cube([0, 0, 21], 0),
+            ElementKind::CompanionCube => self.cube([0, 0, 21], 1),
+            ElementKind::CubeDropper => self.dropper(),
+            ElementKind::BlueGunPedestal => self.pedestal(false),
+            ElementKind::FullGunPedestal => self.pedestal(true),
+        }
+    }
+
+    // ----- Pieces -----
+
+    /// Name of an entity of this element.
+    fn name(&self, name: &str) -> String {
+        format!("{}_{name}", self.prefix)
+    }
+
+    /// Takes a position to the world.
+    fn at(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
+        let (x, y) = match self.yaw {
+            90 => (-y, x),
+            180 => (-x, -y),
+            270 => (y, -x),
+            _ => (x, y),
+        };
+        [self.origin[0] + x, self.origin[1] + y, self.origin[2] + z]
+    }
+
+    /// Takes a box to the world.
+    fn area(&self, a: [i32; 3], b: [i32; 3]) -> [[i32; 3]; 2] {
+        let (a, b) = (self.at(a), self.at(b));
+        [
+            [0, 1, 2].map(|axis| a[axis].min(b[axis])),
+            [0, 1, 2].map(|axis| a[axis].max(b[axis])),
+        ]
+    }
+
+    /// Digs a box out of the solid blocks.
+    fn dig(&mut self, a: [i32; 3], b: [i32; 3]) {
+        let hole = self.area(a, b);
+        self.parts.holes.push(hole);
+    }
+
+    /// Text of a direction, relative to the element.
+    fn angles(&self, [pitch, yaw, roll]: [i32; 3]) -> String {
+        format!("{pitch} {} {roll}", (yaw + self.yaw) % 360)
+    }
+
+    /// Creates a point entity.
+    fn point(&mut self, class: &'static str, at: [i32; 3]) -> Node {
+        entity(class, self.at(at), self.ids)
+    }
+
+    /// Creates an entity made of one box.
+    fn volume(
+        &mut self,
+        class: &'static str,
+        material: &'static str,
+        [a, b]: [[i32; 3]; 2],
+    ) -> Node {
+        let [min, max] = self.area(a, b);
+        let middle = [0, 1, 2].map(|axis| i32::midpoint(min[axis], max[axis]));
+        let node = entity(class, middle, self.ids);
+        node.with_children([solid(&Brush::plain(min, max, material), self.ids)])
+    }
+
+    /// Creates an entity with a model.
+    fn model(
+        &mut self,
+        class: &'static str,
+        path: &'static str,
+        skin: usize,
+        at: [i32; 3],
+        angles: [i32; 3],
+    ) -> Node {
+        self.parts.models.push(Model {
+            path,
+            skin,
+            origin: self.at(at),
+            angles: [angles[0], (angles[1] + self.yaw) % 360, angles[2]],
+        });
+        let angles = self.angles(angles);
+        self.point(class, at)
+            .with("angles", angles)
+            .with("model", path)
+            .with("skin", skin)
+            // Collides with the exact shape of the model.
+            .with("solid", 6)
+    }
+
+    /// Adds an entity to the map.
+    fn add(&mut self, node: Node) {
+        self.parts.entities.push(node);
+    }
+
+    /// Adds a model that never moves.
+    fn scenery(&mut self, path: &'static str, at: [i32; 3], yaw: i32) {
+        let node = self.model("prop_static", path, 0, at, [0, yaw, 0]);
+        self.add(node);
+    }
+
+    /// Adds a sound that other entities can play.
+    fn sound(&mut self, name: &str, message: &str, at: [i32; 3]) {
+        let node = self
+            .point("ambient_generic", at)
+            .with("targetname", self.name(name))
+            .with("message", message)
+            .with("health", 10)
+            .with("pitch", 100)
+            .with("pitchstart", 100)
+            .with("radius", 1250)
+            // Starts silent and plays only once.
+            .with("spawnflags", 48);
+        self.add(node);
+    }
+
+    /// Adds a lamp.
+    fn lamp(&mut self, at: [i32; 3]) {
+        let node = self.point("light", at);
+        self.add(
+            LAMP.iter()
+                .fold(node, |node, (key, value)| node.with(key, value)),
+        );
+    }
+
+    /// Adds a volume that reacts to what enters it.
+    fn trigger(
+        &mut self,
+        class: &'static str,
+        area: [[i32; 3]; 2],
+        flags: i32,
+        settings: impl FnOnce(Node) -> Node,
+        outputs: Vec<(&'static str, String)>,
+    ) {
+        let node = self
+            .volume(class, material::TRIGGER, area)
+            .with("spawnflags", flags);
+        self.add(connect(settings(node), outputs));
+    }
+
+    // ----- Elements -----
+
+    /// The place where the player appears, with the portal gun at hand.
+    fn player(&mut self, at: [i32; 3], yaw: i32, gun: StartingGun) {
+        let angles = self.angles([0, yaw, 0]);
+        let node = self.point("info_player_start", at).with("angles", angles);
+        self.add(node);
+        if gun != StartingGun::None {
+            // Falls on the player, who takes it at once.
+            let node = self
+                .point("weapon_portalgun", [at[0], at[1], at[2] + 56])
+                .with("CanFirePortal1", 1)
+                .with("CanFirePortal2", i32::from(gun == StartingGun::Full));
+            self.add(node);
+        }
+    }
+
+    /// Shaft with an elevator, whose opening is at `x`.
+    fn elevator(&mut self, x: i32) {
+        self.dig([x + 64, -128, 0], [x + 320, 128, 192]);
+        let shaft = "models/props/elevatorshaft_wall/elevatorshaft_wall.mdl";
+        self.scenery(shaft, [x, 0, 96], 180);
+        let caps = "models/props/elevator_caps/elevator_caps.mdl";
+        self.scenery(caps, [x + 43, 0, 96], 180);
+        for (name, path) in [
+            ("cabin", "models/props/round_elevator_body.mdl"),
+            ("cabin_door", "models/props/round_elevator_doors.mdl"),
+        ] {
+            let name = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [x + 192, 0, 17], [0, 45, 0])
+                .with("targetname", name);
+            self.add(node);
+        }
+        self.sound("chime", "Portal.elevator_chime", [x + 152, 0, 70]);
+        self.lamp([x + 192, 0, 152]);
+    }
+
+    /// What opens the door of the elevator, `delay` seconds after `event`.
+    fn open_cabin(&self, event: &'static str, delay: i32) -> Vec<(&'static str, String)> {
+        let door = self.name("cabin_door");
+        vec![
+            output(event, &door, "SetAnimation,open", delay),
+            output(event, &door, "SetDefaultAnimation,", delay),
+            output(event, &door, "DisableCollision", delay),
+            output(event, &self.name("chime"), "PlaySound", delay),
+        ]
+    }
+
+    /// Elevator that brings the player.
+    fn entrance(&mut self, gun: StartingGun) {
+        self.dig([0, -64, 0], [64, 64, 128]);
+        self.elevator(0);
+        self.player([192, 0, 24], 180, gun);
+        let node = self.point("logic_auto", [152, 0, 24]).with("spawnflags", 1);
+        self.add(connect(node, self.open_cabin("OnMapSpawn", 2)));
+    }
+
+    /// Door, short corridor and elevator that ends the level.
+    fn exit(&mut self) {
+        // The frame of the door hides the lower ceiling around it.
+        self.dig([0, -64, 0], [32, 64, 104]);
+        self.dig([32, -64, 0], [192, 64, 128]);
+        self.dig([224, -96, 192], [416, 96, 368]);
+        self.door(16);
+        self.elevator(128);
+        self.lamp([104, 0, 112]);
+
+        let opening = self.open_cabin("OnStartTouch", 0);
+        let corridor = [[48, -64, 0], [112, 64, 104]];
+        self.trigger("trigger_once", corridor, 1, |node| node, opening);
+
+        let train = self.name("train");
+        let door = self.name("cabin_door");
+        let leaving = vec![
+            output("OnStartTouch", &door, "SetAnimation,close", 0),
+            output("OnStartTouch", &door, "SetDefaultAnimation,idle_closed", 0),
+            output("OnStartTouch", &door, "EnableCollision", 0),
+            output("OnStartTouch", &self.name("barrier"), "Enable", 0),
+            output("OnStartTouch", &train, "StartForward", 3),
+            output("OnStartTouch", &self.name("departure"), "PlaySound", 3),
+            output("OnStartTouch", &self.name("shake"), "StartShake", 3),
+        ];
+        let cabin = [[320, -64, 16], [376, 64, 101]];
+        self.trigger("trigger_once", cabin, 1, |node| node, leaving);
+
+        // Keeps the player inside while the door closes.
+        let barrier = [[256, -48, 16], [272, 48, 144]];
+        let node = self
+            .volume("func_brush", material::INVISIBLE, barrier)
+            .with("targetname", self.name("barrier"))
+            .with("StartDisabled", 1)
+            .with("spawnflags", 2);
+        self.add(node);
+
+        // The elevator hangs from an invisible train on a vertical track.
+        let start = [320, 0, 88];
+        let floor = [[224, -96, 12], [416, 96, 16]];
+        let [x, y, z] = self.at(start);
+        let node = self
+            .volume("func_tracktrain", material::INVISIBLE, floor)
+            .replace("origin", format_args!("{x} {y} {z}"))
+            .with("targetname", self.name("train"))
+            .with("target", self.name("track_1"))
+            .with("startspeed", 65)
+            .with("speed", 0)
+            .with("wheels", 50)
+            .with("height", 0)
+            .with("bank", 0)
+            .with("dmg", 1)
+            .with("volume", "0.85")
+            .with("StopSound", "eli_lab.elevator_stop")
+            .with("orientationtype", 0)
+            .with("velocitytype", 0)
+            .with("spawnflags", 651);
+        self.add(node);
+        for name in ["cabin", "cabin_door"] {
+            self.attach(name, "train");
+        }
+        let node = self
+            .point("path_track", start)
+            .with("targetname", self.name("track_1"))
+            .with("target", self.name("track_2"))
+            .with("orientationtype", 1)
+            .with("angles", "-90 0 0");
+        self.add(node);
+        let arrived = [
+            output("OnPass", &train, "Stop", 0),
+            output("OnPass", &self.name("arrival"), "PlaySound", 0),
+            output("OnPass", &self.name("fade"), "Fade", 0),
+            output("OnPass", &self.name("console"), "Command,disconnect", 3),
+        ];
+        let node = self
+            .point("path_track", [start[0], 0, start[2] + RIDE])
+            .with("targetname", self.name("track_2"))
+            .with("orientationtype", 1)
+            .with("angles", "-90 0 0");
+        self.add(connect(node, arrived));
+
+        self.sound("departure", "Portal.elevator_start", [280, 0, 70]);
+        self.sound("arrival", "Doors.FullClose11", [280, 0, 70]);
+        let node = self
+            .point("env_shake", [300, 0, 40])
+            .with("targetname", self.name("shake"))
+            .with("amplitude", 4)
+            .with("duration", 2)
+            .with("frequency", "2.5")
+            .with("radius", 500);
+        self.add(node);
+        let node = self
+            .point("env_fade", [300, 0, 60])
+            .with("targetname", self.name("fade"))
+            .with("duration", 2)
+            .with("holdtime", 2)
+            .with("rendercolor", "0 0 0")
+            .with("renderamt", 255);
+        self.add(node);
+        let node = self
+            .point("point_clientcommand", [300, 0, 80])
+            .with("targetname", self.name("console"));
+        self.add(node);
+    }
+
+    /// Makes an entity of this element move along with another one.
+    fn attach(&mut self, name: &str, parent: &str) {
+        let (name, parent) = (self.name(name), self.name(parent));
+        for node in &mut self.parts.entities {
+            if node.has("targetname", &name) {
+                *node = node.clone().with("parentname", &parent);
+            }
+        }
+    }
+
+    /// Sliding door in its frame, at `x`.
+    fn door(&mut self, x: i32) {
+        self.scenery(
+            "models/props/door_01_frame_wide_reference.mdl",
+            [x, 0, 0],
+            0,
+        );
+        // Invisible doors do the movement and carry the visible leaves.
+        for (name, path, side, direction) in [
+            ("left", "models/props/door_01_lftdoor_reference.mdl", 1, 90),
+            (
+                "right",
+                "models/props/door_01_rtdoor_reference.mdl",
+                -1,
+                270,
+            ),
+        ] {
+            let area = [[x - 4, 0, 1], [x + 4, side * 56, 104]];
+            let movement = self.angles([0, direction, 0]);
+            let node = self
+                .volume("func_door", material::NODRAW, area)
+                .with("targetname", self.name(name))
+                .with("movedir", movement)
+                .with("speed", 250)
+                .with("lip", 12)
+                .with("wait", -1)
+                .with("dmg", 0)
+                .with("noise2", "Doors.FullClose8")
+                .with("spawnflags", 0);
+            self.add(node);
+            let parent = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [x, 0, 0], [0; 3])
+                .with("parentname", parent);
+            self.add(node);
+        }
+    }
+
+    /// Large button that opens `doors` while something holds it down.
+    fn button(&mut self, doors: &[String]) {
+        self.scenery("models/props/button_base_reference.mdl", [0; 3], 90);
+        let plate = self.name("plate");
+        let mut outputs = vec![
+            output("OnOpen", &self.name("down"), "PlaySound", 0),
+            output("OnClose", &self.name("up"), "PlaySound", 0),
+        ];
+        // shortcut: every button opens every door, until the level has connections.
+        for door in doors {
+            outputs.push(output("OnOpen", door, "Open", 0));
+            outputs.push(output("OnClose", door, "Close", 0));
+        }
+        let node = self
+            .volume("func_door", material::NODRAW, [[-30, -29, 1], [30, 29, 10]])
+            .with("targetname", &plate)
+            .with("movedir", "90 0 0")
+            .with("speed", 25)
+            .with("lip", 0)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("spawnflags", 0);
+        self.add(connect(node, outputs));
+        let top = "models/props/button_top_reference.mdl";
+        let node = self
+            .model("prop_dynamic", top, 0, [0, 0, 2], [0; 3])
+            .with("parentname", &plate);
+        self.add(node);
+
+        // One volume for cubes and one for people. While one is busy the other
+        // is off, so the button does not go up when only one of them leaves.
+        let cubes = [[-4, -4, 15], [4, 4, 17]];
+        let people = [[-24, -24, 14], [24, 24, 16]];
+        for (name, other, area, flags) in [
+            ("cubes", "people", cubes, 76),
+            ("people", "cubes", people, 1),
+        ] {
+            let (name, other) = (self.name(name), self.name(other));
+            let outputs = vec![
+                output("OnStartTouch", &other, "Disable", 0),
+                output("OnStartTouch", &plate, "Open", 0),
+                output("OnEndTouchAll", &other, "Enable", 0),
+                output("OnEndTouchAll", &plate, "Close", 0),
+            ];
+            let settings = |node: Node| {
+                let node = node.with("targetname", name).with("wait", 1);
+                if flags == 1 {
+                    node
+                } else {
+                    node.with("filtername", CUBE_FILTER)
+                }
+            };
+            self.trigger("trigger_multiple", area, flags, settings, outputs);
+        }
+        self.sound("down", "Portal.button_down", [0, 0, 8]);
+        self.sound("up", "Portal.button_up", [0, 0, 8]);
+    }
+
+    /// Name of the cube of this element.
+    fn cube_name(&self) -> String {
+        format!("{CUBE}_{}", self.prefix)
+    }
+
+    /// A cube that can be carried. Skin 1 is the companion cube.
+    fn cube(&mut self, at: [i32; 3], skin: usize) {
+        let path = "models/props/metal_box.mdl";
+        let name = self.cube_name();
+        let node = self
+            .model("prop_physics", path, skin, at, [0; 3])
+            .with("targetname", name)
+            .with("spawnflags", 256)
+            .with("physdamagescale", "0.1")
+            .with("inertiaScale", "1.0");
+        self.add(node);
+    }
+
+    /// Tube that drops a cube when the level starts, and prepares the next one.
+    fn dropper(&mut self) {
+        self.dig([-56, -56, 0], [56, 56, 248]);
+        let (cover, plug) = (self.name("cover"), self.name("plug"));
+        let (exit, maker) = (self.name("mouth"), self.name("maker"));
+        let relay = self.name("drop");
+        for (name, path) in [
+            ("tube", "models/props/box_dropper.mdl"),
+            ("cover", "models/props/box_dropper_cover.mdl"),
+        ] {
+            let name = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [0, 0, -92], [0; 3])
+                .with("targetname", name);
+            self.add(node);
+        }
+        // Holds the next cube while the cover closes.
+        let node = self
+            .volume(
+                "func_brush",
+                material::NODRAW,
+                [[-48, -48, -100], [48, 48, -96]],
+            )
+            .with("targetname", &plug)
+            .with("StartDisabled", 1);
+        self.add(node);
+
+        let node = self
+            .point("logic_relay", [0, 0, -80])
+            .with("targetname", &relay);
+        let outputs = [
+            output("OnTrigger", &cover, "SetAnimation,open", 0),
+            output("OnTrigger", &exit, "Enable", 0),
+            output("OnTrigger", &plug, "Disable", 0),
+        ];
+        self.add(connect(node, outputs));
+        let outputs = vec![
+            output("OnEndTouch", &maker, "ForceSpawn", 0),
+            output("OnEndTouch", &cover, "SetAnimation,close", 0),
+            output("OnEndTouch", &plug, "Enable", 0),
+            output("OnEndTouch", &plug, "Disable", 2),
+            output("OnEndTouch", "!self", "Disable", 0),
+            output("OnTrigger", "!activator", "Wake", 0),
+        ];
+        let area = [[-56, -56, -104], [56, 56, 32]];
+        let settings = |node: Node| {
+            node.with("targetname", &exit)
+                .with("filtername", CUBE_FILTER)
+                .with("StartDisabled", 1)
+                .with("wait", 1)
+        };
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
+
+        let template = self.name("template");
+        self.cube([0, 0, 200], 0);
+        // Hidden above the ceiling, so the editor has nothing to show.
+        self.parts.models.pop();
+        let node = self
+            .point("point_template", [0, 0, 200])
+            .with("targetname", &template)
+            .with("Template01", self.cube_name())
+            // Keeps the name of the copies, which the filters look for.
+            .with("spawnflags", 2);
+        self.add(node);
+        let node = self
+            .point("env_entity_maker", [0, 0, 200])
+            .with("targetname", &maker)
+            .with("EntityTemplate", &template)
+            .with("angles", "0 0 0")
+            .with("spawnflags", 0);
+        self.add(node);
+        let node = self.point("logic_auto", [0, 0, -72]).with("spawnflags", 1);
+        let outputs = [
+            output("OnMapSpawn", &maker, "ForceSpawn", 0),
+            output("OnMapSpawn", &relay, "Trigger", 3),
+        ];
+        self.add(connect(node, outputs));
+    }
+
+    /// Pedestal that offers a portal gun.
+    fn pedestal(&mut self, full: bool) {
+        let lamp = self.name("light");
+        let stand = self.name("stand");
+        for (name, path, solid) in [
+            ("base", "models/props/pedestal_base_reference.mdl", true),
+            ("stand", "models/props/pedestal_center_reference.mdl", false),
+        ] {
+            let name = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [0, 0, -4], [0; 3])
+                .replace("solid", if solid { 6 } else { 0 })
+                .with("targetname", name)
+                // The origin is under the floor, where there is no light.
+                .with("lightingorigin", &lamp);
+            self.add(node);
+        }
+        let node = self
+            .point("info_lighting_relative", [24, 0, 24])
+            .with("targetname", &lamp);
+        self.add(node);
+        let node = self
+            .model(
+                "weapon_portalgun",
+                "models/weapons/w_portalgun.mdl",
+                0,
+                [-14, 0, 43],
+                [0, 180, -90],
+            )
+            .with("CanFirePortal1", 1)
+            .with("CanFirePortal2", i32::from(full))
+            // Stays in the air until somebody takes it.
+            .with("spawnflags", 1);
+        self.add(node);
+        self.sound("opening", "Buttons.snd22", [0, 0, 8]);
+        let outputs = vec![
+            output("OnStartTouch", &stand, "SetAnimation,open", 0),
+            output("OnStartTouch", &self.name("opening"), "PlaySound", 0),
+        ];
+        let area = [[-96, -96, 0], [96, 96, 52]];
+        self.trigger("trigger_once", area, 1, |node| node, outputs);
+    }
+}

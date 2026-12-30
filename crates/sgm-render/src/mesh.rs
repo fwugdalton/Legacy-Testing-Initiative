@@ -1,13 +1,11 @@
 //! Converts levels into triangles.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Vec2, Vec3};
-use sgm_level::{Face, Facing, Level, PlayerStart, Side, Surface};
+use glam::{IVec3, Mat3, Vec2, Vec3};
+use sgm_assets::ModelVertex;
+use sgm_level::{BLOCK_SIZE, Element, ElementKind, Face, Facing, Level, Side, Surface};
 
 use crate::pick::{corner, normal};
-
-/// Size of the player in blocks: 32 x 32 x 72 units.
-const PLAYER_SIZE: Vec3 = Vec3::new(0.25, 0.25, 0.5625);
 
 /// Corner of a textured triangle. The layout matches `shader.wgsl`.
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -114,16 +112,42 @@ pub fn highlight<'a>(
     })
 }
 
-/// Draws the player as a box with an arrow on the floor.
+/// Space an element takes in the room, by its two corners. It is what the mouse
+/// can grab, and what is drawn if the models of the game are not available.
 #[must_use]
-pub fn player(start: PlayerStart) -> Vec<ColorVertex> {
-    /// Orange, like the jumpsuit of the test subject.
-    const COLOR: [f32; 3] = [0.95, 0.42, 0.08];
-    let paint = |light: f32| {
-        let [r, g, b] = COLOR.map(|channel| channel * light);
-        [r, g, b, 1.0]
+pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
+    // Width, depth and height in blocks.
+    let size = match element.kind {
+        ElementKind::Start => Vec3::new(0.25, 0.25, 0.5625),
+        ElementKind::Entrance | ElementKind::Exit => Vec3::new(1.0, 0.1, 0.85),
+        ElementKind::Door => Vec3::new(1.0, 0.27, 0.85),
+        ElementKind::FloorButton => Vec3::new(0.94, 0.94, 0.12),
+        ElementKind::Cube | ElementKind::CompanionCube => Vec3::splat(0.32),
+        ElementKind::CubeDropper => Vec3::new(0.85, 0.85, 0.72),
+        ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => Vec3::new(0.3, 0.3, 0.45),
     };
-    let feet = corner(start.cell) + Vec3::new(0.5, 0.5, 0.01);
+    let across = match face.side {
+        Side::East | Side::West => true,
+        Side::North | Side::South => false,
+        Side::Up | Side::Down => matches!(element.facing, Facing::East | Facing::West),
+    };
+    let half = if across {
+        Vec3::new(size.y, size.x, 0.0)
+    } else {
+        Vec3::new(size.x, size.y, 0.0)
+    } / 2.0;
+    let floor = corner(face.cell) + Vec3::new(0.5, 0.5, 0.0);
+    let base = match face.side {
+        Side::Down => floor,
+        Side::Up => floor + Vec3::Z * (1.0 - size.z),
+        _ => floor + normal(face) * (0.5 - size.y / 2.0),
+    };
+    [base - half, base + half + Vec3::Z * size.z]
+}
+
+/// Draws a box.
+#[must_use]
+pub fn solid_box([min, max]: [Vec3; 2], [r, g, b, opacity]: [f32; 4]) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     for side in Side::ALL {
         // A unit cube seen from outside is a cell seen from inside, turned
@@ -132,33 +156,64 @@ pub fn player(start: PlayerStart) -> Vec<ColorVertex> {
             cell: sgm_level::Cell::new(0, 0, 0),
             side,
         };
-        let corners =
-            corners(face).map(|corner| feet + (corner - Vec3::new(0.5, 0.5, 0.0)) * PLAYER_SIZE);
+        let corners = corners(face).map(|corner| min + corner * (max - min));
         // Seen from outside, the top is the lit side.
-        let color = paint(light(side.opposite()));
+        let light = light(side.opposite());
         vertices.extend(TRIANGLES.iter().rev().map(|i| ColorVertex {
             position: corners[*i],
-            color,
+            color: [r * light, g * light, b * light, opacity],
         }));
     }
-    let (forward, left) = match start.facing {
-        Facing::East => (Vec3::X, Vec3::Y),
-        Facing::North => (Vec3::Y, -Vec3::X),
-        Facing::West => (-Vec3::X, -Vec3::Y),
-        Facing::South => (-Vec3::Y, Vec3::X),
-    };
-    vertices.extend(
-        [
-            forward * 0.45,
-            forward * 0.2 + left * 0.18,
-            forward * 0.2 - left * 0.18,
-        ]
-        .map(|offset| ColorVertex {
-            position: feet + offset,
-            color: paint(1.0),
-        }),
-    );
     vertices
+}
+
+/// Draws an arrow on the floor that shows which way an element looks.
+#[must_use]
+pub fn direction(face: Face, facing: Facing, color: [f32; 4]) -> [ColorVertex; 3] {
+    let [x, y, _] = facing.side().normal();
+    let forward = Vec3::new(x as f32, y as f32, 0.0);
+    let left = Vec3::new(-forward.y, forward.x, 0.0);
+    let center = corner(face.cell) + Vec3::new(0.5, 0.5, 0.01);
+    [
+        forward * 0.45,
+        forward * 0.2 + left * 0.18,
+        forward * 0.2 - left * 0.18,
+    ]
+    .map(|offset| ColorVertex {
+        position: center + offset,
+        color,
+    })
+}
+
+/// Places a mesh of a model in the level.
+///
+/// `origin` and `angles` (pitch, yaw and roll in degrees) use the units of the
+/// engine. `material` is the position in the list given to the renderer.
+pub fn model(
+    mesh: &[ModelVertex],
+    material: u32,
+    origin: [i32; 3],
+    angles: [i32; 3],
+) -> impl Iterator<Item = SurfaceVertex> {
+    let [pitch, yaw, roll] = angles.map(|angle| (angle as f32).to_radians());
+    let rotation =
+        Mat3::from_rotation_z(yaw) * Mat3::from_rotation_y(pitch) * Mat3::from_rotation_x(roll);
+    let origin = IVec3::from_array(origin).as_vec3();
+    // The engine lists the corners the other way around.
+    mesh.as_chunks::<3>().0.iter().flat_map(move |triangle| {
+        [2, 1, 0].map(|i| {
+            let vertex = triangle[i];
+            let normal = rotation * Vec3::from_array(vertex.normal);
+            SurfaceVertex {
+                position: (origin + rotation * Vec3::from_array(vertex.position))
+                    / BLOCK_SIZE as f32,
+                uv: Vec2::from_array(vertex.uv),
+                material,
+                // Close to the light of the faces of the level.
+                light: 0.7 + 0.25 * normal.z + 0.1 * normal.x.abs(),
+            }
+        })
+    })
 }
 
 #[cfg(test)]
@@ -186,20 +241,42 @@ mod tests {
     }
 
     #[test]
-    fn player_is_visible_from_outside() {
-        let start = PlayerStart {
-            cell: Cell::new(0, 0, 0),
-            facing: Facing::North,
-        };
-        let vertices = player(start);
-        let center = Vec3::new(0.5, 0.5, PLAYER_SIZE.z / 2.0);
-        for triangle in vertices[..36].chunks(3) {
+    fn boxes_are_visible_from_outside() {
+        let bounds = [Vec3::new(1.0, 2.0, 3.0), Vec3::new(2.0, 2.5, 5.0)];
+        let center = (bounds[0] + bounds[1]) / 2.0;
+        let vertices = solid_box(bounds, [1.0; 4]);
+        assert_eq!(vertices.len(), 36);
+        for triangle in vertices.chunks(3) {
             let points = [0, 1, 2].map(|i| triangle[i].position);
             assert!(front(points).dot(points[0] - center) > 0.0);
         }
-        // The arrow is visible from above and points north.
-        let arrow = [36, 37, 38].map(|i| vertices[i].position);
+    }
+
+    #[test]
+    fn the_arrow_points_forward() {
+        let face = Face {
+            cell: Cell::new(0, 0, 0),
+            side: Side::Down,
+        };
+        let arrow = direction(face, Facing::North, [1.0; 4]).map(|vertex| vertex.position);
         assert_eq!(front(arrow), Vec3::Z);
         assert!(arrow[0].y > arrow[1].y);
+    }
+
+    #[test]
+    fn models_turn_like_in_the_engine() {
+        let vertex = ModelVertex {
+            position: [128.0, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0; 2],
+        };
+        for (angles, expected) in [
+            ([0, 90, 0], Vec3::Y),
+            // Positive pitch looks down.
+            ([90, 0, 0], -Vec3::Z),
+        ] {
+            let placed: Vec<_> = model(&[vertex; 3], 0, [128, 0, 0], angles).collect();
+            assert!((placed[0].position - Vec3::X).distance(expected) < 1e-5);
+        }
     }
 }

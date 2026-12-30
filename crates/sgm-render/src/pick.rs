@@ -53,6 +53,17 @@ impl Ray {
         Some(Cell::new(inside.x, inside.y, inside.z))
     }
 
+    /// Distance to a box given by its two corners, or `None` if the ray misses.
+    #[must_use]
+    pub fn distance_to_box(&self, [min, max]: [Vec3; 2]) -> Option<f32> {
+        // Division by zero gives infinity, which is what the comparison needs.
+        let a = (min - self.origin) / self.direction;
+        let b = (max - self.origin) / self.direction;
+        let enter = a.min(b).max_element();
+        let leave = a.max(b).min_element();
+        (enter <= leave && enter > 0.0).then_some(enter)
+    }
+
     /// Position along an axis that is closest to the ray, in blocks from
     /// `origin`. `None` if the axis points at the camera, where any small
     /// movement of the mouse would mean a huge distance.
@@ -68,9 +79,9 @@ impl Ray {
     }
 }
 
-/// Returns the closest visible face hit by the ray.
+/// Returns the closest visible face hit by the ray, and how far it is.
 #[must_use]
-pub fn pick(faces: &[Face], ray: &Ray) -> Option<Face> {
+pub fn pick(faces: &[Face], ray: &Ray) -> Option<(f32, Face)> {
     faces
         .iter()
         .filter_map(|face| {
@@ -78,7 +89,6 @@ pub fn pick(faces: &[Face], ray: &Ray) -> Option<Face> {
             (ray.cell_on_plane(*face)? == face.cell).then_some((distance, *face))
         })
         .min_by(|(a, _), (b, _)| a.total_cmp(b))
-        .map(|(_, face)| face)
 }
 
 #[cfg(test)]
@@ -98,12 +108,15 @@ mod tests {
             cell: Cell::new(3, 1, 0),
             side: Side::East,
         };
-        assert_eq!(pick(&faces, &ray), Some(expected));
+        assert_eq!(pick(&faces, &ray), Some((9.0, expected)));
+        let corners = [Vec3::new(1.0, 1.0, 0.0), Vec3::new(2.0, 2.0, 1.0)];
+        assert_eq!(ray.distance_to_box(corners), Some(6.0));
         let away = Ray {
             direction: -Vec3::X,
             ..ray
         };
         assert_eq!(pick(&faces, &away), None);
+        assert_eq!(away.distance_to_box(corners), None);
     }
 
     #[test]

@@ -10,7 +10,9 @@ mod pick;
 mod renderer;
 
 pub use camera::Camera;
-pub use mesh::{ColorVertex, SurfaceVertex, highlight, player, surfaces};
+pub use mesh::{
+    ColorVertex, SurfaceVertex, direction, element_box, highlight, model, solid_box, surfaces,
+};
 pub use pick::{Ray, center, normal, pick};
 pub use renderer::{MATERIAL_COUNT, Renderer};
 

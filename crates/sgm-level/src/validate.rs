@@ -74,7 +74,9 @@ impl Level {
                 .map(|(face, kind)| Problem::Misplaced(face, kind)),
         );
         let idle = self.elements().filter(|(face, element)| {
-            element.kind.is_activator() && self.connected(*face).next().is_none()
+            // The ones that obey do something by themselves.
+            let kind = element.kind;
+            kind.is_activator() && !kind.is_target() && self.connected(*face).next().is_none()
         });
         problems.extend(idle.map(|(face, element)| Problem::Unconnected(face, element.kind)));
         let count = |kind| self.elements().filter(|(_, e)| e.kind == kind).count();

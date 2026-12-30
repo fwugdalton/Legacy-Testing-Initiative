@@ -72,6 +72,7 @@ panel-out = Sin botones ni receptores, está siempre extendido.
 panel-all = Se extiende mientras todos sus botones y receptores están activos.
 incinerator-open = Sin botones ni receptores, la compuerta está siempre abierta.
 incinerator-all = La compuerta se abre mientras todos sus botones y receptores están activos.
+incinerator-burns = El primer cubo que quema activa para siempre todo lo que esté conectado a él.
 panel-reach = Distancia que avanza
 lift-glass = Cristal
 lift-concrete = Hormigón que acepta portales

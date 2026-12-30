@@ -72,6 +72,7 @@ panel-out = Sem botões nem recetores, está sempre estendido.
 panel-all = Estende-se enquanto todos os seus botões e recetores estão ativos.
 incinerator-open = Sem botões nem recetores, a tampa está sempre aberta.
 incinerator-all = A tampa abre enquanto todos os seus botões e recetores estão ativos.
+incinerator-burns = O primeiro cubo que queima ativa para sempre tudo o que estiver ligado a ele.
 panel-reach = Distância que avança
 lift-glass = Vidro
 lift-concrete = Parede que aceita portais

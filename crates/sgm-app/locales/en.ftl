@@ -73,6 +73,7 @@ panel-out = Without buttons or catchers, it is always out.
 panel-all = Comes out while all its buttons and catchers are active.
 incinerator-open = Without buttons or catchers, the hatch is always open.
 incinerator-all = The hatch opens while all its buttons and catchers are active.
+incinerator-burns = The first cube it burns activates everything it is connected to, for good.
 panel-reach = Distance it comes out
 lift-glass = Glass
 lift-concrete = Concrete that accepts portals

@@ -159,7 +159,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
     let mut parts = Parts::default();
     let names = names(level);
     for (face, element) in level.elements() {
-        let others = level.connected(face);
+        let others = level.buttons(face);
         let buttons: Vec<_> = others
             .map(|other| format!("{}_pressed", names[&other]))
             .collect();
@@ -1907,7 +1907,8 @@ impl Builder<'_> {
         }
     }
 
-    /// Hatch over a pit with fire, which kills people and destroys cubes.
+    /// Hatch over a pit with fire, which kills people and destroys cubes. The first
+    /// cube it burns turns it on for good, like a button.
     fn incinerator(&mut self) {
         // From here on, everything is around the middle of the four blocks.
         let half = BLOCK_SIZE / 2;
@@ -2050,7 +2051,10 @@ impl Builder<'_> {
                 .with("wait", 1)
                 .with("filtername", CUBE_FILTER)
         };
-        self.trigger("trigger_multiple", area, 8, settings, destroy());
+        self.state();
+        let mut outputs = destroy();
+        outputs.extend(self.turn("OnStartTouch", true));
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
         // Portals would open in the floor under the hatch.
         let area = [[-96, -96, 0], [96, 96, 2]];
         let node = self.volume("func_noportal_volume", material::INVISIBLE, area);

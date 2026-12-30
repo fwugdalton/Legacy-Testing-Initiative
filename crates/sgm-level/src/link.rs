@@ -25,7 +25,7 @@ impl ElementKind {
     pub const fn is_activator(self) -> bool {
         matches!(
             self,
-            Self::FloorButton | Self::PedestalButton | Self::BallCatcher
+            Self::FloorButton | Self::PedestalButton | Self::BallCatcher | Self::Incinerator
         )
     }
 
@@ -47,14 +47,19 @@ impl ElementKind {
 
 impl Level {
     /// Finds the connection two elements have or can have, whichever comes
-    /// first. A door has a limit of [`MAX_BUTTONS`].
+    /// first. If both can give orders, `a` does. A door has a limit of
+    /// [`MAX_BUTTONS`].
     #[must_use]
     pub fn connection(&self, a: Face, b: Face) -> Option<Connection> {
-        let connection = [(a, b), (b, a)].into_iter().find_map(|(from, to)| {
-            let activator = self.element(from)?.kind.is_activator();
+        let possible = |(from, to)| {
+            let activator = self.element(from)?.kind.is_activator() && from != to;
             (activator && self.element(to)?.kind.is_target()).then_some(Connection { from, to })
-        })?;
-        let free = self.connected(connection.to).count() < MAX_BUTTONS;
+        };
+        let connection = [(a, b), (b, a)]
+            .into_iter()
+            .filter_map(possible)
+            .min_by_key(|connection| !self.has_connection(*connection))?;
+        let free = self.buttons(connection.to).count() < MAX_BUTTONS;
         (free || self.has_connection(connection)).then_some(connection)
     }
 
@@ -66,6 +71,12 @@ impl Level {
         };
         self.set_connection(connection, !self.has_connection(connection));
         true
+    }
+
+    /// Elements that give orders to the one on this face.
+    pub fn buttons(&self, face: Face) -> impl Iterator<Item = Face> + '_ {
+        self.connections()
+            .filter_map(move |Connection { from, to }| (to == face).then_some(from))
     }
 
     /// Elements connected to the one on this face, whichever gives the orders.
@@ -109,6 +120,48 @@ mod tests {
         // The ones already there can still be removed.
         assert!(level.toggle_connection(floor(0, 0), floor(5, 5)));
         assert_eq!(level.connected(floor(5, 5)).count(), 15);
+    }
+
+    #[test]
+    fn incinerators_obey_and_give_orders() {
+        let mut level = Level::room("test", [8, 6, 3]);
+        let floor = |x, y| Face {
+            cell: Cell::new(x, y, 0),
+            side: Side::Down,
+        };
+        let [button, first, second] = [floor(1, 1), floor(2, 2), floor(5, 2)];
+        level.set_element(
+            button,
+            Some(Element::new(ElementKind::FloorButton, Facing::East)),
+        );
+        for face in [first, second] {
+            let element = Element::new(ElementKind::Incinerator, Facing::East);
+            assert!(level.place(face, element));
+        }
+        assert!(!level.toggle_connection(first, first));
+        assert!(level.toggle_connection(first, button));
+        assert!(level.toggle_connection(first, second));
+        assert!(level.buttons(first).eq([button]));
+        assert!(level.buttons(second).eq([first]));
+        // The line leaves from the edge of the hatch.
+        let connection = Connection {
+            from: first,
+            to: second,
+        };
+        let line = &level.lights()[&connection];
+        assert!(!line.lights.is_empty());
+        for light in &line.lights {
+            assert!(
+                light.max[0] <= 2 * 128
+                    || light.min[0] >= 4 * 128
+                    || light.max[1] <= 2 * 128
+                    || light.min[1] >= 4 * 128,
+                "{light:?}"
+            );
+        }
+        // Either order disconnects.
+        assert!(level.toggle_connection(second, first));
+        assert_eq!(level.connections().count(), 1);
     }
 
     #[test]

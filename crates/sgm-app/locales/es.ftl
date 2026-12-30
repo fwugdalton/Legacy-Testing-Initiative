@@ -130,7 +130,6 @@ element-security-camera = Cámara de seguridad
 element-glass = Cristal
 element-grate = Rejilla metálica
 element-ramp = Rampa
-element-exit-sign = Señal de salida
 element-countdown = Cuenta atrás
 fit-entrance = El ascensor de entrada necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 4 de fondo y 2 de alto, más el suelo.
 fit-exit = La salida necesita una pared con suelo delante y bloques sólidos detrás: 3 de ancho, 4 de fondo y 3 de alto, más el suelo.

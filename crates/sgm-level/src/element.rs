@@ -19,7 +19,7 @@ pub enum ElementKind {
     /// Elevator that brings the player, behind a wall. A small room with the sign of the
     /// chamber comes after it.
     Entrance,
-    /// Door and elevator that end the level, behind a wall.
+    /// Door and elevator that end the level, behind a wall. There is a sign over the door.
     Exit,
     /// Door that closes a corridor one block wide.
     Door,
@@ -82,8 +82,6 @@ pub enum ElementKind {
     AngledPanel,
     /// The same shape as a raised [`Self::AngledPanel`], but solid and always there.
     Ramp,
-    /// Sign that shows the way out, with an arrow.
-    ExitSign,
     /// Clock on a wall. It gives its order when it gets to zero.
     Countdown,
 }
@@ -290,7 +288,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 30] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -320,7 +318,6 @@ impl ElementKind {
         Self::Glass,
         Self::Grate,
         Self::Ramp,
-        Self::ExitSign,
         Self::Countdown,
     ];
 
@@ -354,7 +351,7 @@ impl ElementKind {
     pub const fn turns_on(self, side: Side) -> bool {
         match self {
             Self::Turret | Self::RocketTurret | Self::Goo | Self::Door => false,
-            Self::Glass | Self::Grate | Self::AngledPanel | Self::Ramp | Self::ExitSign => true,
+            Self::Glass | Self::Grate | Self::AngledPanel | Self::Ramp => true,
             _ => matches!(side, Side::Up | Side::Down),
         }
     }
@@ -378,7 +375,6 @@ impl ElementKind {
             | Self::Exit
             | Self::Platform
             | Self::SecurityCamera
-            | Self::ExitSign
             | Self::Countdown => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
             Self::Panel | Self::AngledPanel | Self::Ramp => !matches!(side, Side::Up),
@@ -678,7 +674,8 @@ impl Level {
             | ElementKind::SecurityCamera
             | ElementKind::Glass
             | ElementKind::Grate
-            | ElementKind::ExitSign
+            | ElementKind::AngledPanel
+            | ElementKind::Ramp
             | ElementKind::Countdown => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),

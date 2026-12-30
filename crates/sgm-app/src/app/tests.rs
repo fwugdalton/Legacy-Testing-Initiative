@@ -635,8 +635,8 @@ fn arrows_turn_the_other_elements() {
     // On the floor and on a wall, where the edges are up, down and to the sides.
     for (label, place, side) in [
         ("Storage cube", face(3, 2, 0, Side::Down), Side::South),
-        ("Exit sign", face(3, 5, 1, Side::North), Side::Down),
-        ("Exit sign", face(3, 5, 1, Side::North), Side::West),
+        ("Angled panel", face(1, 5, 1, Side::North), Side::East),
+        ("Angled panel", face(1, 5, 1, Side::North), Side::West),
     ] {
         if session.kind(place).is_none() {
             session.click(session.on(place), Modifiers::NONE);

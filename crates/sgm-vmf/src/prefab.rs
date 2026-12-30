@@ -122,12 +122,13 @@ pub const CHAMBER_SIGNS: [&str; MAX_NUMBER as usize + 1] = [
     "models/props_animsigns/signage_num19.mdl",
 ];
 
-/// Look of the sign of a chamber with its lamps on and all its pictures gray.
+/// Look of the sign of a chamber with its lamps on and all its pictures gray. In the
+/// second one, the lamps are off and it is blank.
 pub const CHAMBER_SIGN_SKIN: usize = 4;
 
 /// How the sign of a chamber flickers when it turns on: which look it has after how
 /// many tenths of a second.
-const FLICKER: [(i32, i32); 6] = [(2, 3), (4, 3), (3, 4), (4, 6), (3, 8), (4, 9)];
+const FLICKER: [(usize, i32); 5] = [(4, 3), (3, 4), (4, 6), (3, 8), (4, 9)];
 
 /// Pictures that turn on in the sign of a chamber: their place in its two rows of
 /// five, their material, and the elements any of which turns them on. The sign has
@@ -183,7 +184,7 @@ const ICON_PLACES: ([i32; 5], [i32; 2]) = ([-28, -13, 1, 16, 30], [-53, -67]);
 const ICON_SIZE: i32 = 13;
 
 /// Room between the elevator and the chamber, by two corners.
-const LOBBY: [[i32; 3]; 2] = [[16, -176, 0], [176, 176, 240]];
+const LOBBY: [[i32; 3]; 2] = [[32, -176, 0], [176, 176, 240]];
 
 /// Half of the outline of a pillar, which has eight sides.
 const PILLAR: [[i32; 2]; 8] = [
@@ -829,8 +830,6 @@ impl Builder<'_> {
             ElementKind::AngledPanel => self.angled_panel(element.slope()),
             ElementKind::Ramp => self.ramp(element.slope()),
             ElementKind::Countdown => self.countdown(element),
-            // These need the solids of the world.
-            ElementKind::ExitSign => {}
             ElementKind::Incinerator => self.incinerator(),
             ElementKind::Turret => self.turret(element.yaw()),
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
@@ -890,10 +889,16 @@ impl Builder<'_> {
         ]
     }
 
-    /// Digs a box out of the solid blocks.
+    /// Digs a box out of the solid blocks. Its sides are of metal.
     fn dig(&mut self, a: [i32; 3], b: [i32; 3]) {
         let hole = self.area(a, b);
         self.parts.holes.push((hole, Surface::NoPortal));
+    }
+
+    /// The same, but with sides of concrete, for the places people walk through.
+    fn dig_way(&mut self, a: [i32; 3], b: [i32; 3]) {
+        let hole = self.area(a, b);
+        self.parts.holes.push((hole, Surface::Portal));
     }
 
     /// Text of a direction, relative to the element.
@@ -1012,7 +1017,7 @@ impl Builder<'_> {
 
     /// Shaft with an elevator, whose opening is at `x`.
     fn elevator(&mut self, x: i32) {
-        self.dig([x + 64, -128, 0], [x + 320, 128, 192]);
+        self.dig_way([x + 64, -128, 0], [x + 320, 128, 192]);
         let shaft = "models/props/elevatorshaft_wall/elevatorshaft_wall.mdl";
         self.scenery(shaft, [x, 0, 96], 180);
         let caps = "models/props/elevator_caps/elevator_caps.mdl";
@@ -1042,26 +1047,18 @@ impl Builder<'_> {
         ]
     }
 
-    /// Elevator that brings the player, and a small room with the sign of the chamber.
+    /// Elevator that brings the player, and a small room with the sign of the chamber,
+    /// whose door opens when somebody enters.
     fn entrance(&mut self, element: Element, gun: StartingGun) {
         let [near, far] = LOBBY;
-        // Of concrete, as in the original maps.
-        for (a, b) in [([0, -64, 0], [near[0], 64, 128]), (near, far)] {
-            let hole = self.area(a, b);
-            self.parts.holes.push((hole, Surface::Portal));
-        }
+        self.dig_way([0, -64, 0], [near[0], 64, 128]);
+        self.dig_way(near, far);
         self.show_lobby();
-        let node = self
-            .point("light", [96, 0, 208])
-            .with("_light", "183 204 218 400")
-            .with("_lightHDR", "183 204 218 200")
-            .with("_lightscaleHDR", 1)
-            .with("_quadratic_attn", 1);
-        self.add(node);
+        self.door(16, [self.wall, Surface::Portal]);
         self.chamber_sign(element.number);
 
         let x = far[0];
-        self.dig([x, -64, 0], [x + 64, 64, 128]);
+        self.dig_way([x, -64, 0], [x + 64, 64, 128]);
         self.elevator(x);
         self.player([x + 192, 0, 24], 180, gun);
         let node = self
@@ -1114,9 +1111,9 @@ impl Builder<'_> {
 
     /// Door, short corridor and elevator that ends the level.
     fn exit(&mut self) {
-        self.dig([0, -64, 0], [192, 64, 128]);
-        self.dig([224, -96, 192], [416, 96, 368]);
-        self.door(16, [self.wall, Surface::NoPortal]);
+        self.dig_way([0, -64, 0], [192, 64, 128]);
+        self.dig_way([224, -96, 192], [416, 96, 368]);
+        self.door(16, [self.wall, Surface::Portal]);
         self.elevator(128);
         self.lamp([104, 0, 112]);
 
@@ -2629,7 +2626,7 @@ impl Builder<'_> {
                 [wall + 2, across, height],
                 [0; 3],
             )
-            // Only the background is lit.
+            // Dark until somebody comes.
             .replace("skin", 1)
             .with("targetname", &sign);
         self.add(node);
@@ -2637,12 +2634,16 @@ impl Builder<'_> {
         let (columns, rows) = ICON_PLACES;
         for (place, material) in self.icons.clone() {
             let [column, row] = [place % 5, place / 5].map(|index| index as usize);
-            let front = wall + 4;
+            let front = wall + 5;
             let corner = [front, across + columns[column], height + rows[row]];
-            let [min, max] = self.area(
-                corner,
-                [front, corner[1] + ICON_SIZE, corner[2] + ICON_SIZE],
-            );
+            let end = [front, corner[1] + ICON_SIZE, corner[2] + ICON_SIZE];
+            // The game draws the picture before the sign and lets the sign cover it, so
+            // the part of the sign behind it has to be hidden by something else.
+            let [min, max] = self.area([wall, corner[1], corner[2]], end);
+            let plate = Brush::plain(min, max, material::PANE_FRAME);
+            let plate = solid(&plate, self.ids);
+            self.detail(vec![plate]);
+            let [min, max] = self.area(corner, end);
             let icon = Sign {
                 place: Light {
                     side: self.side.opposite(),
@@ -2650,7 +2651,6 @@ impl Builder<'_> {
                     max,
                     axis: None,
                 },
-                up: Side::Up,
                 depth: 1,
                 material,
                 frame: 0,
@@ -2659,6 +2659,20 @@ impl Builder<'_> {
             self.add(node);
             self.parts.look.signs.push(icon);
         }
+        // The only light of the room comes from the sign. It is some steps away from it,
+        // so that the wall around the sign is not black.
+        let lamp = self.name("sign_light");
+        let node = self
+            .point("light", [wall + 48, across, height])
+            .with("targetname", &lamp)
+            .with("_light", "183 204 218 350")
+            .with("_lightHDR", "183 204 218 175")
+            .with("_lightscaleHDR", 1)
+            // Large, so it does not get weaker as fast as a small lamp.
+            .with("_linear_attn", 1)
+            // Starts off.
+            .with("spawnflags", 1);
+        self.add(node);
         let hum = self.name("hum");
         let node = self
             .point("ambient_generic", [wall + 20, across, height])
@@ -2672,18 +2686,18 @@ impl Builder<'_> {
             .with("spawnflags", 16);
         self.add(node);
         let mut lit = vec![output("OnStartTouch", &hum, "PlaySound", 0)];
-        let looks = FLICKER.map(|(skin, tenths)| (&sign, format!("Skin,{skin}"), tenths));
-        let pictures = [("Enable,", 11), ("Disable,", 13), ("Enable,", 18)];
-        let pictures = pictures.map(|(input, tenths)| (&icons, input.to_owned(), tenths));
-        lit.extend(
-            looks
-                .into_iter()
-                .chain(pictures)
-                .map(|(name, input, tenths)| {
-                    let delay = format!("{}.{}", tenths / 10, tenths % 10);
-                    ("OnStartTouch", format!("{name},{input},{delay},-1"))
-                }),
-        );
+        lit.push(("OnStartTouch", format!("{icons},Enable,,0.3,-1")));
+        for (skin, tenths) in FLICKER {
+            let turn = if skin == CHAMBER_SIGN_SKIN {
+                "TurnOn"
+            } else {
+                "TurnOff"
+            };
+            for order in [format!("{sign},Skin,{skin}"), format!("{lamp},{turn},")] {
+                lit.push(("OnStartTouch", format!("{order},0.{tenths},-1")));
+            }
+        }
+        lit.extend(LEAVES.map(|leaf| output("OnStartTouch", &self.name(leaf), "Open", 0)));
         let room = [[wall, -side, 0], [far, side, 128]];
         self.trigger("trigger_once", room, 1, |node| node, lit);
     }

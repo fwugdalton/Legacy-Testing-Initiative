@@ -286,12 +286,6 @@
       "facing": "east"
     },
     {
-      "kind": "exit_sign",
-      "cell": "9 1 1",
-      "side": "east",
-      "facing": "south"
-    },
-    {
       "kind": "exit",
       "cell": "9 3 1",
       "side": "east",

@@ -152,7 +152,7 @@ fn retire(project: &mut serde_json::Value) {
     {
         elements.retain(|element| {
             let kind = element.get("kind").and_then(serde_json::Value::as_str);
-            !matches!(kind, Some("catwalk" | "picture"))
+            !matches!(kind, Some("catwalk" | "chamber_sign" | "picture"))
         });
     }
 }
@@ -367,6 +367,7 @@ mod tests {
             "open_cells": ["0 0 0"], "surfaces": [], "elements": [
                 { "kind": "catwalk", "cell": "0 0 0", "side": "west", "facing": "east" },
                 { "kind": "picture", "cell": "0 0 0", "side": "up", "facing": "east", "picture": "cake" },
+                { "kind": "chamber_sign", "cell": "0 0 0", "side": "west", "facing": "east", "number": 7 },
                 { "kind": "cube", "cell": "0 0 0", "side": "down", "facing": "east" }
             ]
         }"#;

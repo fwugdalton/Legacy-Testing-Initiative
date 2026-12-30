@@ -16,7 +16,8 @@ const MAX_GRID_WIDTH: usize = 8;
 pub enum ElementKind {
     /// The player simply appears here.
     Start,
-    /// Elevator that brings the player, behind a wall.
+    /// Elevator that brings the player, behind a wall. A small room with the sign of the
+    /// chamber comes after it.
     Entrance,
     /// Door and elevator that end the level, behind a wall.
     Exit,
@@ -81,8 +82,6 @@ pub enum ElementKind {
     AngledPanel,
     /// The same shape as a raised [`Self::AngledPanel`], but solid and always there.
     Ramp,
-    /// Tall sign with the number of the chamber, two blocks high.
-    ChamberSign,
     /// Sign that shows the way out, with an arrow.
     ExitSign,
     /// Clock on a wall. It gives its order when it gets to zero.
@@ -126,7 +125,7 @@ pub struct Element {
     /// other elements.
     #[serde(default)]
     pub angle: u16,
-    /// Number on the sign of a chamber, up to [`MAX_NUMBER`]. Ignored by the other
+    /// Number of the chamber, on the sign in the entrance, up to [`MAX_NUMBER`]. Ignored by the other
     /// elements.
     #[serde(default)]
     pub number: u8,
@@ -225,7 +224,7 @@ impl Element {
     #[must_use]
     pub fn footprint(self, face: Face) -> (Vec<Cell>, Vec<Cell>) {
         let (depth, height) = match self.kind {
-            ElementKind::Entrance => (3, 2),
+            ElementKind::Entrance => (4, 2),
             ElementKind::Exit => (4, 3),
             ElementKind::CubeDropper => {
                 let first = face.cell.neighbor(Side::Up);
@@ -291,7 +290,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 31] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -321,7 +320,6 @@ impl ElementKind {
         Self::Glass,
         Self::Grate,
         Self::Ramp,
-        Self::ChamberSign,
         Self::ExitSign,
         Self::Countdown,
     ];
@@ -369,7 +367,6 @@ impl ElementKind {
             | Self::Exit
             | Self::Platform
             | Self::SecurityCamera
-            | Self::ChamberSign
             | Self::ExitSign
             | Self::Countdown => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
@@ -471,10 +468,6 @@ impl Level {
         faces.extend(element.floors(face));
         if element.kind == ElementKind::Platform {
             faces.insert(self.across_from(face));
-        }
-        if element.kind == ElementKind::ChamberSign {
-            let cell = face.cell.neighbor(Side::Up);
-            faces.insert(Face { cell, ..face });
         }
         if element.kind == ElementKind::Ramp {
             // The walls it hides.
@@ -592,10 +585,6 @@ impl Level {
                         && (walled(Side::East, Side::West) || walled(Side::North, Side::South))
                 }
                 ElementKind::EmancipationGrid => self.grid(face, facing).is_some(),
-                ElementKind::ChamberSign => self.has_face(Face {
-                    cell: face.cell.neighbor(Side::Up),
-                    ..face
-                }),
                 ElementKind::Incinerator => element
                     .floors(face)
                     .into_iter()
@@ -680,9 +669,7 @@ impl Level {
             | ElementKind::Grate
             | ElementKind::ExitSign
             | ElementKind::Countdown => return face,
-            ElementKind::Entrance | ElementKind::Exit | ElementKind::ChamberSign => {
-                (face.side, Side::Down)
-            }
+            ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
         };
@@ -907,18 +894,6 @@ mod tests {
         assert_eq!(turned.edge(wall), Side::South);
         level.close_cell(Cell::new(1, 1, 1));
         assert_eq!(level.misplaced(), [(floor, ElementKind::Glass)]);
-    }
-
-    #[test]
-    fn chamber_signs_take_two_blocks_of_wall() {
-        let mut level = Level::room("test", [4, 4, 2]);
-        let kind = ElementKind::ChamberSign;
-        let wall = level.landing(face(3, 1, 1, Side::East), kind);
-        assert_eq!(wall, face(3, 1, 0, Side::East));
-        assert!(level.place(wall, element(kind)));
-        assert!(!level.can_place(face(3, 1, 1, Side::East), ElementKind::ExitSign, None));
-        level.open_cell(Cell::new(4, 1, 1));
-        assert_eq!(level.misplaced(), [(wall, kind)]);
     }
 
     #[test]

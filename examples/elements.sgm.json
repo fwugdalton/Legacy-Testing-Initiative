@@ -177,17 +177,11 @@
       "facing": "east"
     },
     {
-      "kind": "chamber_sign",
-      "cell": "0 2 0",
-      "side": "west",
-      "facing": "east",
-      "number": 12
-    },
-    {
       "kind": "entrance",
       "cell": "0 4 0",
       "side": "west",
-      "facing": "north"
+      "facing": "north",
+      "number": 12
     },
     {
       "kind": "countdown",

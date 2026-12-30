@@ -290,7 +290,6 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         ElementKind::CubeDropper => Vec3::new(0.85, 0.85, 0.72),
         ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => Vec3::new(0.3, 0.3, 0.45),
         ElementKind::EmancipationGrid => Vec3::new(1.0, 0.1, 1.0),
-        ElementKind::ChamberSign => Vec3::new(0.75, 0.04, 1.75),
         ElementKind::BallLauncher
         | ElementKind::BallCatcher
         | ElementKind::Stairs

@@ -52,7 +52,7 @@ enum Action {
     Turn,
     /// Sets how long the selected buttons stay down.
     Seconds(u8),
-    /// Changes the number of a chamber sign.
+    /// Changes the number of the chamber.
     Number(u8),
     /// Sets how many blocks the selected lifts go up and the panels come out.
     Height(u8),
@@ -906,7 +906,7 @@ impl App {
         if kind == ElementKind::Ramp {
             return tilt();
         }
-        if kind == ElementKind::ChamberSign {
+        if kind == ElementKind::Entrance {
             let options = 0..=MAX_NUMBER;
             let name = |number| format!("{number:02}");
             return self

@@ -340,7 +340,7 @@ pub fn detail(solids: Vec<Node>, ids: &mut Ids) -> Node {
         .with_children(solids)
 }
 
-/// Glass, a grate or a catwalk on one side of a block, in Source units.
+/// Glass or a grate on one side of a block, in Source units.
 pub struct Pane {
     /// Which of them it is.
     pub kind: ElementKind,
@@ -350,39 +350,6 @@ pub struct Pane {
     pub middle: [[i32; 3]; 2],
     /// Bars around it, where it does not continue in the next block.
     pub frame: Vec<[[i32; 3]; 2]>,
-    /// Handrails of a catwalk.
-    pub rails: Vec<[[i32; 3]; 2]>,
-}
-
-/// Bars and posts of the handrails of one block of a catwalk.
-fn rails(level: &Level, cell: Cell, is_catwalk: impl Fn(Cell) -> bool) -> Vec<[[i32; 3]; 2]> {
-    // Too high to jump over, as in the rest of the game.
-    let (height, thickness) = (40, 2);
-    let above = cell.neighbor(Side::Up);
-    let mut rails = Vec::new();
-    for side in [Side::East, Side::West, Side::North, Side::South] {
-        let next = cell.neighbor(side);
-        // No need for one at a wall, and people have to come and go somewhere.
-        if is_catwalk(next)
-            || !level.is_open(above.neighbor(side))
-            || level.leads(next, side.opposite())
-        {
-            continue;
-        }
-        let min = [above.x, above.y, above.z].map(|part| part * BLOCK_SIZE);
-        let max = [min[0] + BLOCK_SIZE, min[1] + BLOCK_SIZE, min[2] + height];
-        let mut rest = cut(&mut [min, max], side, thickness);
-        let across = Side::ALL
-            .into_iter()
-            .filter(|other| other.normal()[2] == 0 && *other != side && *other != side.opposite());
-        rails.push(cut(&mut rest, Side::Up, thickness));
-        rails.extend(across.map(|end| cut(&mut rest, end, thickness)));
-        let [mut low, mut high] = rest;
-        low[2] += height / 2 - thickness;
-        high[2] = low[2] + thickness;
-        rails.push([low, high]);
-    }
-    rails
 }
 
 /// Cuts a slice off one side of a box and returns it.
@@ -400,8 +367,8 @@ fn cut(area: &mut [[i32; 3]; 2], side: Side, thickness: i32) -> [[i32; 3]; 2] {
     slice
 }
 
-/// All the glass, the grates and the catwalks of a level. The ones side by side are joined, with
-/// one frame around them, as in the original maps. Each list is one of those groups.
+/// All the glass and the grates of a level. The ones side by side are joined, with one
+/// frame around them, as in the original maps. Each list is one of those groups.
 #[must_use]
 pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
     let elements = level.elements().filter(|(_, e)| e.kind.is_pane());
@@ -424,17 +391,11 @@ pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
         let mut middle = cut(&mut [min, min.map(|part| part + BLOCK_SIZE)], edge, 4);
         let ends = around(place).filter(|(_, next)| !all.contains(next));
         let frame = ends.map(|(side, _)| cut(&mut middle, side, 4)).collect();
-        let rails = if kind == ElementKind::Catwalk {
-            rails(level, cell, |next| all.contains(&(kind, edge, next)))
-        } else {
-            Vec::new()
-        };
         Pane {
             kind,
             edge,
             middle: cut(&mut middle, edge, 1),
             frame,
-            rails,
         }
     };
     let mut left = all.clone();
@@ -451,8 +412,8 @@ pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
     groups
 }
 
-/// Builds the glass, the grates and the catwalks. Glass breaks when a rocket hits it, and only
-/// then: turrets do not break the glass one hides behind.
+/// Builds the glass and the grates. Glass breaks when a rocket hits it, and only then:
+/// turrets do not break the glass one hides behind.
 fn glass_and_grates(level: &Level, parts: &mut Parts, ids: &mut Ids) {
     let mut fixed = Vec::new();
     let mut has_glass = false;
@@ -466,9 +427,7 @@ fn glass_and_grates(level: &Level, parts: &mut Parts, ids: &mut Ids) {
             let [mut min, mut max] = pane.middle;
             let frame = pane.frame.into_iter();
             let frame = frame.map(|[min, max]| Brush::plain(min, max, material::PANE_FRAME));
-            let rails = pane.rails.into_iter();
-            let rails = rails.map(|[min, max]| Brush::plain(min, max, material::PILLAR));
-            fixed.extend(frame.chain(rails).map(|brush| solid(&brush, ids)));
+            fixed.extend(frame.map(|brush| solid(&brush, ids)));
             let is_glass = pane.kind == ElementKind::Glass;
             let mut brush = Brush::plain(min, max, material::NODRAW);
             for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
@@ -793,12 +752,12 @@ impl Builder<'_> {
             ElementKind::Panel => self.panel(element.height),
             // The ones side by side are built together.
             // These are not made one by one.
-            ElementKind::Goo | ElementKind::Glass | ElementKind::Grate | ElementKind::Catwalk => {}
+            ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
             ElementKind::Ramp => self.ramp(),
             ElementKind::ChamberSign => self.chamber_sign(element.number),
             ElementKind::Countdown => self.countdown(element),
             // These need the solids of the world.
-            ElementKind::ExitSign | ElementKind::Picture => {}
+            ElementKind::ExitSign => {}
             ElementKind::Incinerator => self.incinerator(),
             ElementKind::Turret => self.turret(element.yaw()),
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),

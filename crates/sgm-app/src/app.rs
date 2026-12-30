@@ -9,7 +9,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use sgm_compile::{InstallError, MapName, PortalInstall, Profile};
 use sgm_level::{
     Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER, MAX_PANE,
-    Picture, Problem, Side, StartingGun, Surface,
+    Problem, Side, StartingGun, Surface,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -54,8 +54,6 @@ enum Action {
     Seconds(u8),
     /// Changes the number of a chamber sign.
     Number(u8),
-    /// Changes what a picture shows.
-    Picture(Picture),
     /// Sets how many blocks the selected lifts go up and the panels come out.
     Height(u8),
     /// Sets whether the selected lifts are of concrete.
@@ -536,9 +534,6 @@ impl App {
             Action::Number(number) => {
                 self.change_elements(|element| Some(Element { number, ..element }));
             }
-            Action::Picture(picture) => {
-                self.change_elements(|element| Some(Element { picture, ..element }));
-            }
             Action::Height(height) => {
                 self.change_elements(|element| Some(Element { height, ..element }));
             }
@@ -881,7 +876,6 @@ impl App {
             seconds,
             height,
             number,
-            picture,
             ..
         } = level.element(face)?;
         if kind == ElementKind::ChamberSign {
@@ -890,12 +884,6 @@ impl App {
             return self
                 .choose(ui, "sign-number", number, options, name)
                 .map(Action::Number);
-        }
-        if kind == ElementKind::Picture {
-            let name = |picture| texts.get(messages::picture(picture));
-            return self
-                .choose(ui, "picture-shows", picture, Picture::ALL, name)
-                .map(Action::Picture);
         }
         if !kind.is_target() && !kind.is_activator() {
             return None;

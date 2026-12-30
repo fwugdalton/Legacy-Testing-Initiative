@@ -34,7 +34,13 @@ impl ElementKind {
     pub const fn is_target(self) -> bool {
         matches!(
             self,
-            Self::Door | Self::Exit | Self::Stairs | Self::Platform | Self::Lift | Self::Panel
+            Self::Door
+                | Self::Exit
+                | Self::Stairs
+                | Self::Platform
+                | Self::Lift
+                | Self::Panel
+                | Self::Incinerator
         ) || self.is_portal()
     }
 }

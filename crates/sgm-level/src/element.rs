@@ -62,6 +62,9 @@ pub enum ElementKind {
     /// Piece of floor that is a pool of toxic liquid. The ones side by side are the
     /// same pool.
     Goo,
+    /// Pit with fire under a leaning hatch, two blocks wide and two long. The lower
+    /// edge is on the side it faces.
+    Incinerator,
 }
 
 /// Portal gun the player has at the start.
@@ -128,9 +131,9 @@ impl Element {
                 let first = face.cell.neighbor(Side::Up);
                 return (vec![first, first.neighbor(Side::Up)], Vec::new());
             }
-            ElementKind::Stairs => {
-                // The pit under both blocks, deep enough for the pillars.
-                let pit = stairs(face, self.facing).into_iter().flat_map(|floor| {
+            ElementKind::Stairs | ElementKind::Incinerator => {
+                // The pit under every block, deep enough for the pillars and the lamp.
+                let pit = self.floors(face).into_iter().flat_map(|floor| {
                     let first = floor.cell.neighbor(Side::Down);
                     [first, first.neighbor(Side::Down)]
                 });
@@ -166,11 +169,29 @@ impl Element {
         // The floor of the shaft needs something under it.
         (cells(0..height), cells(-1..0))
     }
+
+    /// Pieces of floor that become the element, for the ones larger than a block.
+    /// Only the first one for the others.
+    fn floors(self, face: Face) -> Vec<Face> {
+        let next = |face: Face, facing: Facing| Face {
+            cell: face.cell.neighbor(facing.side()),
+            ..face
+        };
+        let mut floors = vec![face];
+        if let ElementKind::Stairs | ElementKind::Incinerator = self.kind {
+            floors.push(next(face, self.facing));
+        }
+        if self.kind == ElementKind::Incinerator {
+            let left = self.facing.turned_left();
+            floors.extend([next(floors[0], left), next(floors[1], left)]);
+        }
+        floors
+    }
 }
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -192,6 +213,7 @@ impl ElementKind {
         Self::Lift,
         Self::Panel,
         Self::Goo,
+        Self::Incinerator,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -246,12 +268,6 @@ fn beyond(Face { cell, side }: Face, distance: i32) -> Cell {
     )
 }
 
-/// The two pieces of floor that become stairs.
-fn stairs(face: Face, facing: Facing) -> [Face; 2] {
-    let cell = face.cell.neighbor(facing.side());
-    [face, Face { cell, ..face }]
-}
-
 impl Level {
     /// The face one sees by looking straight away from another one.
     #[must_use]
@@ -265,16 +281,20 @@ impl Level {
         Face { cell, side }
     }
 
-    /// Tells whether this piece of floor moves with stairs.
-    pub(crate) fn is_stairs(&self, face: Face) -> bool {
-        // The stairs are on the face itself or begin beside it.
+    /// Tells whether this piece of floor is part of stairs or of an incinerator.
+    pub(crate) fn is_opening(&self, face: Face) -> bool {
+        // It begins on the face itself or on one of those around it.
         let begins = |from: Face| {
             self.element(from).is_some_and(|element| {
-                element.kind == ElementKind::Stairs && stairs(from, element.facing).contains(&face)
+                matches!(element.kind, ElementKind::Stairs | ElementKind::Incinerator)
+                    && element.floors(from).contains(&face)
             })
         };
-        let beside = Side::ALL.map(|side| face.cell.neighbor(side));
-        begins(face) || beside.into_iter().any(|cell| begins(Face { cell, ..face }))
+        let row = |cell: Cell| [cell, cell.neighbor(Side::East), cell.neighbor(Side::West)];
+        row(face.cell)
+            .into_iter()
+            .flat_map(|cell| [cell, cell.neighbor(Side::North), cell.neighbor(Side::South)])
+            .any(|cell| begins(Face { cell, ..face }))
     }
 
     /// Blocks an emancipation grid fills, or `None` if there are no walls on both
@@ -310,9 +330,7 @@ impl Level {
                 faces.extend(sides.map(|side| Face { cell, side }));
             }
         }
-        if element.kind == ElementKind::Stairs {
-            faces.extend(stairs(face, element.facing));
-        }
+        faces.extend(element.floors(face));
         if element.kind == ElementKind::Platform {
             faces.insert(self.across_from(face));
         }
@@ -356,11 +374,19 @@ impl Level {
             ElementKind::Stairs => every
                 .into_iter()
                 .min_by_key(|facing| {
-                    let [_, last] = stairs(face, *facing);
-                    let end = last.cell.neighbor(facing.side());
+                    let end = face.cell.neighbor(facing.side()).neighbor(facing.side());
                     let fits = self.has_room(face, Element::new(kind, *facing));
                     let useful = !self.is_open(end) && self.is_open(end.neighbor(Side::Up));
                     (!fits, !useful)
+                })
+                .unwrap_or(Facing::East),
+            // Leans on a wall if there is one.
+            ElementKind::Incinerator => every
+                .into_iter()
+                .min_by_key(|facing| {
+                    let fits = self.has_room(face, Element::new(kind, *facing));
+                    let behind = face.cell.neighbor(facing.side().opposite());
+                    (!fits, self.is_open(behind))
                 })
                 .unwrap_or(Facing::East),
             // Closes the way where it is narrower.
@@ -396,7 +422,11 @@ impl Level {
                         && (walled(Side::East, Side::West) || walled(Side::North, Side::South))
                 }
                 ElementKind::EmancipationGrid => self.grid(face, facing).is_some(),
-                ElementKind::Stairs => stairs(face, facing).into_iter().all(|floor| {
+                ElementKind::Incinerator => element
+                    .floors(face)
+                    .into_iter()
+                    .all(|floor| self.has_face(floor)),
+                ElementKind::Stairs => element.floors(face).into_iter().all(|floor| {
                     // People go up to the height of the next block.
                     self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
                 }),
@@ -672,8 +702,8 @@ mod tests {
         assert!(level.place(place, element_there));
         // Neither the floor nor the pit is free.
         assert!(!level.place(face(2, 3, 0, Side::Down), element(ElementKind::Cube)));
-        assert!(level.is_stairs(face(2, 3, 0, Side::Down)));
-        assert!(!level.is_stairs(face(2, 1, 0, Side::Down)));
+        assert!(level.is_opening(face(2, 3, 0, Side::Down)));
+        assert!(!level.is_opening(face(2, 1, 0, Side::Down)));
         // Too close to the wall behind, and under a low ceiling.
         let east = element(ElementKind::Stairs);
         assert!(!level.place(face(4, 0, 0, Side::Down), east));
@@ -723,6 +753,25 @@ mod tests {
         }
         level.open_cell(Cell::new(-2, 1, 1));
         assert!(!level.can_place(face(0, 1, 1, Side::West), kind, None));
+    }
+
+    #[test]
+    fn incinerators_take_four_blocks_and_lean_on_a_wall() {
+        let mut level = Level::room("test", [4, 3, 2]);
+        level.set_element(face(0, 1, 0, Side::Down), None);
+        let kind = ElementKind::Incinerator;
+        let place = face(3, 1, 0, Side::Down);
+        let element = level.suited(place, kind);
+        // Two more would be in the wall if it looked east or north.
+        assert_eq!(element.facing, Facing::West);
+        assert!(level.place(place, element));
+        for (x, y, taken) in [(3, 1, true), (2, 0, true), (1, 0, false), (3, 2, false)] {
+            let floor = face(x, y, 0, Side::Down);
+            assert_eq!(level.is_opening(floor), taken, "{x} {y}");
+            assert_eq!(!level.can_place(floor, ElementKind::Cube, None), taken);
+        }
+        level.open_cell(Cell::new(2, 0, -2));
+        assert_eq!(level.misplaced(), [(place, kind)]);
     }
 
     #[test]

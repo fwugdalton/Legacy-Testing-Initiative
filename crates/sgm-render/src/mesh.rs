@@ -203,6 +203,12 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let top = corner(face.cell) + Vec3::Z * f32::from(element.height);
         return [top - Vec3::Z * 0.08, top + Vec3::new(1.0, 1.0, 0.02)];
     }
+    if element.kind == ElementKind::Incinerator {
+        let ahead = face.cell.neighbor(element.facing.side());
+        let last = ahead.neighbor(element.facing.turned_left().side());
+        let [near, far] = [face.cell, last].map(corner);
+        return [near.min(far), near.max(far) + Vec3::new(1.0, 1.0, 0.85)];
+    }
     if element.kind == ElementKind::Goo {
         let base = corner(face.cell);
         return [base, base + Vec3::new(1.0, 1.0, 0.01)];
@@ -243,7 +249,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Platform
         | ElementKind::Lift
         | ElementKind::Panel
-        | ElementKind::Goo => Vec3::ZERO,
+        | ElementKind::Goo
+        | ElementKind::Incinerator => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

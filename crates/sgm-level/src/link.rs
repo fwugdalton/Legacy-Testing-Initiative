@@ -32,7 +32,10 @@ impl ElementKind {
     /// Tells whether the element can obey a button.
     #[must_use]
     pub const fn is_target(self) -> bool {
-        matches!(self, Self::Door | Self::Exit | Self::Stairs) || self.is_portal()
+        matches!(
+            self,
+            Self::Door | Self::Exit | Self::Stairs | Self::Platform
+        ) || self.is_portal()
     }
 }
 

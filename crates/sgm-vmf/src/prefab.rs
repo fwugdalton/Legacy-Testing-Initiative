@@ -7,7 +7,8 @@
 //! and `testchmb_a_13` for the pedestal button, and `testchmb_a_10` for the
 //! emancipation grid. The launcher and the catcher of energy balls come from
 //! `testchmb_a_04` and `testchmb_a_08`, the stairs from `testchmb_a_09`, and the
-//! fixed portals from `testchmb_a_00` and `testchmb_a_01`.
+//! fixed portals from `testchmb_a_00` and `testchmb_a_01`, and the platforms from
+//! `testchmb_a_04`.
 //!
 //! Positions are relative to the middle of the face, with X pointing where the
 //! element looks. For elements on walls, X goes into the wall and zero is the
@@ -266,6 +267,9 @@ fn yaw(level: &Level, face: Face, element: Element) -> i32 {
     }
 }
 
+/// Color of the beam of a platform that does not move.
+const DIM_BEAM: &str = "38 50 68";
+
 /// One line of the connections of an entity: when `event` happens, `target`
 /// receives `input` after `delay` seconds.
 ///
@@ -314,6 +318,8 @@ impl Builder<'_> {
             self.obey(buttons, &["step*"], ["Close", "Open"]);
         } else if element.kind.is_portal() {
             self.obey_portal(buttons);
+        } else if element.kind == ElementKind::Platform {
+            self.obey_platform(buttons);
         } else if element.kind.is_target() {
             self.obey(buttons, &LEAVES, ["Open", "Close"]);
         }
@@ -337,6 +343,7 @@ impl Builder<'_> {
             ElementKind::Stairs => self.stairs(),
             ElementKind::BluePortal => self.portal(false),
             ElementKind::OrangePortal => self.portal(true),
+            ElementKind::Platform => self.platform(),
         }
     }
 
@@ -760,6 +767,28 @@ impl Builder<'_> {
         // Later, because two of the same color are never linked.
         on.push(format!("{portal},SetActivatedState,1,0.1,-1"));
         self.listen(buttons, &on, &[close(&portal)]);
+    }
+
+    /// Moves the platform while all of the buttons are down, and stops it where it is
+    /// when they are not.
+    fn obey_platform(&mut self, buttons: &[String]) {
+        let [train, go, beam] = ["train", "go", "beam"].map(|part| self.name(part));
+        self.listen(
+            buttons,
+            &[
+                format!("{go},Enable,,0,-1"),
+                // Later, because it does nothing before that.
+                format!("{go},Trigger,,0.1,-1"),
+                format!("{beam},Color,176 217 247,0,-1"),
+                format!("{beam},Width,10,0,-1"),
+            ],
+            &[
+                format!("{go},Disable,,0,-1"),
+                format!("{train},Stop,,0,-1"),
+                format!("{beam},Color,{DIM_BEAM},0,-1"),
+                format!("{beam},Width,4,0,-1"),
+            ],
+        );
     }
 
     /// Sends the first input to some parts while all of the buttons are down, and
@@ -1302,6 +1331,117 @@ impl Builder<'_> {
             .with("PortalTwo", i32::from(is_orange))
             .with("Activated", 0);
         self.add(node);
+    }
+
+    /// Platform that follows a beam of light to the other wall and back. It waits a
+    /// moment at each end.
+    fn platform(&mut self) {
+        // Heights from the original map, where the floor beside it is at zero.
+        let floor = BLOCK_SIZE;
+        let half = BLOCK_SIZE / 2;
+        let far = -self.reach;
+        let [train, go, beam, target] =
+            ["train", "go", "beam", "target"].map(|part| self.name(part));
+        // The glass one stands on. The model is only its frame.
+        let [min, max] = self.area([-BLOCK_SIZE, -half, floor + 2], [0, half, floor + 6]);
+        let mut glass = Brush::plain(min, max, material::NODRAW);
+        glass.sides[4] = material::GLASS;
+        glass.sides[5] = material::GLASS;
+        let glass = solid(&glass, self.ids);
+        let node = self
+            .point("func_tracktrain", [-half, 0, floor + 4])
+            .with("targetname", &train)
+            .with("target", self.name("near"))
+            .with("startspeed", 50)
+            .with("speed", 0)
+            .with("wheels", 50)
+            .with("height", 0)
+            .with("dmg", 15)
+            // Never turns.
+            .with("orientationtype", 0)
+            .with("velocitytype", 0)
+            // The player cannot drive it.
+            .with("spawnflags", 2)
+            .with("volume", "0.85")
+            .with("MoveSound", "Portal.horizontal_lift_move")
+            .with("MoveSoundMinPitch", 80)
+            .with("MoveSoundMaxPitch", 100)
+            .with_children([glass]);
+        self.add(node);
+        let path = "models/props/light_rail_platform.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, [-half, 0, floor - 37], [0, 0, 0])
+            .with("parentname", &train);
+        self.add(node);
+        for (x, yaw) in [(0, 0), (far, 180)] {
+            let emitter = "models/props/light_rail_wall_emitter.mdl";
+            self.scenery(emitter, [x, 0, floor - 28], yaw);
+        }
+        let node = self
+            .point("env_beam", [-4, 0, floor - 26])
+            .with("targetname", &beam)
+            .with("LightningStart", &beam)
+            .with("LightningEnd", &target)
+            .with("texture", "materials/Effects/laser1.vmt")
+            .with("TextureScroll", 15)
+            .with("BoltWidth", 4)
+            .with("rendercolor", DIM_BEAM)
+            .with("renderamt", 255)
+            .with("life", 0)
+            // Visible from the start.
+            .with("spawnflags", 1);
+        self.add(node);
+        let node = self
+            .point("info_target", [far + 4, 0, floor - 26])
+            .with("targetname", target);
+        self.add(node);
+
+        // Only the relay of the way it goes next is on, so that a platform that was
+        // stopped halfway goes on the same way.
+        let relay = |builder: &mut Self, name: &str, is_off: bool, outputs: Vec<_>| {
+            let node = builder
+                .point("logic_relay", [-half, 0, floor + 16])
+                .with("targetname", name)
+                .with("StartDisabled", i32::from(is_off))
+                // Can be triggered again at once.
+                .with("spawnflags", 2);
+            builder.add(connect(node, outputs));
+        };
+        let ways = ["forward", "back"].map(|way| self.name(way));
+        let both = ways
+            .iter()
+            .map(|way| output("OnTrigger", way, "Trigger", 0));
+        relay(self, &go, true, both.collect());
+        for (way, input, is_off) in [
+            (&ways[0], "StartForward", false),
+            (&ways[1], "StartBackward", true),
+        ] {
+            let start = output("OnTrigger", &train, input, 0);
+            relay(self, way, is_off, vec![start]);
+        }
+        let [forward, back] = &ways;
+        for (name, next, x, leave, arrive) in [
+            ("near", Some("far"), -half, forward, back),
+            ("far", None, far + half, back, forward),
+        ] {
+            let mut outputs = vec![
+                output("OnPass", arrive, "Disable", 0),
+                output("OnPass", leave, "Enable", 0),
+                output("OnPass", &go, "Trigger", 3),
+            ];
+            let mut node = self
+                .point("path_track", [x, 0, floor + 4])
+                .with("targetname", self.name(name))
+                .with("orientationtype", 0);
+            if let Some(next) = next {
+                node = node.with("target", self.name(next));
+            } else {
+                // Not at the other end: that one may also say so when it leaves, and
+                // the path ends there anyway.
+                outputs.push(output("OnPass", &train, "Stop", 0));
+            }
+            self.add(connect(node, outputs));
+        }
     }
 
     /// Steps level with the floor, which rise over a pit with an orange lamp.

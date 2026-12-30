@@ -193,6 +193,11 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let [near, far] = [face.cell, face.cell.neighbor(element.facing.side())].map(corner);
         return [near.min(far), near.max(far) + Vec3::ONE];
     }
+    if element.kind == ElementKind::Platform {
+        // The place where it starts.
+        let base = corner(face.cell);
+        return [base + Vec3::Z * 0.68, base + Vec3::new(1.0, 1.0, 1.04)];
+    }
     if element.kind.is_portal() {
         let (middle, right, up) = portal_shape(face, element.facing);
         let half = right.abs() + up.abs() + normal(face).abs() * 0.02;
@@ -213,7 +218,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::BallCatcher
         | ElementKind::Stairs
         | ElementKind::BluePortal
-        | ElementKind::OrangePortal => Vec3::ZERO,
+        | ElementKind::OrangePortal
+        | ElementKind::Platform => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

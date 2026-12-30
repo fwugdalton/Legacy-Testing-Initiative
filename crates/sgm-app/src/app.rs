@@ -831,6 +831,8 @@ impl App {
                 (ElementKind::Stairs, _) => "stairs-all",
                 (ElementKind::BluePortal | ElementKind::OrangePortal, 0) => "portal-open",
                 (ElementKind::BluePortal | ElementKind::OrangePortal, _) => "portal-all",
+                (ElementKind::Platform, 0) => "platform-always",
+                (ElementKind::Platform, _) => "platform-all",
                 (_, 0) => "door-open",
                 _ => "door-all",
             }));

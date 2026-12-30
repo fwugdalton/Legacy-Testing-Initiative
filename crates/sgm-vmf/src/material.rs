@@ -21,6 +21,9 @@ pub const BLOCK_LIGHT: &str = "TOOLS/TOOLSBLOCKLIGHT";
 /// Lamp under the grate of the stairs. The tools make it shine.
 pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
 
+/// Glass on the platforms. The model is only their frame.
+pub const GLASS: &str = "GLASS/GLASSWINDOW_FROSTED_003";
+
 /// Grate one sees through.
 pub const GRATE: &str = "METAL/METALGRATE018";
 

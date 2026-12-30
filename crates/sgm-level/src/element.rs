@@ -50,6 +50,9 @@ pub enum ElementKind {
     BluePortal,
     /// The same, but orange.
     OrangePortal,
+    /// Platform that goes back and forth between a wall and the one across from it,
+    /// level with the floor of the block above.
+    Platform,
 }
 
 /// Portal gun the player has at the start.
@@ -136,7 +139,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -154,6 +157,7 @@ impl ElementKind {
         Self::Stairs,
         Self::BluePortal,
         Self::OrangePortal,
+        Self::Platform,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -183,7 +187,7 @@ impl ElementKind {
     #[must_use]
     pub const fn goes_on(self, side: Side) -> bool {
         match self {
-            Self::Entrance | Self::Exit => !matches!(side, Side::Up | Side::Down),
+            Self::Entrance | Self::Exit | Self::Platform => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             _ => matches!(side, Side::Down),
@@ -258,6 +262,9 @@ impl Level {
         if element.kind == ElementKind::Stairs {
             faces.extend(stairs(face, element.facing));
         }
+        if element.kind == ElementKind::Platform {
+            faces.insert(self.across_from(face));
+        }
         faces
     }
 
@@ -319,6 +326,16 @@ impl Level {
                     // People go up to the height of the next block.
                     self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
                 }),
+                ElementKind::Platform => {
+                    // One block would leave it nowhere to go.
+                    let last = self.across_from(face).cell;
+                    let next =
+                        |cell: &Cell| (*cell != last).then(|| cell.neighbor(face.side.opposite()));
+                    last != face.cell
+                        && std::iter::successors(Some(face.cell), next)
+                            // People ride on it.
+                            .all(|cell| self.is_open(cell.neighbor(Side::Up)))
+                }
                 ElementKind::BluePortal | ElementKind::OrangePortal => {
                     self.surface(face) == Surface::Portal
                 }
@@ -367,7 +384,8 @@ impl Level {
             ElementKind::BallLauncher
             | ElementKind::BallCatcher
             | ElementKind::BluePortal
-            | ElementKind::OrangePortal => return face,
+            | ElementKind::OrangePortal
+            | ElementKind::Platform => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),
@@ -584,6 +602,19 @@ mod tests {
             level.misplaced(),
             [(face(3, 0, 0, Side::Down), ElementKind::Stairs)]
         );
+    }
+
+    #[test]
+    fn platforms_need_both_walls_and_room_for_people() {
+        let mut level = Level::room("test", [4, 3, 2]);
+        let kind = ElementKind::Platform;
+        assert!(!level.can_place(face(0, 1, 1, Side::West), kind, None));
+        assert!(!level.can_place(face(0, 1, 0, Side::Down), kind, None));
+        assert!(level.place(face(0, 1, 0, Side::West), element(kind)));
+        // The other end is taken too.
+        assert!(!level.can_place(face(3, 1, 0, Side::East), kind, None));
+        level.close_cell(Cell::new(2, 1, 1));
+        assert_eq!(level.misplaced(), [(face(0, 1, 0, Side::West), kind)]);
     }
 
     #[test]

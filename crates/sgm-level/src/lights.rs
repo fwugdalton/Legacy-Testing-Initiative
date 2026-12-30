@@ -170,8 +170,11 @@ impl Level {
                     .map(|side| (to.cell.neighbor(side), side.opposite()))
                     .to_vec()
             }
-            // One sees from afar whether these are open.
-            Some(element) if element.kind == ElementKind::Stairs || element.kind.is_portal() => {
+            // One sees from afar whether these are open or move.
+            Some(element)
+                if matches!(element.kind, ElementKind::Stairs | ElementKind::Platform)
+                    || element.kind.is_portal() =>
+            {
                 return BTreeMap::new();
             }
             _ => vec![(to.cell, to.side)],

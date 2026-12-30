@@ -709,7 +709,7 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
 }
 
 /// Draws what has no model: the player, the portals, the field of the emancipation
-/// grids, and every other element if the models of the game are not available.
+/// grids, the beams of the platforms, and every other element if the models of the game are not available.
 fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     for (face, element) in level.elements() {
@@ -724,6 +724,18 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             let color = PORTAL_COLORS[usize::from(element.kind == ElementKind::OrangePortal)];
             vertices.extend(sgm_render::portal(face, element.facing, color));
             continue;
+        }
+        if element.kind == ElementKind::Platform {
+            // The beam it follows, and the glass inside the frame.
+            let ends = [face, level.across_from(face)].map(sgm_render::center);
+            let [a, b] = ends.map(|end| end + Vec3::Z * 0.3);
+            let half = Vec3::splat(0.015);
+            let beam = [a.min(b) - half, a.max(b) + half];
+            let [_, top] = sgm_render::element_box(face, element);
+            let glass = [top - Vec3::new(1.0, 1.0, 0.03), top];
+            for corners in [beam, glass] {
+                vertices.extend(sgm_render::solid_box(corners, GRID_COLOR));
+            }
         }
         let is_player = element.kind == ElementKind::Start;
         if has_models && !is_player {

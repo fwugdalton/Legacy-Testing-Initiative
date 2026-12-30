@@ -238,6 +238,12 @@
       "facing": "east"
     },
     {
+      "kind": "platform",
+      "cell": "5 0 1",
+      "side": "south",
+      "facing": "east"
+    },
+    {
       "kind": "blue_gun_pedestal",
       "cell": "5 1 0",
       "side": "down",

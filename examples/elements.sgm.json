@@ -171,6 +171,12 @@
       "facing": "north"
     },
     {
+      "kind": "turret",
+      "cell": "0 5 0",
+      "side": "down",
+      "facing": "south"
+    },
+    {
       "kind": "orange_portal",
       "cell": "1 2 0",
       "side": "down",

@@ -332,9 +332,13 @@ impl Level {
             _ => 13,
         };
         match self.element(face).map(|element| element.kind) {
-            None | Some(ElementKind::Start | ElementKind::Cube | ElementKind::CompanionCube) => {
-                Some(place)
-            }
+            None
+            | Some(
+                ElementKind::Start
+                | ElementKind::Cube
+                | ElementKind::CompanionCube
+                | ElementKind::Turret,
+            ) => Some(place),
             Some(ElementKind::Door) => Some(place + 5),
             Some(_) => None,
         }

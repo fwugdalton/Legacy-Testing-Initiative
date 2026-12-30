@@ -171,6 +171,12 @@
       "facing": "north"
     },
     {
+      "kind": "security_camera",
+      "cell": "0 0 1",
+      "side": "west",
+      "facing": "east"
+    },
+    {
       "kind": "entrance",
       "cell": "0 4 0",
       "side": "west",

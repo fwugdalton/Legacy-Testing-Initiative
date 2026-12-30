@@ -551,6 +551,7 @@ impl Builder<'_> {
             ElementKind::Incinerator => self.incinerator(),
             ElementKind::Turret => self.turret(element.yaw()),
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
+            ElementKind::SecurityCamera => self.camera(),
         }
     }
 
@@ -2123,6 +2124,33 @@ impl Builder<'_> {
             .with("spawnflags", 0)
             .with("DamageForce", 1);
         self.add(node);
+    }
+
+    /// Security camera. As in the original maps, it falls when a portal connected to
+    /// the other one opens behind it.
+    fn camera(&mut self) {
+        let (name, angles) = (self.name("camera"), self.outwards());
+        self.parts.look.models.push(Model {
+            path: "models/props/security_camera.mdl",
+            skin: 0,
+            origin: self.at(self.off(0, 0, 0)),
+            angles: [0, (angles[1] + self.yaw) % 360, 0],
+        });
+        let angles = self.angles(angles);
+        let node = self
+            .point("npc_security_camera", self.off(0, 0, 0))
+            .with("targetname", &name)
+            .with("angles", angles)
+            // Looks around from the start.
+            .with("spawnflags", 32)
+            .with("disableshadows", 1);
+        self.add(node);
+        let area = self.block(0, 4, 2);
+        let node = self
+            .volume("func_portal_detector", material::TRIGGER, area)
+            .with("spawnflags", 0);
+        let fall = output("OnStartTouchLinkedPortal", &name, "Ragdoll", 0);
+        self.add(connect(node, [fall]));
     }
 
     /// Turret that fires rockets, on a low platform as in the original maps. It is off

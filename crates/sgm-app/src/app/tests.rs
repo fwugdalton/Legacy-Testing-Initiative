@@ -584,6 +584,14 @@ fn the_ring_turns_a_turret() {
     let around = |x: f32, y: f32| sgm_render::center(floor) + Vec3::new(x, y, 0.0);
     let from = session.at(around(0.42, 0.0));
     let to = session.at(around(-0.3, 0.3));
+    // The ring only appears with a double click on the turret.
+    let shown = |session: &Session| session.app().viewport.turning().is_some();
+    assert!(!shown(&session));
+    let on = session.on(floor);
+    session.click(on, Modifiers::NONE);
+    session.click(on, Modifiers::NONE);
+    assert!(shown(&session));
+    assert_eq!(session.app().viewport.selection().len(), 1);
     session.drag(from, to);
     assert!((133..=137).contains(&yaw(&session)), "{}", yaw(&session));
     // R still turns it, and all of the drag is one step back.
@@ -592,4 +600,6 @@ fn the_ring_turns_a_turret() {
     session.key(Modifiers::COMMAND, Key::Z);
     session.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(yaw(&session), 0);
+    session.click(session.on(face(5, 4, 0, Side::Down)), Modifiers::NONE);
+    assert!(!shown(&session));
 }

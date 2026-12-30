@@ -69,6 +69,8 @@ pub enum ElementKind {
     Turret,
     /// Turret that follows people with a laser and fires rockets at them.
     RocketTurret,
+    /// Camera on a wall that follows people. It falls when a portal opens behind it.
+    SecurityCamera,
 }
 
 /// Portal gun the player has at the start.
@@ -213,7 +215,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -238,6 +240,7 @@ impl ElementKind {
         Self::Incinerator,
         Self::Turret,
         Self::RocketTurret,
+        Self::SecurityCamera,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -273,7 +276,9 @@ impl ElementKind {
     #[must_use]
     pub const fn goes_on(self, side: Side) -> bool {
         match self {
-            Self::Entrance | Self::Exit | Self::Platform => !matches!(side, Side::Up | Side::Down),
+            Self::Entrance | Self::Exit | Self::Platform | Self::SecurityCamera => {
+                !matches!(side, Side::Up | Side::Down)
+            }
             Self::CubeDropper => matches!(side, Side::Up),
             Self::Panel => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
@@ -526,7 +531,8 @@ impl Level {
             | ElementKind::BluePortal
             | ElementKind::OrangePortal
             | ElementKind::Platform
-            | ElementKind::Panel => return face,
+            | ElementKind::Panel
+            | ElementKind::SecurityCamera => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),

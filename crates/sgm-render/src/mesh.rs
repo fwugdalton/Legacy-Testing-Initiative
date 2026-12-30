@@ -189,6 +189,11 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let half = (Vec3::ONE - normal(face).abs()) * 0.39 + depth;
         return [middle - half, middle + half];
     }
+    if element.kind == ElementKind::SecurityCamera {
+        let middle = crate::center(face) - normal(face) * 0.16;
+        let half = Vec3::splat(0.16);
+        return [middle - half, middle + half];
+    }
     if element.kind == ElementKind::Stairs {
         let [near, far] = [face.cell, face.cell.neighbor(element.facing.side())].map(corner);
         return [near.min(far), near.max(far) + Vec3::ONE];
@@ -252,7 +257,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Lift
         | ElementKind::Panel
         | ElementKind::Goo
-        | ElementKind::Incinerator => Vec3::ZERO,
+        | ElementKind::Incinerator
+        | ElementKind::SecurityCamera => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

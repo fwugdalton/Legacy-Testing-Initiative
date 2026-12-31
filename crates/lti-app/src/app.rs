@@ -10,7 +10,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, 
 use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
     Cell, CubeType, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER,
-    MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
+    MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -30,8 +30,9 @@ const OLD_EXTENSION: &str = "sgm.json";
 /// Size of the room a new level starts with, in blocks.
 const NEW_ROOM: [u8; 3] = [6, 6, 3];
 
-/// Choices for how long a pedestal button stays down. Zero means forever.
-pub const SECONDS: [u8; 9] = [0, 3, 5, 10, 15, 20, 30, 45, 60];
+/// Usual choices for how long a pedestal button stays down, for the side panel. Zero
+/// means forever.
+const SECONDS: [u8; 9] = [0, 3, 5, 10, 15, 20, 30, 45, 60];
 
 /// Everything the user can ask for, from a menu, a button or the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1322,13 +1323,12 @@ impl App {
     /// Time of a button or a countdown, with arrows that change it.
     fn timer(&self, ui: &mut egui::Ui, element: Element) -> Option<Action> {
         let is_button = element.kind == ElementKind::PedestalButton;
-        // Forever comes after the longest one, and a countdown always ends.
-        let times = SECONDS.into_iter().filter(|seconds| *seconds > 0);
-        let times = times.chain(is_button.then_some(0));
-        let length = |seconds: u8| if seconds == 0 { u8::MAX } else { seconds };
-        let now = length(element.seconds);
-        let less = times.clone().rfind(|time| length(*time) < now);
-        let more = times.clone().find(|time| length(*time) > now);
+        // A countdown always ends. For a button, zero is forever, next to both ends.
+        let first = i16::from(!is_button);
+        let step = |by: i16| {
+            let place = i16::from(element.seconds) - first + by;
+            (place.rem_euclid(i16::from(MAX_SECONDS) + 1 - first) + first) as u8
+        };
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.label(self.texts.get(if is_button {
@@ -1336,12 +1336,9 @@ impl App {
             } else {
                 "countdown-time"
             }));
-            for (arrow, time) in [("−", less), ("+", more)] {
-                if ui
-                    .add_enabled(time.is_some(), egui::Button::new(arrow))
-                    .clicked()
-                {
-                    chosen = time.map(Action::Seconds);
+            for (arrow, by) in [("−", -1), ("+", 1)] {
+                if ui.button(arrow).clicked() {
+                    chosen = Some(Action::Seconds(step(by)));
                 }
             }
             ui.strong(match element.seconds {

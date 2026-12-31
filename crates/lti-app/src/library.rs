@@ -5,11 +5,11 @@ use std::collections::hash_map::Entry;
 
 use lti_assets::{AssetError, GameFiles, Image, ModelVertex};
 use lti_compile::PortalInstall;
-use lti_level::{Cell, CubeType, Element, ElementKind, Face, Facing, Level, Light, Side};
+use lti_level::{
+    Cell, CubeType, Element, ElementKind, Face, Facing, Level, Light, MAX_SECONDS, Side,
+};
 use lti_render::SurfaceVertex;
 use lti_vmf::{Model, Sign};
-
-use crate::app::SECONDS;
 
 /// A model, as meshes with the position of their material in the list of images.
 type Meshes = Vec<(u32, Vec<ModelVertex>)>;
@@ -43,9 +43,9 @@ impl Library {
         let still = still.chain(lti_vmf::ICONS.map(|(_, material, _)| material));
         let still = still.map(|material| (material, 0));
         let clock = Element::new(ElementKind::Countdown, Facing::East);
-        let clocks = SECONDS.map(|seconds| Element { seconds, ..clock });
+        let clocks = (1..=MAX_SECONDS).map(|seconds| Element { seconds, ..clock });
         let exit = Element::new(ElementKind::Exit, Facing::East);
-        let others = clocks.into_iter().chain([exit]);
+        let others = clocks.chain([exit]);
         let others = others.flat_map(|element| lti_vmf::signs(face, element));
         let others = others.map(|sign| (sign.material, sign.frame));
         for (material, frame) in still.chain(others) {

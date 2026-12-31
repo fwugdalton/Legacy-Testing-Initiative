@@ -246,7 +246,9 @@ impl Element {
         let is_along = |side: Side| edge == side || edge == side.opposite();
         match self.kind {
             ElementKind::Cube | ElementKind::SecurityCamera => 40,
-            ElementKind::Turret | ElementKind::Start => 44,
+            ElementKind::Start => 44,
+            // Its feet go 28 units away from its middle, in any direction it looks.
+            ElementKind::Turret => 32,
             ElementKind::PedestalButton => 48,
             ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => 24,
             ElementKind::WhiteLight | ElementKind::OrangeLight => 32,
@@ -318,10 +320,10 @@ impl Element {
         }
     }
 
-    /// Seconds a countdown takes. Its clock does not fit more than a minute.
+    /// Seconds a countdown takes.
     #[must_use]
     pub fn countdown(self) -> u8 {
-        self.seconds.clamp(1, 60)
+        self.seconds.clamp(1, MAX_SECONDS)
     }
 
     /// Slope of an angled panel or a ramp, in degrees. People slide down from ramps
@@ -630,6 +632,10 @@ impl ElementKind {
 /// Highest a lift goes and farthest a panel comes out, in blocks. They are slow, so
 /// more would take too long.
 pub const MAX_LIFT: u8 = 8;
+
+/// Longest time of a pedestal button or a countdown, in seconds. The clock does not fit
+/// more.
+pub const MAX_SECONDS: u8 = 60;
 
 /// Every way an element can look along the grid.
 const FACINGS: [Facing; 4] = [Facing::East, Facing::North, Facing::West, Facing::South];
@@ -1450,6 +1456,10 @@ mod tests {
         }
         let glass = element(ElementKind::Glass);
         assert_eq!(glass.shift(wall), [0, 0, 62]);
+        // The feet of a turret stay inside the block.
+        for turret in level.places(floor, element(ElementKind::Turret)) {
+            assert!(turret.shift(floor).iter().all(|part| part.abs() + 28 < 64));
+        }
         // A hole at the edge needs the block beside it.
         level.open_cell(Cell::new(3, 2, 1));
         assert_eq!(count(&level, wall, ElementKind::WhiteLight), 4);

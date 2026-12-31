@@ -201,8 +201,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         max += rest.min(Vec3::ZERO);
         return [min, max];
     }
-    if element.kind == ElementKind::ObservationRoom {
-        // The window, a little in front of the wall.
+    if element.kind == ElementKind::ObservationRoom || element.kind.is_light() {
+        // The window or the face with the hole, a little in front of the wall.
         let away = normal(face).abs();
         let width = if element.height == 0 { 0.25 } else { 0.47 };
         let half = (Vec3::ONE - away) * Vec3::new(width, width, 0.47) + away * 0.02;
@@ -310,7 +310,9 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::AngledPanel
         | ElementKind::Ramp
         | ElementKind::Countdown
-        | ElementKind::ObservationRoom => Vec3::ZERO,
+        | ElementKind::ObservationRoom
+        | ElementKind::WhiteLight
+        | ElementKind::OrangeLight => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

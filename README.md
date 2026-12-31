@@ -48,6 +48,7 @@ cargo run --release -p lti-app
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
 | Right click on a lift | Choose glass or concrete |
 | Right click on an angled panel | Turn it into a ramp, or back |
+| Right click on a light hole | Choose white or orange light |
 | Right button | Turn the camera |
 | Middle button, Shift + right button | Move the camera |
 | Wheel, `F` | Zoom, show the whole level |
@@ -62,8 +63,9 @@ A door with several buttons opens only while all of them are down. A door withou
 buttons is open from the start. Select a pedestal button to choose how long it
 stays down.
 
-A chamber gets its light from observation rooms, so it needs at least one. The
-other mouse button on their window chooses between three sizes.
+A chamber gets its light from observation rooms and light holes, so it needs at least
+one of them. The rooms light more. The other mouse button chooses between three sizes
+of window, and between white and orange light.
 
 `examples/elements.lti.json` is a chamber with one of each element, and
 `examples/connections.lti.json` has a door that needs four buttons and an exit

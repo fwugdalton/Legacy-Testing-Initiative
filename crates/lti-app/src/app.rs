@@ -820,9 +820,10 @@ impl App {
         let mut chosen = None;
         ui.add_space(6.0);
         ui.heading(texts.get("panel-elements"));
-        // A ramp comes from the menu of an angled panel.
+        // These come from the menus of an angled panel and of a white light.
+        let hidden = [ElementKind::Ramp, ElementKind::OrangeLight];
         let kinds = ElementKind::ALL.into_iter();
-        for kind in kinds.filter(|kind| *kind != ElementKind::Ramp) {
+        for kind in kinds.filter(|kind| !hidden.contains(kind)) {
             let button = egui::Button::new(texts.get(messages::element(kind)))
                 .sense(egui::Sense::click_and_drag())
                 .min_size(egui::vec2(ui.available_width(), 26.0));
@@ -999,7 +1000,7 @@ impl App {
         chosen
     }
 
-    /// Menu of the lift, the angled panel, the ramp or the observation room that was
+    /// Menu of the lift, the angled panel, the ramp, the observation room or the lamp that was
     /// clicked with the other mouse button.
     fn context_menu(&self, response: &egui::Response) -> Option<Action> {
         let element = self.document.level().element(self.selected_face()?)?;
@@ -1025,6 +1026,13 @@ impl App {
                     (messages::window(blocks), Action::Height(blocks), current)
                 };
                 (0..=MAX_WINDOW).map(option).collect()
+            }
+            kind if kind.is_light() => {
+                let option = |text, other| (text, Action::Kind(other), kind == other);
+                vec![
+                    option("light-white", ElementKind::WhiteLight),
+                    option("light-orange", ElementKind::OrangeLight),
+                ]
             }
             _ => return None,
         };

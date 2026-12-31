@@ -48,6 +48,9 @@ fn inside_frame(top: Vec3) -> [Vec3; 2] {
 /// Colors of the frames around glass and grates, and of what is in them.
 const FRAME_COLOR: [f32; 4] = [0.6, 0.62, 0.64, 1.0];
 const GLASS_COLOR: [f32; 4] = [0.55, 0.75, 0.8, 0.3];
+
+/// Color of the lamps in holes: white and orange.
+const LAMP_COLORS: [[f32; 4]; 2] = [[1.0, 0.98, 0.9, 1.0], [1.0, 0.5, 0.15, 1.0]];
 const GRATE_COLOR: [f32; 4] = [0.12, 0.13, 0.14, 0.65];
 
 /// Color of the pillars of the lifts and the panels, and of the handrails.
@@ -256,6 +259,8 @@ impl Viewport {
                         | ElementKind::CubeDropper
                         | ElementKind::BallCatcher
                         | ElementKind::ObservationRoom
+                        | ElementKind::WhiteLight
+                        | ElementKind::OrangeLight
                 )
             };
             let holes: BTreeSet<Face> = level
@@ -921,7 +926,7 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
 }
 
 /// Draws what has no model: the player, the portals, the field of the emancipation
-/// grids, the beams and the glass of the platforms, the windows, and every other element if the models of the game are not available.
+/// grids, the beams and the glass of the platforms, the windows, the lamps, and every other element if the models of the game are not available.
 fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
     let blocks = |area: [[i32; 3]; 2]| {
         area.map(|corner| IVec3::from_array(corner).as_vec3() / lti_level::BLOCK_SIZE as f32)
@@ -977,12 +982,18 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
         }
         if matches!(
             element.kind,
-            ElementKind::ObservationRoom | ElementKind::Entrance | ElementKind::Exit
+            ElementKind::ObservationRoom
+                | ElementKind::Entrance
+                | ElementKind::Exit
+                | ElementKind::WhiteLight
+                | ElementKind::OrangeLight
         ) {
             let look = lti_vmf::look(level, face, element);
             let bars = look.bars.into_iter().map(|bar| (bar, FRAME_COLOR));
             let color = match element.kind {
                 ElementKind::Entrance | ElementKind::Exit => GRID_COLOR,
+                ElementKind::WhiteLight => LAMP_COLORS[0],
+                ElementKind::OrangeLight => LAMP_COLORS[1],
                 _ => GLASS_COLOR,
             };
             let glass = look.glass.map(|glass| (glass, color));

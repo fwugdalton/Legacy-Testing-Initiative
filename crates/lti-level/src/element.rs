@@ -84,8 +84,13 @@ pub enum ElementKind {
     Ramp,
     /// Clock on a wall. It gives its order when it gets to zero.
     Countdown,
-    /// Room behind a window, from where the chamber gets its light.
+    /// Room behind a window, from where the chamber gets most of its light.
     ObservationRoom,
+    /// Square hole in a quarter of a wall or ceiling, with a white lamp at the bottom. It
+    /// is in the corner to the left of [`Element::edge`], for who looks at the face.
+    WhiteLight,
+    /// The same, with an orange lamp.
+    OrangeLight,
 }
 
 /// Portal gun the player has at the start.
@@ -251,7 +256,11 @@ impl Element {
                 });
                 return (room.collect(), Vec::new());
             }
-            ElementKind::BallCatcher | ElementKind::Goo | ElementKind::AngledPanel => {
+            ElementKind::BallCatcher
+            | ElementKind::Goo
+            | ElementKind::AngledPanel
+            | ElementKind::WhiteLight
+            | ElementKind::OrangeLight => {
                 return (vec![face.cell.neighbor(face.side)], Vec::new());
             }
             _ => return (Vec::new(), Vec::new()),
@@ -316,7 +325,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 33] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -348,6 +357,8 @@ impl ElementKind {
         Self::Ramp,
         Self::Countdown,
         Self::ObservationRoom,
+        Self::WhiteLight,
+        Self::OrangeLight,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -380,7 +391,12 @@ impl ElementKind {
     pub const fn turns_on(self, side: Side) -> bool {
         match self {
             Self::Turret | Self::RocketTurret | Self::Goo | Self::Door => false,
-            Self::Glass | Self::Grate | Self::AngledPanel | Self::Ramp => true,
+            Self::Glass
+            | Self::Grate
+            | Self::AngledPanel
+            | Self::Ramp
+            | Self::WhiteLight
+            | Self::OrangeLight => true,
             _ => matches!(side, Side::Up | Side::Down),
         }
     }
@@ -389,6 +405,12 @@ impl ElementKind {
     #[must_use]
     pub const fn is_pane(self) -> bool {
         matches!(self, Self::Glass | Self::Grate)
+    }
+
+    /// Tells whether this is a lamp in a hole.
+    #[must_use]
+    pub const fn is_light(self) -> bool {
+        matches!(self, Self::WhiteLight | Self::OrangeLight)
     }
 
     /// Tells whether placing this takes the other one away.
@@ -410,6 +432,7 @@ impl ElementKind {
             Self::Panel | Self::AngledPanel | Self::Ramp => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             Self::Glass | Self::Grate => true,
+            Self::WhiteLight | Self::OrangeLight => !matches!(side, Side::Down),
             _ => matches!(side, Side::Down),
         }
     }
@@ -716,7 +739,9 @@ impl Level {
             | ElementKind::AngledPanel
             | ElementKind::Ramp
             | ElementKind::Countdown
-            | ElementKind::ObservationRoom => return face,
+            | ElementKind::ObservationRoom
+            | ElementKind::WhiteLight
+            | ElementKind::OrangeLight => return face,
             ElementKind::Entrance | ElementKind::Exit => (face.side, Side::Down),
             ElementKind::CubeDropper => (Side::Up, Side::Up),
             _ => (Side::Down, Side::Down),

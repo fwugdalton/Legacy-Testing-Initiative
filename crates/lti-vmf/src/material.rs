@@ -18,8 +18,11 @@ pub const INVISIBLE: &str = "TOOLS/TOOLSINVISIBLE";
 /// Stops the light, and nothing else.
 pub const BLOCK_LIGHT: &str = "TOOLS/TOOLSBLOCKLIGHT";
 
-/// Lamp at the bottom of pits. The tools make it shine.
+/// Lamp at the bottom of pits and of holes in walls. The tools make it shine.
 pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
+
+/// Lamp at the bottom of the holes in walls. The tools make it shine.
+pub const WHITE_LAMP: &str = "LIGHTS/WHITE001";
 
 /// Cold light hidden in the edges of a ceiling or of a floor. The tools make it light
 /// what is around.

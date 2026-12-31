@@ -28,9 +28,9 @@ pub enum Problem {
     Unconnected(Face, ElementKind),
     /// There are more catchers than launchers. Each launcher only fills one.
     TooFewLaunchers,
-    /// Several portals of one color are open from the start, but the game links
+    /// Several portals of this color are open from the start, but the game links
     /// only one of them.
-    TooManyOpenPortals,
+    TooManyOpenPortals(ElementKind),
     /// Nothing can open the portal of the other color, so this one leads nowhere.
     UnpairedPortal(Face, ElementKind),
     /// The connections need more lights than the engine supports.
@@ -52,7 +52,7 @@ impl Problem {
                 | Self::Dark
                 | Self::Unconnected(..)
                 | Self::TooFewLaunchers
-                | Self::TooManyOpenPortals
+                | Self::TooManyOpenPortals(_)
                 | Self::UnpairedPortal(..)
         )
     }
@@ -130,6 +130,36 @@ impl Level {
         problems
     }
 
+    /// Faces of the elements that some problems are about.
+    #[must_use]
+    pub fn affected(&self, problems: &[Problem]) -> BTreeSet<Face> {
+        let is_affected = |face: Face, kind: ElementKind, problem: Problem| match problem {
+            Problem::Misplaced(place, _)
+            | Problem::Unconnected(place, _)
+            | Problem::UnpairedPortal(place, _) => place == face,
+            Problem::OutOfBounds(cell) => cell == face.cell,
+            Problem::Unreachable(cell) => {
+                let mut space = BTreeSet::new();
+                self.flood(cell, &mut space);
+                space.contains(&face.cell)
+            }
+            Problem::TooFewLaunchers => kind == ElementKind::BallCatcher,
+            Problem::TooManyOpenPortals(color) => {
+                kind == color && self.connected(face).next().is_none()
+            }
+            Problem::Empty
+            | Problem::MissingStart
+            | Problem::MissingExit
+            | Problem::Dark
+            | Problem::TooManyLights => false,
+        };
+        let elements = self.elements().filter(|(face, element)| {
+            let mut problems = problems.iter();
+            problems.any(|problem| is_affected(*face, element.kind, *problem))
+        });
+        elements.map(|(face, _)| face).collect()
+    }
+
     /// Finds the fixed portals that cannot work.
     fn check_portals(&self, problems: &mut Vec<Problem>) {
         let has = |kind| self.elements().any(|(_, e)| e.kind == kind);
@@ -144,7 +174,7 @@ impl Level {
             let faces: Vec<_> = faces.map(|(face, _)| face).collect();
             let open = |face: &&Face| self.connected(**face).next().is_none();
             if faces.iter().filter(open).count() > 1 {
-                problems.push(Problem::TooManyOpenPortals);
+                problems.push(Problem::TooManyOpenPortals(kind));
             }
             if !fired && !has(other) {
                 let alone = faces.into_iter();
@@ -241,8 +271,12 @@ mod tests {
         let [exit, dark] = [Problem::MissingExit, Problem::Dark];
         assert_eq!(place(9, ElementKind::OrangePortal), [alone, exit, dark]);
         assert_eq!(place(0, ElementKind::BluePortal), [exit, dark]);
-        let both = Problem::TooManyOpenPortals;
+        let both = Problem::TooManyOpenPortals(ElementKind::BluePortal);
         assert_eq!(place(2, ElementKind::BluePortal), [both, exit, dark]);
+        assert_eq!(level.affected(&[both]), [face(0, 0), face(2, 0)].into());
+        assert_eq!(level.affected(&[alone, exit, dark]), [face(9, 0)].into());
+        let apart = Problem::Unreachable(Cell::new(9, 0, 0));
+        assert_eq!(level.affected(&[apart]), [face(9, 0)].into());
         assert!(!both.is_blocking() && !alone.is_blocking());
     }
 

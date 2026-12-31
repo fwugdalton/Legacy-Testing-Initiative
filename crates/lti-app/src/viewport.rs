@@ -60,6 +60,9 @@ const PILLAR_COLOR: [f32; 4] = [0.33, 0.35, 0.38, 1.0];
 /// pressed, and orange for the ones of the selected element.
 const LIGHT_COLORS: [[f32; 4]; 2] = [[0.05, 0.6, 0.9, 1.0], [1.0, 0.5, 0.05, 1.0]];
 
+/// Color of the elements with a problem.
+const PROBLEM_COLOR: [f32; 4] = [0.85, 0.03, 0.02, 0.5];
+
 /// Color of the lines and arrows drawn over the level.
 const ARROW_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 170, 60);
 
@@ -183,6 +186,8 @@ pub struct Viewport {
     /// Two opposite corners of the selected volume, with the cell where the selection
     /// started first. The selection has all of its faces.
     volume: Option<[Cell; 2]>,
+    /// Faces of the elements with a problem.
+    pub problems: BTreeSet<Face>,
     hovered: Option<Face>,
     gesture: Option<Gesture>,
     /// Visible faces of the level on screen.
@@ -212,6 +217,7 @@ impl Viewport {
             shown: Camera::default(),
             selection: BTreeSet::new(),
             volume: None,
+            problems: BTreeSet::new(),
             hovered: None,
             gesture: None,
             faces: Vec::new(),
@@ -301,8 +307,28 @@ impl Viewport {
         self.upload_surfaces(level);
     }
 
+    /// Faces of the elements to paint red. One that is being dragged keeps its color, or
+    /// turns red where it does not fit.
+    pub fn faulty(&self) -> BTreeSet<Face> {
+        let mut faces = self.problems.clone();
+        if let Some(Gesture::Carry {
+            from,
+            target: Some((to, copy)),
+            preview,
+        }) = &self.gesture
+        {
+            if preview.is_none() {
+                faces.insert(*from);
+            } else if !copy && faces.remove(from) {
+                faces.insert(*to);
+            }
+        }
+        faces
+    }
+
     /// Rebuilds the faces and the models on screen.
     fn upload_surfaces(&mut self, level: &Level) {
+        let faulty = self.faulty();
         if let Some(screen) = &mut self.screen {
             // These open a hole in their faces.
             let has_hole = |element: &Element| {
@@ -327,7 +353,13 @@ impl Viewport {
             let mut vertices = lti_render::surfaces(level, &whole);
             if let Some(library) = &self.library {
                 for (face, element) in level.elements() {
+                    let first = vertices.len();
                     vertices.extend(library.element(level, face, element));
+                    if faulty.contains(&face) {
+                        for vertex in &mut vertices[first..] {
+                            vertex.light = -vertex.light;
+                        }
+                    }
                 }
                 for sign in self.lights.values().filter_map(|line| line.sign.as_ref()) {
                     vertices.extend(library.sign(sign));
@@ -404,6 +436,10 @@ impl Viewport {
             _ => None,
         };
         self.paint(ui, rect, document);
+        if changed {
+            // The problems are only known after this.
+            ctx.request_repaint();
+        }
         (changed, response)
     }
 
@@ -942,8 +978,9 @@ impl Viewport {
         };
         let lines = self.lines();
         let ring = self.ring(rect, level);
+        let faulty = self.faulty();
         if let Some(screen) = &mut self.screen {
-            let mut overlay = markers(level, self.library.is_some());
+            let mut overlay = markers(level, self.library.is_some(), &faulty);
             overlay.extend(lines);
             overlay.extend(lti_render::highlight(&self.selection, SELECTION_COLOR));
             overlay.extend(lti_render::highlight(&self.hovered, HOVER_COLOR));
@@ -1159,95 +1196,25 @@ fn turned(level: &Level, face: Face, element: Element) -> Element {
 }
 
 /// Draws what has no model: the player, the portals, the field of the emancipation
-/// grids, the beams and the glass of the platforms, the windows, the lamps, and every other element if the models of the game are not available.
-fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
-    let blocks = |area: [[i32; 3]; 2]| {
-        area.map(|corner| IVec3::from_array(corner).as_vec3() / lti_level::BLOCK_SIZE as f32)
-    };
+/// grids, the beams and the glass of the platforms, the windows, the lamps, and every
+/// other element if the models of the game are not available. The elements on the faces of
+/// `faulty` are red.
+fn markers(level: &Level, has_models: bool, faulty: &BTreeSet<Face>) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     for (face, element) in level.elements() {
-        if element.kind == ElementKind::EmancipationGrid {
-            for cell in level.grid(face, element.facing).unwrap_or_default() {
-                let corners = lti_render::element_box(Face { cell, ..face }, element);
-                vertices.extend(lti_render::solid_box(corners, GRID_COLOR));
+        let mut parts = marker(level, face, element, has_models);
+        if faulty.contains(&face) {
+            let [r, g, b, _] = PROBLEM_COLOR;
+            for vertex in &mut parts {
+                vertex.color = [r, g, b, vertex.color[3]];
             }
-            continue;
-        }
-        if element.kind.is_pane() {
-            continue;
-        }
-        if element.kind.is_portal() {
-            let color = PORTAL_COLORS[usize::from(element.kind == ElementKind::OrangePortal)];
-            vertices.extend(lti_render::portal(face, element.facing, color));
-            continue;
-        }
-        if element.kind == ElementKind::Platform {
-            // The beam it follows, and the glass inside the frame.
-            let ends = [face, level.across_from(face)].map(lti_render::center);
-            let [a, b] = ends.map(|end| end + Vec3::Z * 0.3);
-            let half = Vec3::splat(0.015);
-            let beam = [a.min(b) - half, a.max(b) + half];
-            let [_, top] = lti_render::element_box(face, element);
-            let glass = inside_frame(top);
-            for corners in [beam, glass] {
-                vertices.extend(lti_render::solid_box(corners, GRID_COLOR));
+            // Panes are drawn in groups, so this one gets a cover.
+            if element.kind.is_pane() {
+                let corners = lti_render::element_box(face, element);
+                parts.extend(lti_render::solid_box(corners, PROBLEM_COLOR));
             }
         }
-        if element.kind == ElementKind::Lift && !element.concrete {
-            let [_, top] = lti_render::element_box(face, element);
-            let glass = inside_frame(top);
-            vertices.extend(lti_render::solid_box(glass, GRID_COLOR));
-        }
-        let is_piston = element.kind == ElementKind::Lift
-            || (element.kind == ElementKind::Panel && face.side != Side::Down);
-        if is_piston {
-            let out = -IVec3::from_array(face.side.normal()).as_vec3();
-            let foot = lti_render::center(face);
-            let end = foot + out * (f32::from(element.height) - 0.06);
-            let half = (Vec3::ONE - out.abs()) * 0.125;
-            let pillar = [foot.min(end) - half, foot.max(end) + half];
-            vertices.extend(lti_render::solid_box(pillar, PILLAR_COLOR));
-        }
-        if element.kind == ElementKind::Goo {
-            let corners = lti_render::element_box(face, element);
-            vertices.extend(lti_render::solid_box(corners, GOO_COLOR));
-            continue;
-        }
-        if matches!(
-            element.kind,
-            ElementKind::ObservationRoom
-                | ElementKind::Entrance
-                | ElementKind::Exit
-                | ElementKind::WhiteLight
-                | ElementKind::OrangeLight
-        ) {
-            let look = lti_vmf::look(level, face, element);
-            let bars = look.bars.into_iter().map(|bar| (bar, FRAME_COLOR));
-            let color = match element.kind {
-                ElementKind::Entrance | ElementKind::Exit => GRID_COLOR,
-                ElementKind::WhiteLight => LAMP_COLORS[0],
-                ElementKind::OrangeLight => LAMP_COLORS[1],
-                _ => GLASS_COLOR,
-            };
-            let glass = look.glass.map(|glass| (glass, color));
-            for (area, color) in bars.chain(glass) {
-                vertices.extend(lti_render::solid_box(blocks(area), color));
-            }
-        }
-        let is_player = element.kind == ElementKind::Start;
-        if has_models && !is_player {
-            continue;
-        }
-        let color = if is_player {
-            PLAYER_COLOR
-        } else {
-            ELEMENT_COLOR
-        };
-        let corners = lti_render::element_box(face, turned(level, face, element));
-        vertices.extend(lti_render::solid_box(corners, color));
-        if is_player {
-            vertices.extend(lti_render::direction(face, element.facing, color));
-        }
+        vertices.extend(parts);
     }
     for pane in lti_vmf::panes(level).into_iter().flatten() {
         for bar in pane.frame {
@@ -1260,6 +1227,99 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
         vertices.extend(lti_render::solid_box(blocks(pane.middle), color));
     }
     vertices
+}
+
+/// Draws the parts of an element that have no model, except for panes.
+fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<ColorVertex> {
+    let mut vertices = Vec::new();
+    if element.kind == ElementKind::EmancipationGrid {
+        for cell in level.grid(face, element.facing).unwrap_or_default() {
+            let corners = lti_render::element_box(Face { cell, ..face }, element);
+            vertices.extend(lti_render::solid_box(corners, GRID_COLOR));
+        }
+        return vertices;
+    }
+    if element.kind.is_pane() {
+        return vertices;
+    }
+    if element.kind.is_portal() {
+        let color = PORTAL_COLORS[usize::from(element.kind == ElementKind::OrangePortal)];
+        vertices.extend(lti_render::portal(face, element.facing, color));
+        return vertices;
+    }
+    if element.kind == ElementKind::Platform {
+        // The beam it follows, and the glass inside the frame.
+        let ends = [face, level.across_from(face)].map(lti_render::center);
+        let [a, b] = ends.map(|end| end + Vec3::Z * 0.3);
+        let half = Vec3::splat(0.015);
+        let beam = [a.min(b) - half, a.max(b) + half];
+        let [_, top] = lti_render::element_box(face, element);
+        let glass = inside_frame(top);
+        for corners in [beam, glass] {
+            vertices.extend(lti_render::solid_box(corners, GRID_COLOR));
+        }
+    }
+    if element.kind == ElementKind::Lift && !element.concrete {
+        let [_, top] = lti_render::element_box(face, element);
+        let glass = inside_frame(top);
+        vertices.extend(lti_render::solid_box(glass, GRID_COLOR));
+    }
+    let is_piston = element.kind == ElementKind::Lift
+        || (element.kind == ElementKind::Panel && face.side != Side::Down);
+    if is_piston {
+        let out = -IVec3::from_array(face.side.normal()).as_vec3();
+        let foot = lti_render::center(face);
+        let end = foot + out * (f32::from(element.height) - 0.06);
+        let half = (Vec3::ONE - out.abs()) * 0.125;
+        let pillar = [foot.min(end) - half, foot.max(end) + half];
+        vertices.extend(lti_render::solid_box(pillar, PILLAR_COLOR));
+    }
+    if element.kind == ElementKind::Goo {
+        let corners = lti_render::element_box(face, element);
+        vertices.extend(lti_render::solid_box(corners, GOO_COLOR));
+        return vertices;
+    }
+    if matches!(
+        element.kind,
+        ElementKind::ObservationRoom
+            | ElementKind::Entrance
+            | ElementKind::Exit
+            | ElementKind::WhiteLight
+            | ElementKind::OrangeLight
+    ) {
+        let look = lti_vmf::look(level, face, element);
+        let bars = look.bars.into_iter().map(|bar| (bar, FRAME_COLOR));
+        let color = match element.kind {
+            ElementKind::Entrance | ElementKind::Exit => GRID_COLOR,
+            ElementKind::WhiteLight => LAMP_COLORS[0],
+            ElementKind::OrangeLight => LAMP_COLORS[1],
+            _ => GLASS_COLOR,
+        };
+        let glass = look.glass.map(|glass| (glass, color));
+        for (area, color) in bars.chain(glass) {
+            vertices.extend(lti_render::solid_box(blocks(area), color));
+        }
+    }
+    let is_player = element.kind == ElementKind::Start;
+    if has_models && !is_player {
+        return vertices;
+    }
+    let color = if is_player {
+        PLAYER_COLOR
+    } else {
+        ELEMENT_COLOR
+    };
+    let corners = lti_render::element_box(face, turned(level, face, element));
+    vertices.extend(lti_render::solid_box(corners, color));
+    if is_player {
+        vertices.extend(lti_render::direction(face, element.facing, color));
+    }
+    vertices
+}
+
+/// Takes a box from the units of the engine to blocks.
+fn blocks(area: [[i32; 3]; 2]) -> [Vec3; 2] {
+    area.map(|corner| IVec3::from_array(corner).as_vec3() / lti_level::BLOCK_SIZE as f32)
 }
 
 /// Converts between the vector types of the two libraries.

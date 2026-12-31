@@ -21,7 +21,7 @@ pub struct SurfaceVertex {
     pub uv: Vec2,
     /// Which material to use, see [`material_index`].
     pub material: u32,
-    /// Brightness, from 0 to 1.
+    /// Brightness, from 0 to 1. A negative one paints the surface red.
     pub light: f32,
 }
 

@@ -272,6 +272,7 @@ impl App {
     fn changed(&mut self) {
         self.revision += 1;
         self.problems = self.document.level().validate();
+        self.viewport.problems = self.document.level().affected(&self.problems);
         self.name.clone_from(&self.document.level().name);
         self.viewport.refresh(self.document.level());
     }
@@ -1151,7 +1152,7 @@ impl App {
                 | Problem::MissingExit
                 | Problem::Dark
                 | Problem::TooFewLaunchers
-                | Problem::TooManyOpenPortals
+                | Problem::TooManyOpenPortals(_)
                 | Problem::TooManyLights => {
                     ui.label(text);
                 }

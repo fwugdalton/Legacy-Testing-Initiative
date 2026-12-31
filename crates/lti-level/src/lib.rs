@@ -1,0 +1,27 @@
+//! Level model for Legacy Testing Initiative.
+//!
+//! This crate knows nothing about rendering, user interface or the Source
+//! engine file formats. A level is a grid of cubic blocks: every block is solid
+//! unless it was explicitly opened, so a level is always surrounded by matter.
+
+mod clip;
+mod document;
+mod element;
+mod grid;
+mod level;
+mod lights;
+mod link;
+mod project;
+mod sculpt;
+mod validate;
+
+pub use document::Document;
+pub use element::{
+    Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_PANE, MAX_WINDOW, MIN_TILT, StartingGun,
+};
+pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, starts_section};
+pub use level::{Face, Level, Surface};
+pub use lights::{Light, Line};
+pub use link::{Connection, MAX_BUTTONS};
+pub use project::{FORMAT_NAME, FORMAT_VERSION, ProjectError};
+pub use validate::Problem;

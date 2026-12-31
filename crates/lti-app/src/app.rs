@@ -1228,20 +1228,11 @@ impl App {
         };
         if obeys || kind.is_activator() {
             ui.menu_button(texts.get("menu-trace"), |ui| {
-                // Only doors have signs.
-                let mut ends = level.connected(face).chain([face]);
-                let has_signs = ends.any(|face| {
-                    let kind = level.element(face).map(|element| element.kind);
-                    matches!(kind, Some(ElementKind::Door | ElementKind::Exit))
-                });
                 let traces = [
                     ("trace-lights", Trace::Lights),
                     ("trace-sign", Trace::Sign),
                     ("trace-hidden", Trace::Hidden),
                 ];
-                let traces = traces
-                    .into_iter()
-                    .filter(|(_, trace)| has_signs || *trace != Trace::Sign);
                 let option = |(text, trace)| {
                     (
                         texts.get(text),
@@ -1249,7 +1240,7 @@ impl App {
                         element.trace == trace,
                     )
                 };
-                options(ui, traces.map(option).collect());
+                options(ui, traces.map(option).into());
             });
         }
         if let ElementKind::AngledPanel | ElementKind::Ramp = kind {

@@ -14,7 +14,10 @@ In development. You can shape a room, choose which
 faces accept portals, add the puzzle elements of Portal 1, choose which button
 opens which door, and play the result in Portal. A line of lights goes from each
 button to a sign beside the door it opens. While the button is down, the line
-changes color and the sign changes from a cross to a check mark.
+changes color and the sign changes from a cross to a check mark. At anything
+else, the line ends at a plate with one to four dots. The other mouse button can
+also leave out the line, so that only plates with as many dots at both ends tell
+what belongs together.
 
 ## Requirements
 
@@ -84,7 +87,8 @@ of window, and between white and orange light.
 `examples/elements.lti.json` is a chamber with one of each element,
 `examples/element-menu.lti.json` tries out the options of the right click,
 `examples/pillars-and-droppers.lti.json` has pillars, panels and droppers,
-`examples/glass-and-lying-portals.lti.json` has large panes and portals that lie on a wall, and
+`examples/glass-and-lying-portals.lti.json` has large panes and portals that lie on a wall,
+`examples/signage.lti.json` has connections with lines and with plates only, and
 `examples/connections.lti.json` has a door that needs four buttons and an exit
 that needs two. The other files there try out one element each, such as
 `pedestal-button.lti.json`.

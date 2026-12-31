@@ -92,6 +92,9 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
         if let Some(place) = line.sign {
             overlays.extend(lights::sign(&place, &name, &mut ids));
         }
+        for plate in line.plates {
+            overlays.push(lights::plate(&plate, &brushes, &mut ids));
+        }
     }
 
     for (face, element) in level.elements() {

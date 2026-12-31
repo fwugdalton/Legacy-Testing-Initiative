@@ -4,13 +4,13 @@
 //! They are the same overlays the original maps use. All the pieces of a line
 //! have one name, so that one entity turns them on and off together.
 
-use lti_level::{BLOCK_SIZE, Cell, Element, ElementKind, Face, Light, Side};
+use lti_level::{BLOCK_SIZE, Cell, Element, ElementKind, Face, Light, MAX_DOTS, Plate, Side};
 
 use crate::brush::Brush;
 use crate::export::{Ids, entity, side_node, side_points};
 use crate::keyvalues::Node;
 use crate::material;
-use crate::prefab::{Model, detail};
+use crate::prefab::{Model, cross, detail};
 
 /// Length of line one repetition of the texture covers, in Source units.
 const TEXTURE_LENGTH: i32 = 32;
@@ -168,7 +168,6 @@ pub fn overlay(light: &Light, name: &str, brushes: &[(Brush, u32)], ids: &mut Id
         normal[2] * u[0] - normal[0] * u[2],
         normal[0] * u[1] - normal[1] * u[0],
     ];
-    let middle = [0, 1, 2].map(|axis| i32::midpoint(light.min[axis], light.max[axis]));
     let half = (light.max[along] - light.min[along]) / 2;
     let (material, repetitions) = match (light.axis.is_some(), light.side) {
         (true, Side::Down) => ("INDICATOR_LIGHTS_FLOOR", f64::from(2 * half)),
@@ -176,29 +175,92 @@ pub fn overlay(light: &Light, name: &str, brushes: &[(Brush, u32)], ids: &mut Id
         (false, Side::Down) => ("INDICATOR_LIGHTS_CORNER_FLOOR", f64::from(TEXTURE_LENGTH)),
         (false, _) => ("INDICATOR_LIGHTS_CORNER_WALL", f64::from(TEXTURE_LENGTH)),
     };
-    let text = |[x, y, z]: [i32; 3]| format!("{x} {y} {z}");
-    entity("info_overlay", middle, ids)
-        .with("targetname", name)
-        .with(
-            "material",
-            format_args!("SIGNAGE/INDICATOR_LIGHTS/{material}"),
-        )
-        .with("sides", sides_under(light, brushes).join(" "))
-        .with("RenderOrder", 0)
-        .with("StartU", 0)
-        .with("EndU", repetitions / f64::from(TEXTURE_LENGTH))
-        .with("StartV", 1)
-        .with("EndV", 0)
-        .with("BasisOrigin", text(middle))
-        .with("BasisU", text(u))
-        .with("BasisV", text(v))
-        .with("BasisNormal", text(normal))
-        .with("uv0", text([-half, -4, 0]))
-        .with("uv1", text([-half, 4, 0]))
-        .with("uv2", text([half, 4, 0]))
-        .with("uv3", text([half, -4, 0]))
-        .with("fademindist", -1)
-        .with("fademaxdist", 0)
+    let picture = Picture {
+        material: format!("SIGNAGE/INDICATOR_LIGHTS/{material}"),
+        axes: [u, v],
+        half: [half, 4],
+        repetitions: repetitions / f64::from(TEXTURE_LENGTH),
+    };
+    picture.node(light, Some(name), brushes, ids)
+}
+
+/// What an overlay shows, and how it lies.
+struct Picture {
+    /// Its material.
+    material: String,
+    /// Directions to its right and to its upper side.
+    axes: [[i32; 3]; 2],
+    /// Half of its width and of its height.
+    half: [i32; 2],
+    /// How many times it is there from left to right.
+    repetitions: f64,
+}
+
+impl Picture {
+    /// Writes it in the middle of a place. Other entities can only change it if it has a name.
+    fn node(
+        self,
+        place: &Light,
+        name: Option<&str>,
+        brushes: &[(Brush, u32)],
+        ids: &mut Ids,
+    ) -> Node {
+        let middle = [0, 1, 2].map(|axis| i32::midpoint(place.min[axis], place.max[axis]));
+        let [u, v] = self.axes;
+        let [width, height] = self.half;
+        let text = |[x, y, z]: [i32; 3]| format!("{x} {y} {z}");
+        let mut node = entity("info_overlay", middle, ids);
+        if let Some(name) = name {
+            node = node.with("targetname", name);
+        }
+        node.with("material", self.material)
+            .with("sides", sides_under(place, brushes).join(" "))
+            .with("RenderOrder", 0)
+            .with("StartU", 0)
+            .with("EndU", self.repetitions)
+            .with("StartV", 1)
+            .with("EndV", 0)
+            .with("BasisOrigin", text(middle))
+            .with("BasisU", text(u))
+            .with("BasisV", text(v))
+            .with("BasisNormal", text(place.side.opposite().normal()))
+            .with("uv0", text([-width, -height, 0]))
+            .with("uv1", text([-width, height, 0]))
+            .with("uv2", text([width, height, 0]))
+            .with("uv3", text([width, -height, 0]))
+            .with("fademindist", -1)
+            .with("fademaxdist", 0)
+    }
+}
+
+/// Half of the width of a plate.
+const HALF_PLATE: i32 = 16;
+
+/// Material of the plates, by how many dots they have.
+pub const PLATES: [&str; MAX_DOTS as usize] = [
+    "SIGNAGE/SIGNAGE_OVERLAY_DOTS1",
+    "SIGNAGE/SIGNAGE_OVERLAY_DOTS2",
+    "SIGNAGE/SIGNAGE_OVERLAY_DOTS3",
+    "SIGNAGE/SIGNAGE_OVERLAY_DOTS4",
+];
+
+/// Material of a plate.
+#[must_use]
+pub fn plate_material(plate: &Plate) -> &'static str {
+    let index = usize::from(plate.dots.clamp(1, MAX_DOTS)) - 1;
+    PLATES[index]
+}
+
+/// Writes a plate, which never changes.
+pub fn plate(plate: &Plate, brushes: &[(Brush, u32)], ids: &mut Ids) -> Node {
+    let up = plate.up.normal();
+    let picture = Picture {
+        material: plate_material(plate).to_owned(),
+        axes: [cross(up, plate.place.side.opposite().normal()), up],
+        half: [HALF_PLATE; 2],
+        repetitions: 1.0,
+    };
+    picture.node(&plate.place, None, brushes, ids)
 }
 
 /// Writes the spot of light a catcher makes on the face across from it, where a

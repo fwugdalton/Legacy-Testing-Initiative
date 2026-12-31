@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 use lti_assets::{AssetError, GameFiles, Image, ModelVertex};
 use lti_compile::PortalInstall;
 use lti_level::{
-    Cell, CubeType, Element, ElementKind, Face, Facing, Level, Light, MAX_SECONDS, Side,
+    Cell, CubeType, Element, ElementKind, Face, Facing, Level, Light, MAX_SECONDS, Plate, Side,
 };
 use lti_render::SurfaceVertex;
 use lti_vmf::{Model, Sign};
@@ -48,6 +48,7 @@ impl Library {
         let mut signs = HashMap::new();
         let still = [lti_vmf::SIGN, lti_vmf::BOLTED_FRAME].into_iter();
         let still = still.chain(lti_vmf::ICONS.map(|(_, material, _)| material));
+        let still = still.chain(lti_vmf::PLATES);
         let still = still.map(|material| (material, 0));
         let clock = Element::new(ElementKind::Countdown, Facing::East);
         let clocks = (1..=MAX_SECONDS).map(|seconds| Element { seconds, ..clock });
@@ -145,10 +146,21 @@ impl Library {
         vertices
     }
 
+    /// Triangles of a plate with dots.
+    pub fn plate(&self, plate: &Plate) -> [SurfaceVertex; 6] {
+        let index = self.signs.get(&(lti_vmf::plate_material(plate), 0));
+        lti_render::sign(&plate.place, plate.up, 0, index.copied().unwrap_or(0))
+    }
+
     /// Triangles of what a sign shows.
     fn square(&self, sign: &Sign) -> [SurfaceVertex; 6] {
         let index = self.signs.get(&(sign.material, sign.frame));
-        lti_render::sign(&sign.place, sign.depth, index.copied().unwrap_or(0))
+        lti_render::sign(
+            &sign.place,
+            Side::Up,
+            sign.depth,
+            index.copied().unwrap_or(0),
+        )
     }
 
     /// Triangles of a model.

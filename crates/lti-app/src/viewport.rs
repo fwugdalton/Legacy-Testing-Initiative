@@ -446,6 +446,9 @@ impl Viewport {
                 for sign in self.lights.values().filter_map(|line| line.sign.as_ref()) {
                     vertices.extend(library.sign(sign));
                 }
+                for plate in self.lights.values().flat_map(|line| &line.plates) {
+                    vertices.extend(library.plate(plate));
+                }
             }
             screen.renderer.set_surfaces(&vertices);
         }
@@ -1157,7 +1160,9 @@ impl Viewport {
             let selected = self.selection.contains(from) || self.selection.contains(to);
             let color = LIGHT_COLORS[usize::from(selected)];
             // Without the game, the signs are plain squares.
-            let signs = line.sign.iter().filter(|_| self.library.is_none());
+            let signs = line.sign.iter();
+            let signs = signs.chain(line.plates.iter().map(|plate| &plate.place));
+            let signs = signs.filter(|_| self.library.is_none());
             for light in line.lights.iter().chain(signs) {
                 vertices.extend(lti_render::light_strip(light, color));
             }

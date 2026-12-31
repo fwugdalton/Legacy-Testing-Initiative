@@ -294,13 +294,13 @@ pub fn light_strip(light: &Light, color: [f32; 4]) -> [ColorVertex; 6] {
 }
 
 /// Draws the front of a sign, `depth` units away from its surface. `place` is the
-/// area it takes there.
+/// area it takes there, and `up` is where the upper side of its picture is.
 #[must_use]
-pub fn sign(place: &Light, depth: i32, material: u32) -> [SurfaceVertex; 6] {
+pub fn sign(place: &Light, up: Side, depth: i32, material: u32) -> [SurfaceVertex; 6] {
     let color = [1.0; 4];
     let away = IVec3::from(place.side.normal()).as_vec3() * -(depth as f32 / BLOCK_SIZE as f32);
     let corners = light_strip(place, color).map(|vertex| vertex.position + away);
-    let up = Vec3::Z;
+    let up = IVec3::from(up.normal()).as_vec3();
     let right = IVec3::from(place.side.normal()).as_vec3().cross(up);
     let middle = (corners[0] + corners[2]) / 2.0;
     // From one side of the picture to the other, along one of its axes.

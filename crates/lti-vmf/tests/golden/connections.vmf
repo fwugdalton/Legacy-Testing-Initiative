@@ -18763,7 +18763,7 @@ entity
 {
 	"id" "1851"
 	"classname" "info_overlay"
-	"origin" "356 100 0"
+	"origin" "324 100 0"
 	"targetname" "e3_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
 	"sides" "1233"
@@ -18772,7 +18772,7 @@ entity
 	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "356 100 0"
+	"BasisOrigin" "324 100 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
@@ -18787,7 +18787,7 @@ entity
 {
 	"id" "1852"
 	"classname" "info_overlay"
-	"origin" "740 100 0"
+	"origin" "708 100 0"
 	"targetname" "e3_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
 	"sides" "1233"
@@ -18796,7 +18796,7 @@ entity
 	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "740 100 0"
+	"BasisOrigin" "708 100 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
@@ -18811,7 +18811,7 @@ entity
 {
 	"id" "1853"
 	"classname" "info_overlay"
-	"origin" "740 228 0"
+	"origin" "708 228 0"
 	"targetname" "e3_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
 	"sides" "1233"
@@ -18820,7 +18820,7 @@ entity
 	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "740 228 0"
+	"BasisOrigin" "708 228 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
@@ -18859,7 +18859,7 @@ entity
 {
 	"id" "1855"
 	"classname" "info_overlay"
-	"origin" "548 100 0"
+	"origin" "516 100 0"
 	"targetname" "e3_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
@@ -18868,7 +18868,7 @@ entity
 	"EndU" "11.75"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "548 100 0"
+	"BasisOrigin" "516 100 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
@@ -18883,23 +18883,23 @@ entity
 {
 	"id" "1856"
 	"classname" "info_overlay"
-	"origin" "756 228 0"
+	"origin" "740 228 0"
 	"targetname" "e3_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "0.75"
+	"EndU" "1.75"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "756 228 0"
+	"BasisOrigin" "740 228 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-12 -4 0"
-	"uv1" "-12 4 0"
-	"uv2" "12 4 0"
-	"uv3" "12 -4 0"
+	"uv0" "-28 -4 0"
+	"uv1" "-28 4 0"
+	"uv2" "28 4 0"
+	"uv3" "28 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
@@ -18907,23 +18907,23 @@ entity
 {
 	"id" "1857"
 	"classname" "info_overlay"
-	"origin" "356 164 0"
+	"origin" "324 120 0"
 	"targetname" "e3_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "3.75"
+	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "356 164 0"
+	"BasisOrigin" "324 120 0"
 	"BasisU" "0 1 0"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-60 -4 0"
-	"uv1" "-60 4 0"
-	"uv2" "60 4 0"
-	"uv3" "60 -4 0"
+	"uv0" "-16 -4 0"
+	"uv1" "-16 4 0"
+	"uv2" "16 4 0"
+	"uv3" "16 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
@@ -18931,7 +18931,7 @@ entity
 {
 	"id" "1858"
 	"classname" "info_overlay"
-	"origin" "740 164 0"
+	"origin" "708 164 0"
 	"targetname" "e3_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
@@ -18940,7 +18940,7 @@ entity
 	"EndU" "3.75"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "740 164 0"
+	"BasisOrigin" "708 164 0"
 	"BasisU" "0 1 0"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 0 1"
@@ -19045,7 +19045,7 @@ entity
 {
 	"id" "1868"
 	"classname" "info_overlay"
-	"origin" "284 412 0"
+	"origin" "324 412 0"
 	"targetname" "e4_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
 	"sides" "1233"
@@ -19054,7 +19054,7 @@ entity
 	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "284 412 0"
+	"BasisOrigin" "324 412 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
@@ -19093,23 +19093,23 @@ entity
 {
 	"id" "1870"
 	"classname" "info_overlay"
-	"origin" "528 412 0"
+	"origin" "548 412 0"
 	"targetname" "e4_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "15"
+	"EndU" "13.75"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "528 412 0"
+	"BasisOrigin" "548 412 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-240 -4 0"
-	"uv1" "-240 4 0"
-	"uv2" "240 4 0"
-	"uv3" "240 -4 0"
+	"uv0" "-220 -4 0"
+	"uv1" "-220 4 0"
+	"uv2" "220 4 0"
+	"uv3" "220 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
@@ -19117,23 +19117,23 @@ entity
 {
 	"id" "1871"
 	"classname" "info_overlay"
-	"origin" "284 348 0"
+	"origin" "324 392 0"
 	"targetname" "e4_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "3.75"
+	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "284 348 0"
+	"BasisOrigin" "324 392 0"
 	"BasisU" "0 1 0"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-60 -4 0"
-	"uv1" "-60 4 0"
-	"uv2" "60 4 0"
-	"uv3" "60 -4 0"
+	"uv0" "-16 -4 0"
+	"uv1" "-16 4 0"
+	"uv2" "16 4 0"
+	"uv3" "16 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
@@ -19231,6 +19231,54 @@ entity
 {
 	"id" "1881"
 	"classname" "info_overlay"
+	"origin" "580 196 0"
+	"targetname" "e6_lights"
+	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
+	"sides" "1233"
+	"RenderOrder" "0"
+	"StartU" "0"
+	"EndU" "1"
+	"StartV" "1"
+	"EndV" "0"
+	"BasisOrigin" "580 196 0"
+	"BasisU" "1 0 0"
+	"BasisV" "0 1 0"
+	"BasisNormal" "0 0 1"
+	"uv0" "-4 -4 0"
+	"uv1" "-4 4 0"
+	"uv2" "4 4 0"
+	"uv3" "4 -4 0"
+	"fademindist" "-1"
+	"fademaxdist" "0"
+}
+entity
+{
+	"id" "1882"
+	"classname" "info_overlay"
+	"origin" "580 188 0"
+	"targetname" "e6_lights"
+	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
+	"sides" "1233"
+	"RenderOrder" "0"
+	"StartU" "0"
+	"EndU" "1"
+	"StartV" "1"
+	"EndV" "0"
+	"BasisOrigin" "580 188 0"
+	"BasisU" "1 0 0"
+	"BasisV" "0 1 0"
+	"BasisNormal" "0 0 1"
+	"uv0" "-4 -4 0"
+	"uv1" "-4 4 0"
+	"uv2" "4 4 0"
+	"uv3" "4 -4 0"
+	"fademindist" "-1"
+	"fademaxdist" "0"
+}
+entity
+{
+	"id" "1883"
+	"classname" "info_overlay"
 	"origin" "768 188 32"
 	"targetname" "e6_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_WALL"
@@ -19253,31 +19301,55 @@ entity
 }
 entity
 {
-	"id" "1882"
+	"id" "1884"
 	"classname" "info_overlay"
-	"origin" "608 188 0"
+	"origin" "676 188 0"
 	"targetname" "e6_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "10"
+	"EndU" "5.75"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "608 188 0"
+	"BasisOrigin" "676 188 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-160 -4 0"
-	"uv1" "-160 4 0"
-	"uv2" "160 4 0"
-	"uv3" "160 -4 0"
+	"uv0" "-92 -4 0"
+	"uv1" "-92 4 0"
+	"uv2" "92 4 0"
+	"uv3" "92 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
 entity
 {
-	"id" "1883"
+	"id" "1885"
+	"classname" "info_overlay"
+	"origin" "540 196 0"
+	"targetname" "e6_lights"
+	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
+	"sides" "1233"
+	"RenderOrder" "0"
+	"StartU" "0"
+	"EndU" "2.25"
+	"StartV" "1"
+	"EndV" "0"
+	"BasisOrigin" "540 196 0"
+	"BasisU" "1 0 0"
+	"BasisV" "0 1 0"
+	"BasisNormal" "0 0 1"
+	"uv0" "-36 -4 0"
+	"uv1" "-36 4 0"
+	"uv2" "36 4 0"
+	"uv3" "36 -4 0"
+	"fademindist" "-1"
+	"fademaxdist" "0"
+}
+entity
+{
+	"id" "1886"
 	"classname" "func_brush"
 	"origin" "768 188 80"
 	"targetname" "e6_lights"
@@ -19286,10 +19358,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "1884"
+		"id" "1887"
 		side
 		{
-			"id" "1885"
+			"id" "1888"
 			"plane" "(768 204 64) (768 172 64) (768 172 96)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -19300,7 +19372,7 @@ entity
 		}
 		side
 		{
-			"id" "1886"
+			"id" "1889"
 			"plane" "(764 204 96) (764 172 96) (764 172 64)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -19311,7 +19383,7 @@ entity
 		}
 		side
 		{
-			"id" "1887"
+			"id" "1890"
 			"plane" "(768 204 96) (764 204 96) (764 204 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19322,7 +19394,7 @@ entity
 		}
 		side
 		{
-			"id" "1888"
+			"id" "1891"
 			"plane" "(768 172 64) (764 172 64) (764 172 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19333,7 +19405,7 @@ entity
 		}
 		side
 		{
-			"id" "1889"
+			"id" "1892"
 			"plane" "(764 204 96) (768 204 96) (768 172 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19344,7 +19416,7 @@ entity
 		}
 		side
 		{
-			"id" "1890"
+			"id" "1893"
 			"plane" "(764 172 64) (768 172 64) (768 204 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19357,7 +19429,7 @@ entity
 }
 entity
 {
-	"id" "1891"
+	"id" "1894"
 	"classname" "prop_static"
 	"origin" "764 188 80"
 	"angles" "0 180 0"
@@ -19367,7 +19439,7 @@ entity
 }
 entity
 {
-	"id" "1892"
+	"id" "1895"
 	"classname" "info_overlay"
 	"origin" "452 452 0"
 	"targetname" "e7_lights"
@@ -19391,7 +19463,7 @@ entity
 }
 entity
 {
-	"id" "1893"
+	"id" "1896"
 	"classname" "info_overlay"
 	"origin" "768 452 32"
 	"targetname" "e7_lights"
@@ -19415,7 +19487,7 @@ entity
 }
 entity
 {
-	"id" "1894"
+	"id" "1897"
 	"classname" "info_overlay"
 	"origin" "612 452 0"
 	"targetname" "e7_lights"
@@ -19439,31 +19511,31 @@ entity
 }
 entity
 {
-	"id" "1895"
+	"id" "1898"
 	"classname" "info_overlay"
-	"origin" "452 388 0"
+	"origin" "452 412 0"
 	"targetname" "e7_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1233"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "3.75"
+	"EndU" "2.25"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "452 388 0"
+	"BasisOrigin" "452 412 0"
 	"BasisU" "0 1 0"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-60 -4 0"
-	"uv1" "-60 4 0"
-	"uv2" "60 4 0"
-	"uv3" "60 -4 0"
+	"uv0" "-36 -4 0"
+	"uv1" "-36 4 0"
+	"uv2" "36 4 0"
+	"uv3" "36 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
 entity
 {
-	"id" "1896"
+	"id" "1899"
 	"classname" "func_brush"
 	"origin" "768 452 80"
 	"targetname" "e7_lights"
@@ -19472,10 +19544,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "1897"
+		"id" "1900"
 		side
 		{
-			"id" "1898"
+			"id" "1901"
 			"plane" "(768 468 64) (768 436 64) (768 436 96)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -19486,7 +19558,7 @@ entity
 		}
 		side
 		{
-			"id" "1899"
+			"id" "1902"
 			"plane" "(764 468 96) (764 436 96) (764 436 64)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -19497,7 +19569,7 @@ entity
 		}
 		side
 		{
-			"id" "1900"
+			"id" "1903"
 			"plane" "(768 468 96) (764 468 96) (764 468 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19508,7 +19580,7 @@ entity
 		}
 		side
 		{
-			"id" "1901"
+			"id" "1904"
 			"plane" "(768 436 64) (764 436 64) (764 436 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19519,7 +19591,7 @@ entity
 		}
 		side
 		{
-			"id" "1902"
+			"id" "1905"
 			"plane" "(764 468 96) (768 468 96) (768 436 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19530,7 +19602,7 @@ entity
 		}
 		side
 		{
-			"id" "1903"
+			"id" "1906"
 			"plane" "(764 436 64) (768 436 64) (768 468 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19543,7 +19615,7 @@ entity
 }
 entity
 {
-	"id" "1904"
+	"id" "1907"
 	"classname" "prop_static"
 	"origin" "764 452 80"
 	"angles" "0 180 0"
@@ -19553,9 +19625,9 @@ entity
 }
 entity
 {
-	"id" "1905"
+	"id" "1908"
 	"classname" "info_overlay"
-	"origin" "1124 356 0"
+	"origin" "1092 356 0"
 	"targetname" "e11_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
 	"sides" "1471"
@@ -19564,7 +19636,7 @@ entity
 	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1124 356 0"
+	"BasisOrigin" "1092 356 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
@@ -19577,7 +19649,7 @@ entity
 }
 entity
 {
-	"id" "1906"
+	"id" "1909"
 	"classname" "info_overlay"
 	"origin" "1536 356 32"
 	"targetname" "e11_lights"
@@ -19601,55 +19673,55 @@ entity
 }
 entity
 {
-	"id" "1907"
+	"id" "1910"
 	"classname" "info_overlay"
-	"origin" "1332 356 0"
+	"origin" "1316 356 0"
 	"targetname" "e11_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1471"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "12.75"
+	"EndU" "13.75"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1332 356 0"
+	"BasisOrigin" "1316 356 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-204 -4 0"
-	"uv1" "-204 4 0"
-	"uv2" "204 4 0"
-	"uv3" "204 -4 0"
+	"uv0" "-220 -4 0"
+	"uv1" "-220 4 0"
+	"uv2" "220 4 0"
+	"uv3" "220 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
 entity
 {
-	"id" "1908"
+	"id" "1911"
 	"classname" "info_overlay"
-	"origin" "1124 292 0"
+	"origin" "1092 300 0"
 	"targetname" "e11_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1471"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "3.75"
+	"EndU" "3.25"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1124 292 0"
+	"BasisOrigin" "1092 300 0"
 	"BasisU" "0 1 0"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-60 -4 0"
-	"uv1" "-60 4 0"
-	"uv2" "60 4 0"
-	"uv3" "60 -4 0"
+	"uv0" "-52 -4 0"
+	"uv1" "-52 4 0"
+	"uv2" "52 4 0"
+	"uv3" "52 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
 entity
 {
-	"id" "1909"
+	"id" "1912"
 	"classname" "func_brush"
 	"origin" "1536 356 80"
 	"targetname" "e11_lights"
@@ -19658,10 +19730,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "1910"
+		"id" "1913"
 		side
 		{
-			"id" "1911"
+			"id" "1914"
 			"plane" "(1536 372 64) (1536 340 64) (1536 340 96)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -19672,7 +19744,7 @@ entity
 		}
 		side
 		{
-			"id" "1912"
+			"id" "1915"
 			"plane" "(1532 372 96) (1532 340 96) (1532 340 64)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -19683,7 +19755,7 @@ entity
 		}
 		side
 		{
-			"id" "1913"
+			"id" "1916"
 			"plane" "(1536 372 96) (1532 372 96) (1532 372 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19694,7 +19766,7 @@ entity
 		}
 		side
 		{
-			"id" "1914"
+			"id" "1917"
 			"plane" "(1536 340 64) (1532 340 64) (1532 340 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19705,7 +19777,7 @@ entity
 		}
 		side
 		{
-			"id" "1915"
+			"id" "1918"
 			"plane" "(1532 372 96) (1536 372 96) (1536 340 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19716,7 +19788,7 @@ entity
 		}
 		side
 		{
-			"id" "1916"
+			"id" "1919"
 			"plane" "(1532 340 64) (1536 340 64) (1536 372 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19729,7 +19801,7 @@ entity
 }
 entity
 {
-	"id" "1917"
+	"id" "1920"
 	"classname" "prop_static"
 	"origin" "1532 356 80"
 	"angles" "0 180 0"
@@ -19739,9 +19811,9 @@ entity
 }
 entity
 {
-	"id" "1918"
+	"id" "1921"
 	"classname" "info_overlay"
-	"origin" "1052 540 0"
+	"origin" "1092 540 0"
 	"targetname" "e12_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_CORNER_FLOOR"
 	"sides" "1471"
@@ -19750,7 +19822,7 @@ entity
 	"EndU" "1"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1052 540 0"
+	"BasisOrigin" "1092 540 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
@@ -19763,7 +19835,7 @@ entity
 }
 entity
 {
-	"id" "1919"
+	"id" "1922"
 	"classname" "info_overlay"
 	"origin" "1536 540 32"
 	"targetname" "e12_lights"
@@ -19787,9 +19859,9 @@ entity
 }
 entity
 {
-	"id" "1920"
+	"id" "1923"
 	"classname" "info_overlay"
-	"origin" "1052 640 64"
+	"origin" "1092 640 64"
 	"targetname" "e12_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_WALL"
 	"sides" "1491"
@@ -19798,7 +19870,7 @@ entity
 	"EndU" "4"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1052 640 64"
+	"BasisOrigin" "1092 640 64"
 	"BasisU" "0 0 1"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 -1 0"
@@ -19811,33 +19883,33 @@ entity
 }
 entity
 {
-	"id" "1921"
+	"id" "1924"
 	"classname" "info_overlay"
-	"origin" "1296 540 0"
+	"origin" "1316 540 0"
 	"targetname" "e12_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1471"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "15"
+	"EndU" "13.75"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1296 540 0"
+	"BasisOrigin" "1316 540 0"
 	"BasisU" "1 0 0"
 	"BasisV" "0 1 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-240 -4 0"
-	"uv1" "-240 4 0"
-	"uv2" "240 4 0"
-	"uv3" "240 -4 0"
+	"uv0" "-220 -4 0"
+	"uv1" "-220 4 0"
+	"uv2" "220 4 0"
+	"uv3" "220 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
 entity
 {
-	"id" "1922"
+	"id" "1925"
 	"classname" "info_overlay"
-	"origin" "1052 592 0"
+	"origin" "1092 592 0"
 	"targetname" "e12_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1471"
@@ -19846,7 +19918,7 @@ entity
 	"EndU" "3"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1052 592 0"
+	"BasisOrigin" "1092 592 0"
 	"BasisU" "0 1 0"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 0 1"
@@ -19859,31 +19931,31 @@ entity
 }
 entity
 {
-	"id" "1923"
+	"id" "1926"
 	"classname" "info_overlay"
-	"origin" "1052 652 128"
+	"origin" "1092 644 128"
 	"targetname" "e12_lights"
 	"material" "SIGNAGE/INDICATOR_LIGHTS/INDICATOR_LIGHTS_FLOOR"
 	"sides" "1492"
 	"RenderOrder" "0"
 	"StartU" "0"
-	"EndU" "0.75"
+	"EndU" "0.25"
 	"StartV" "1"
 	"EndV" "0"
-	"BasisOrigin" "1052 652 128"
+	"BasisOrigin" "1092 644 128"
 	"BasisU" "0 1 0"
 	"BasisV" "-1 0 0"
 	"BasisNormal" "0 0 1"
-	"uv0" "-12 -4 0"
-	"uv1" "-12 4 0"
-	"uv2" "12 4 0"
-	"uv3" "12 -4 0"
+	"uv0" "-4 -4 0"
+	"uv1" "-4 4 0"
+	"uv2" "4 4 0"
+	"uv3" "4 -4 0"
 	"fademindist" "-1"
 	"fademaxdist" "0"
 }
 entity
 {
-	"id" "1924"
+	"id" "1927"
 	"classname" "func_brush"
 	"origin" "1536 540 80"
 	"targetname" "e12_lights"
@@ -19892,10 +19964,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "1925"
+		"id" "1928"
 		side
 		{
-			"id" "1926"
+			"id" "1929"
 			"plane" "(1536 556 64) (1536 524 64) (1536 524 96)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -19906,7 +19978,7 @@ entity
 		}
 		side
 		{
-			"id" "1927"
+			"id" "1930"
 			"plane" "(1532 556 96) (1532 524 96) (1532 524 64)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -19917,7 +19989,7 @@ entity
 		}
 		side
 		{
-			"id" "1928"
+			"id" "1931"
 			"plane" "(1536 556 96) (1532 556 96) (1532 556 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19928,7 +20000,7 @@ entity
 		}
 		side
 		{
-			"id" "1929"
+			"id" "1932"
 			"plane" "(1536 524 64) (1532 524 64) (1532 524 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19939,7 +20011,7 @@ entity
 		}
 		side
 		{
-			"id" "1930"
+			"id" "1933"
 			"plane" "(1532 556 96) (1536 556 96) (1536 524 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19950,7 +20022,7 @@ entity
 		}
 		side
 		{
-			"id" "1931"
+			"id" "1934"
 			"plane" "(1532 524 64) (1536 524 64) (1536 556 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -19963,7 +20035,7 @@ entity
 }
 entity
 {
-	"id" "1932"
+	"id" "1935"
 	"classname" "prop_static"
 	"origin" "1532 540 80"
 	"angles" "0 180 0"
@@ -19973,14 +20045,14 @@ entity
 }
 entity
 {
-	"id" "1954"
+	"id" "1957"
 	"classname" "func_detail"
 	solid
 	{
-		"id" "1933"
+		"id" "1936"
 		side
 		{
-			"id" "1934"
+			"id" "1937"
 			"plane" "(1536 465 110) (1536 449 110) (1536 449 126)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -19991,7 +20063,7 @@ entity
 		}
 		side
 		{
-			"id" "1935"
+			"id" "1938"
 			"plane" "(1532 465 126) (1532 449 126) (1532 449 110)"
 			"material" "SIGNAGE/SIGNAGE_ARROW"
 			"rotation" "0"
@@ -20002,7 +20074,7 @@ entity
 		}
 		side
 		{
-			"id" "1936"
+			"id" "1939"
 			"plane" "(1536 465 126) (1532 465 126) (1532 465 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20013,7 +20085,7 @@ entity
 		}
 		side
 		{
-			"id" "1937"
+			"id" "1940"
 			"plane" "(1536 449 110) (1532 449 110) (1532 449 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20024,7 +20096,7 @@ entity
 		}
 		side
 		{
-			"id" "1938"
+			"id" "1941"
 			"plane" "(1532 465 126) (1536 465 126) (1536 449 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20035,7 +20107,7 @@ entity
 		}
 		side
 		{
-			"id" "1939"
+			"id" "1942"
 			"plane" "(1532 449 110) (1536 449 110) (1536 465 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20047,10 +20119,10 @@ entity
 	}
 	solid
 	{
-		"id" "1940"
+		"id" "1943"
 		side
 		{
-			"id" "1941"
+			"id" "1944"
 			"plane" "(1536 447 110) (1536 431 110) (1536 431 126)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -20061,7 +20133,7 @@ entity
 		}
 		side
 		{
-			"id" "1942"
+			"id" "1945"
 			"plane" "(1532 447 126) (1532 431 126) (1532 431 110)"
 			"material" "SIGNAGE/SIGNAGE_EXIT"
 			"rotation" "0"
@@ -20072,7 +20144,7 @@ entity
 		}
 		side
 		{
-			"id" "1943"
+			"id" "1946"
 			"plane" "(1536 447 126) (1532 447 126) (1532 447 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20083,7 +20155,7 @@ entity
 		}
 		side
 		{
-			"id" "1944"
+			"id" "1947"
 			"plane" "(1536 431 110) (1532 431 110) (1532 431 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20094,7 +20166,7 @@ entity
 		}
 		side
 		{
-			"id" "1945"
+			"id" "1948"
 			"plane" "(1532 447 126) (1536 447 126) (1536 431 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20105,7 +20177,7 @@ entity
 		}
 		side
 		{
-			"id" "1946"
+			"id" "1949"
 			"plane" "(1532 431 110) (1536 431 110) (1536 447 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20117,10 +20189,10 @@ entity
 	}
 	solid
 	{
-		"id" "1947"
+		"id" "1950"
 		side
 		{
-			"id" "1948"
+			"id" "1951"
 			"plane" "(1536 467 109) (1536 429 109) (1536 429 127)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -20131,7 +20203,7 @@ entity
 		}
 		side
 		{
-			"id" "1949"
+			"id" "1952"
 			"plane" "(1533 467 127) (1533 429 127) (1533 429 109)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"rotation" "0"
@@ -20142,7 +20214,7 @@ entity
 		}
 		side
 		{
-			"id" "1950"
+			"id" "1953"
 			"plane" "(1536 467 127) (1533 467 127) (1533 467 109)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20153,7 +20225,7 @@ entity
 		}
 		side
 		{
-			"id" "1951"
+			"id" "1954"
 			"plane" "(1536 429 109) (1533 429 109) (1533 429 127)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20164,7 +20236,7 @@ entity
 		}
 		side
 		{
-			"id" "1952"
+			"id" "1955"
 			"plane" "(1533 467 127) (1536 467 127) (1536 429 127)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20175,7 +20247,7 @@ entity
 		}
 		side
 		{
-			"id" "1953"
+			"id" "1956"
 			"plane" "(1533 429 109) (1536 429 109) (1536 467 109)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -20188,127 +20260,127 @@ entity
 }
 entity
 {
-	"id" "1955"
+	"id" "1958"
 	"classname" "env_cubemap"
 	"origin" "64 64 64"
 }
 entity
 {
-	"id" "1956"
+	"id" "1959"
 	"classname" "env_cubemap"
 	"origin" "64 320 64"
 }
 entity
 {
-	"id" "1957"
+	"id" "1960"
 	"classname" "env_cubemap"
 	"origin" "64 576 64"
 }
 entity
 {
-	"id" "1958"
+	"id" "1961"
 	"classname" "env_cubemap"
 	"origin" "320 64 64"
 }
 entity
 {
-	"id" "1959"
+	"id" "1962"
 	"classname" "env_cubemap"
 	"origin" "320 320 64"
 }
 entity
 {
-	"id" "1960"
+	"id" "1963"
 	"classname" "env_cubemap"
 	"origin" "320 576 64"
 }
 entity
 {
-	"id" "1961"
+	"id" "1964"
 	"classname" "env_cubemap"
 	"origin" "576 64 64"
 }
 entity
 {
-	"id" "1962"
+	"id" "1965"
 	"classname" "env_cubemap"
 	"origin" "576 320 64"
 }
 entity
 {
-	"id" "1963"
+	"id" "1966"
 	"classname" "env_cubemap"
 	"origin" "576 576 64"
 }
 entity
 {
-	"id" "1964"
+	"id" "1967"
 	"classname" "env_cubemap"
 	"origin" "832 320 64"
 }
 entity
 {
-	"id" "1965"
+	"id" "1968"
 	"classname" "env_cubemap"
 	"origin" "960 64 64"
 }
 entity
 {
-	"id" "1966"
+	"id" "1969"
 	"classname" "env_cubemap"
 	"origin" "960 448 64"
 }
 entity
 {
-	"id" "1967"
+	"id" "1970"
 	"classname" "env_cubemap"
 	"origin" "960 704 192"
 }
 entity
 {
-	"id" "1968"
+	"id" "1971"
 	"classname" "env_cubemap"
 	"origin" "1216 64 64"
 }
 entity
 {
-	"id" "1969"
+	"id" "1972"
 	"classname" "env_cubemap"
 	"origin" "1216 320 64"
 }
 entity
 {
-	"id" "1970"
+	"id" "1973"
 	"classname" "env_cubemap"
 	"origin" "1216 576 64"
 }
 entity
 {
-	"id" "1971"
+	"id" "1974"
 	"classname" "env_cubemap"
 	"origin" "1216 704 192"
 }
 entity
 {
-	"id" "1972"
+	"id" "1975"
 	"classname" "env_cubemap"
 	"origin" "1344 704 64"
 }
 entity
 {
-	"id" "1973"
+	"id" "1976"
 	"classname" "env_cubemap"
 	"origin" "1472 64 64"
 }
 entity
 {
-	"id" "1974"
+	"id" "1977"
 	"classname" "env_cubemap"
 	"origin" "1472 320 64"
 }
 entity
 {
-	"id" "1975"
+	"id" "1978"
 	"classname" "env_soundscape"
 	"origin" "64 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20317,7 +20389,7 @@ entity
 }
 entity
 {
-	"id" "1976"
+	"id" "1979"
 	"classname" "env_soundscape"
 	"origin" "64 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20326,7 +20398,7 @@ entity
 }
 entity
 {
-	"id" "1977"
+	"id" "1980"
 	"classname" "env_soundscape"
 	"origin" "64 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20335,7 +20407,7 @@ entity
 }
 entity
 {
-	"id" "1978"
+	"id" "1981"
 	"classname" "env_soundscape"
 	"origin" "320 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20344,7 +20416,7 @@ entity
 }
 entity
 {
-	"id" "1979"
+	"id" "1982"
 	"classname" "env_soundscape"
 	"origin" "320 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20353,7 +20425,7 @@ entity
 }
 entity
 {
-	"id" "1980"
+	"id" "1983"
 	"classname" "env_soundscape"
 	"origin" "320 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20362,7 +20434,7 @@ entity
 }
 entity
 {
-	"id" "1981"
+	"id" "1984"
 	"classname" "env_soundscape"
 	"origin" "576 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20371,7 +20443,7 @@ entity
 }
 entity
 {
-	"id" "1982"
+	"id" "1985"
 	"classname" "env_soundscape"
 	"origin" "576 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20380,7 +20452,7 @@ entity
 }
 entity
 {
-	"id" "1983"
+	"id" "1986"
 	"classname" "env_soundscape"
 	"origin" "576 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20389,7 +20461,7 @@ entity
 }
 entity
 {
-	"id" "1984"
+	"id" "1987"
 	"classname" "env_soundscape"
 	"origin" "832 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20398,7 +20470,7 @@ entity
 }
 entity
 {
-	"id" "1985"
+	"id" "1988"
 	"classname" "env_soundscape"
 	"origin" "960 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20407,7 +20479,7 @@ entity
 }
 entity
 {
-	"id" "1986"
+	"id" "1989"
 	"classname" "env_soundscape"
 	"origin" "960 448 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20416,7 +20488,7 @@ entity
 }
 entity
 {
-	"id" "1987"
+	"id" "1990"
 	"classname" "env_soundscape"
 	"origin" "960 704 224"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20425,7 +20497,7 @@ entity
 }
 entity
 {
-	"id" "1988"
+	"id" "1991"
 	"classname" "env_soundscape"
 	"origin" "1216 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20434,7 +20506,7 @@ entity
 }
 entity
 {
-	"id" "1989"
+	"id" "1992"
 	"classname" "env_soundscape"
 	"origin" "1216 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20443,7 +20515,7 @@ entity
 }
 entity
 {
-	"id" "1990"
+	"id" "1993"
 	"classname" "env_soundscape"
 	"origin" "1216 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20452,7 +20524,7 @@ entity
 }
 entity
 {
-	"id" "1991"
+	"id" "1994"
 	"classname" "env_soundscape"
 	"origin" "1216 704 224"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20461,7 +20533,7 @@ entity
 }
 entity
 {
-	"id" "1992"
+	"id" "1995"
 	"classname" "env_soundscape"
 	"origin" "1344 704 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20470,7 +20542,7 @@ entity
 }
 entity
 {
-	"id" "1993"
+	"id" "1996"
 	"classname" "env_soundscape"
 	"origin" "1472 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -20479,7 +20551,7 @@ entity
 }
 entity
 {
-	"id" "1994"
+	"id" "1997"
 	"classname" "env_soundscape"
 	"origin" "1472 320 96"
 	"soundscape" "portal_testchmb.explore_space"

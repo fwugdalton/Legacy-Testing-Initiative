@@ -99,7 +99,9 @@ impl Level {
         }
         self.check_portals(&mut problems);
         let lights = self.lights();
-        let lights = lights.values().map(|line| line.lights.len());
+        let lights = lights
+            .values()
+            .map(|line| line.lights.len() + line.plates.len());
         // Every catcher shines on the wall across from it.
         if lights.sum::<usize>() + catchers > MAX_LIGHTS {
             problems.push(Problem::TooManyLights);

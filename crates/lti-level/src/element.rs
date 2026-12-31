@@ -138,10 +138,10 @@ pub enum Hazard {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Trace {
-    /// With a line of lights and, beside a door, a sign.
+    /// With a line of lights that ends at a sign, beside a door, or at a plate.
     #[default]
     Lights,
-    /// Only with the sign.
+    /// Only with signs and plates, which have as many dots at both ends.
     Sign,
     /// Not at all.
     Hidden,

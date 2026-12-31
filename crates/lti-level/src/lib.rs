@@ -24,7 +24,7 @@ pub use element::{
 pub use goo::GOO_DEPTH;
 pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, starts_section};
 pub use level::{Face, Level, Squares, Surface};
-pub use lights::{Light, Line};
+pub use lights::{Light, Line, MAX_DOTS, Plate};
 pub use link::{Connection, MAX_BUTTONS};
 pub use project::{FORMAT_NAME, FORMAT_VERSION, ProjectError};
 pub use validate::Problem;

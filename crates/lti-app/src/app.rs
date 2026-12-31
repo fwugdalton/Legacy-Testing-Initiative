@@ -1418,6 +1418,7 @@ impl App {
                 // Clicking shows where the problem is.
                 Problem::OutOfBounds(cell)
                 | Problem::Misplaced(Face { cell, .. }, _)
+                | Problem::Submerged(Face { cell, .. }, _)
                 | Problem::Unconnected(Face { cell, .. }, _)
                 | Problem::Idle(Face { cell, .. }, _)
                 | Problem::UnpairedPortal(Face { cell, .. }, _)

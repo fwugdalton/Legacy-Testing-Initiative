@@ -7,6 +7,7 @@
 mod clip;
 mod document;
 mod element;
+mod goo;
 mod grid;
 mod level;
 mod lights;
@@ -20,6 +21,7 @@ pub use element::{
     CubeType, Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_SECONDS, MAX_WINDOW, MIN_TILT,
     StartingGun, Trace,
 };
+pub use goo::GOO_DEPTH;
 pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, starts_section};
 pub use level::{Face, Level, Squares, Surface};
 pub use lights::{Light, Line};

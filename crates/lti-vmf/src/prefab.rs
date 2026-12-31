@@ -18,8 +18,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lti_level::{
-    BLOCK_SIZE, Cell, CubeType, Element, ElementKind, Face, Facing, Level, Light, MAX_BUTTONS,
-    MAX_NUMBER, Side, StartingGun, Surface,
+    BLOCK_SIZE, Cell, CubeType, Element, ElementKind, Face, Facing, GOO_DEPTH, Level, Light,
+    MAX_BUTTONS, MAX_NUMBER, Side, StartingGun, Surface,
 };
 
 use crate::brush::Brush;
@@ -609,61 +609,54 @@ fn glass_and_grates(level: &Level, parts: &mut Parts, ids: &mut Ids) {
 
 /// Fills the pools of toxic goo, which kills people and destroys cubes.
 fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
-    // How far below the floor the surface and the bottom are, and how deep a cube
-    // sinks before it is destroyed.
-    let (top, bottom, sunk) = (16, 112, 48);
-    let is_goo = |cell: Cell| {
-        let side = Side::Down;
-        level
-            .element(Face { cell, side })
-            .map(|element| element.kind)
-            == Some(ElementKind::Goo)
-    };
-    let (mut deadly, mut destroying) = (Vec::new(), Vec::new());
+    let goo = level.goo();
+    // Columns of goo with nothing but goo in them, in rows that go east: the first and last
+    // ones of each row, by where the row is and how high it goes.
+    let mut rows: BTreeMap<(i32, [i32; 2], bool), Vec<[i32; 2]>> = BTreeMap::new();
     let mut misty = BTreeSet::new();
-    for (face, _) in level.elements().filter(|(_, e)| e.kind == ElementKind::Goo) {
-        let [x, y, z] = middle(face);
-        let half = BLOCK_SIZE / 2;
-        // A thin wall around the pool closes it even if there is another pit or a
-        // room beside it.
-        let edge = |side| {
-            if is_goo(face.cell.neighbor(side)) {
-                half
-            } else {
-                half - 2
-            }
-        };
-        let min = [x - edge(Side::West), y - edge(Side::South), z - bottom];
-        let [east, north] = [x + edge(Side::East), y + edge(Side::North)];
-        parts
-            .holes
-            .push(([min, [east, north, z]], material::covers(Surface::NoPortal)));
-        let mut liquid = Brush::plain(min, [east, north, z - top], material::NODRAW);
-        liquid.sides[4] = material::GOO;
-        parts.liquids.push(liquid);
-        for (depth, solids) in [(top, &mut deadly), (top + sunk, &mut destroying)] {
-            let area = Brush::plain(min, [east, north, z - depth], material::TRIGGER);
-            solids.push(solid(&area, ids));
+    for (&cell, &is_surface) in &goo {
+        if goo.contains_key(&cell.neighbor(Side::Up)) {
+            continue;
+        }
+        let mut bottom = cell;
+        while goo.contains_key(&bottom.neighbor(Side::Down)) {
+            bottom = bottom.neighbor(Side::Down);
+        }
+        let row = (cell.y, [bottom.z, cell.z], is_surface);
+        let columns = rows.entry(row).or_default();
+        match columns.last_mut() {
+            Some([_, last]) if *last + 1 == cell.x => *last = cell.x,
+            _ => columns.push([cell.x; 2]),
         }
         // Mist over two by two blocks, which is its size.
-        let Cell {
-            x: column,
-            y: row,
-            z: floor,
-        } = face.cell;
-        let square = [(0, 0), (1, 0), (0, 1), (1, 1)]
-            .map(|(dx, dy)| Cell::new(column + dx, row + dy, floor));
-        if square
-            .iter()
-            .all(|cell| is_goo(*cell) && !misty.contains(cell))
-        {
+        let Cell { x, y, z } = cell;
+        let square = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| Cell::new(x + dx, y + dy, z));
+        let mut square_cells = square.iter();
+        if square_cells.all(|cell| goo.get(cell) == Some(&true) && !misty.contains(cell)) {
             misty.extend(square);
-            let at = [x + half, y + half, z - top];
-            let mist = entity("info_particle_system", at, ids)
+            let [x, y, z] = [x + 1, y + 1, z + 1].map(|block| block * BLOCK_SIZE);
+            let mist = entity("info_particle_system", [x, y, z - GOO_DEPTH], ids)
                 .with("angles", "0 0 0")
                 .with("effect_name", "water_mist_256")
                 .with("start_active", 1);
             parts.entities.push(mist);
+        }
+    }
+    let (mut deadly, mut destroying) = (Vec::new(), Vec::new());
+    for ((y, [bottom, top], is_surface), columns) in rows {
+        for [west, east] in columns {
+            let min = [west, y, bottom].map(|block| block * BLOCK_SIZE);
+            let [east, north, ceiling] = [east + 1, y + 1, top + 1].map(|block| block * BLOCK_SIZE);
+            let top = ceiling - if is_surface { GOO_DEPTH } else { 0 };
+            let mut liquid = Brush::plain(min, [east, north, top], material::NODRAW);
+            liquid.sides[4] = material::GOO;
+            parts.liquids.push(liquid);
+            // Cubes sink a little before they are destroyed.
+            let sunk = top - if is_surface { 48 } else { 0 };
+            for (height, solids) in [(top, &mut deadly), (sunk, &mut destroying)] {
+                let area = Brush::plain(min, [east, north, height], material::TRIGGER);
+                solids.push(solid(&area, ids));
+            }
         }
     }
     if deadly.is_empty() {

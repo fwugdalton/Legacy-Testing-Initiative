@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lti_level::{BLOCK_SIZE, Cell, ElementKind, Face, Level, Side, starts_section};
+use lti_level::{BLOCK_SIZE, Cell, ElementKind, Face, Level, Side, Surface, starts_section};
 
 use crate::material::{self, Covers};
 
@@ -163,6 +163,7 @@ fn shell(level: &Level, holes: &[([[i32; 3]; 2], Covers)]) -> BTreeMap<Cell, Sid
         }))
         .filter(|cell| !level.is_open(*cell))
         .collect();
+    let goo = level.goo();
     solids
         .into_iter()
         .flat_map(|solid| {
@@ -188,7 +189,13 @@ fn shell(level: &Level, holes: &[([[i32; 3]; 2], Covers)]) -> BTreeMap<Cell, Sid
                     return Some(material::light_covers(level.surface(face))[side as usize]);
                 }
                 let squares = level.squares(face, piece);
-                Some(material::for_block(level.surface(face), side, squares))
+                // Portals do not open in toxic goo.
+                let surface = if goo.contains_key(&face.cell) {
+                    Surface::NoPortal
+                } else {
+                    level.surface(face)
+                };
+                Some(material::for_block(surface, side, squares))
             });
             (piece, sides)
         })

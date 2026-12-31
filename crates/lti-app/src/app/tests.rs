@@ -350,9 +350,12 @@ fn elements_with_a_problem_are_red() {
     let mut session = start(Language::English);
     let button = face(4, 4, 0, Side::Down);
     session.bring("Floor button", button);
-    assert_eq!(session.app().viewport.faulty(), [button].into());
+    assert_eq!(
+        session.app().viewport.faulty(session.level()),
+        [button].into()
+    );
     session.connect(button, face(3, 5, 0, Side::North));
-    assert!(session.app().viewport.faulty().is_empty());
+    assert!(session.app().viewport.faulty(session.level()).is_empty());
     session.key(Modifiers::NONE, Key::Escape);
     let cube = face(1, 4, 0, Side::Down);
     session.bring_cube(cube);
@@ -366,10 +369,38 @@ fn elements_with_a_problem_are_red() {
         session.harness.hover_at(from.lerp(to, share));
         session.frames(1);
     }
-    assert_eq!(session.app().viewport.faulty(), [button].into());
+    assert_eq!(
+        session.app().viewport.faulty(session.level()),
+        [button].into()
+    );
     session.press(to, false, Modifiers::NONE);
     session.frames(1);
-    assert!(session.app().viewport.faulty().is_empty());
+    assert!(session.app().viewport.faulty(session.level()).is_empty());
+}
+
+#[test]
+fn toxic_goo_shows_what_it_fills_while_it_is_dragged() {
+    let mut session = start(Language::English);
+    let button = face(4, 4, 0, Side::Down);
+    session.bring("Floor button", button);
+    let from = session.harness.get_by_label("Toxic goo").rect().center();
+    let to = session.on(face(1, 5, 0, Side::North));
+    session.harness.hover_at(from);
+    session.frames(1);
+    session.press(from, true, Modifiers::NONE);
+    for share in [0.5, 1.0] {
+        session.harness.hover_at(from.lerp(to, share));
+        session.frames(1);
+    }
+    let poured = session.app().viewport.pouring.as_ref().unwrap();
+    assert_eq!(poured.goo().len(), 6 * 6);
+    assert!(session.app().viewport.faulty(poured).contains(&button));
+    assert!(session.level().goo().is_empty());
+
+    session.press(to, false, Modifiers::NONE);
+    session.frames(1);
+    assert!(session.app().viewport.pouring.is_none());
+    assert_eq!(session.level().goo().len(), 6 * 6);
 }
 
 #[test]

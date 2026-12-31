@@ -69,23 +69,30 @@ fn chamber_with_connections() {
 }
 
 #[test]
-fn pools_side_by_side_are_one() {
-    // The player appears at the first row.
+fn goo_fills_its_pit() {
     let mut level = Level::room("Pool", [4, 2, 2]);
-    for (x, y) in [(1, 0), (2, 0), (1, 1), (2, 1), (3, 1)] {
-        let face = Face {
-            cell: Cell::new(x, y, 0),
-            side: Side::Down,
-        };
-        assert!(level.can_place(face, ElementKind::Goo, None));
-        level.place(face, level.suited(face, ElementKind::Goo));
+    // The last one has a deeper place in it.
+    for (x, y, z) in [
+        (1, 0, -1),
+        (2, 0, -1),
+        (1, 1, -1),
+        (2, 1, -1),
+        (3, 1, -1),
+        (3, 1, -2),
+    ] {
+        level.open_cell(Cell::new(x, y, z));
     }
+    let face = Face {
+        cell: Cell::new(1, 0, -1),
+        side: Side::Down,
+    };
+    assert!(level.place(face, level.suited(face, ElementKind::Goo)));
     let map = lti_vmf::export(&level).unwrap();
     let count = |text: &str| map.matches(text).count();
-    assert_eq!(count("NATURE/HAZARD_LIQUID"), 5);
+    // Two rows, and the deeper place.
+    assert_eq!(count("NATURE/HAZARD_LIQUID"), 3);
     assert_eq!(count("trigger_hurt"), 1);
     assert_eq!(count("water_mist_256"), 1);
-    // The thin walls are only around the whole pool.
-    assert!(map.contains("(130 ") && map.contains("(256 "));
-    assert!(!map.contains("(254 ") && !map.contains("(258 "));
+    // The surface is a little below the floor, and the deepest part goes to the bottom.
+    assert!(map.contains(" -24)") && map.contains(" -256)"));
 }

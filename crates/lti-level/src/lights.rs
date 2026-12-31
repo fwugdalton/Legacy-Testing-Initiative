@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use crate::element::{Element, ElementKind, Trace};
-use crate::grid::{BLOCK_SIZE, Side, starts_section};
+use crate::grid::{BLOCK_SIZE, Cell, Side, starts_section};
 use crate::level::{Face, Level};
 use crate::link::Connection;
 
@@ -98,6 +98,7 @@ impl Level {
         let covered: BTreeSet<Face> = elements
             .flat_map(|(face, element)| self.covered(face, element))
             .collect();
+        let goo = self.goo();
         for connection in self.connections() {
             let Connection { from, to } = connection;
             let trace = self.trace(connection);
@@ -140,7 +141,7 @@ impl Level {
                     ends.insert(face, shift);
                 }
             }
-            let mut line = if let Some((face, route)) = self.route(from, &goals, &signs) {
+            let mut line = if let Some((face, route)) = self.route(from, &goals, &signs, &goo) {
                 let slots = free.remove(&face).unwrap_or_default();
                 let options = slots.into_iter().map(|slot| {
                     let line = pieces(&route, &ends, Some((face, slot)), slot.lane);
@@ -156,7 +157,7 @@ impl Level {
                 let faces = faces.unwrap_or_default().into_iter();
                 let goals = faces.flat_map(|face| Side::ALL.map(|side| ((face, side), 0)));
                 let goals = goals.collect();
-                let Some((_, route)) = self.route(from, &goals, &signs) else {
+                let Some((_, route)) = self.route(from, &goals, &signs, &goo) else {
                     continue;
                 };
                 let lanes = COLUMNS[0].into_iter();
@@ -263,6 +264,7 @@ impl Level {
         from: Face,
         goals: &BTreeMap<Step, i32>,
         signs: &BTreeMap<Face, Vec<Slot>>,
+        goo: &BTreeMap<Cell, bool>,
     ) -> Option<(Face, Route)> {
         let mut best: BTreeMap<Step, i32> = BTreeMap::new();
         let mut previous: BTreeMap<Step, Step> = BTreeMap::new();
@@ -297,6 +299,8 @@ impl Level {
                 let entering = match goals.get(&next) {
                     Some(extra) => 10 + extra,
                     None if signs.contains_key(&next.0) => continue,
+                    // Nobody would see it there.
+                    None if goo.contains_key(&next.0.cell) => continue,
                     None => match self.light_cost(next.0) {
                         Some(cost) => cost,
                         None => continue,

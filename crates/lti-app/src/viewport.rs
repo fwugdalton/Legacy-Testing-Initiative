@@ -79,19 +79,31 @@ const END_COLOR: egui::Color32 = egui::Color32::from_rgb(110, 200, 255);
 /// Radius of the handles in the corners of a volume, in points.
 const HANDLE_RADIUS: f32 = 6.0;
 
-/// Radius of the ring that turns an element, in blocks.
-const RING_RADIUS: f32 = 0.42;
+/// Inner and outer radius of the wheel that turns an element, in blocks. This and the
+/// next ones have the proportions of the editor of Portal 2.
+const WHEEL: [f32; 2] = [0.36, 0.43];
 
-/// Where the arrows that turn an element begin and end, in blocks from the middle of
-/// its face.
-const TURN_ARROWS: [f32; 2] = [0.2, 0.62];
+/// The same for the thicker part of the wheel, where the element looks.
+const GRIP: [f32; 2] = [0.325, 0.475];
 
-/// Number of straight pieces of the ring.
-const RING_PIECES: u8 = 48;
+/// The same for the slider of an element that turns freely, which goes around it.
+const SLIDER: [f32; 2] = [0.55, 0.8];
 
-/// Directions an element snaps to while Shift is down, in degrees, as in the editor
-/// of Portal 2.
-const SNAP: f32 = 45.0;
+/// Half of the angle that the slider and each part of the wheel take, in degrees.
+const ARC: f32 = 28.0;
+
+/// Number of straight pieces of each part of the wheel.
+const ARC_PIECES: u8 = 12;
+
+/// Color of the parts of the wheel where the element does not look.
+const WHEEL_COLOR: egui::Color32 = egui::Color32::from_rgba_premultiplied(125, 122, 50, 170);
+
+/// Color of the slider and of the part of the wheel where the element looks.
+const GRIP_COLOR: egui::Color32 = egui::Color32::from_rgba_premultiplied(212, 212, 212, 230);
+
+/// Steps of an element that turns freely, in degrees, without Shift and with it, as in
+/// the editor of Portal 2.
+const TURN_STEPS: [f32; 2] = [10.0, 45.0];
 
 /// If a block looks shorter than this along the movement, in points, dragging
 /// follows the vertical movement of the mouse instead.
@@ -161,9 +173,9 @@ enum Gesture {
         /// The level as it would be if the drag ended now.
         preview: Option<Level>,
     },
-    /// Turning the element of a face with its ring.
+    /// Turning an element with its wheel or slider.
     Turn {
-        face: Face,
+        wheel: Wheel,
         /// How far the element looks from where the mouse is, in degrees.
         offset: f32,
         /// The level as it would be if the drag ended now.
@@ -176,6 +188,17 @@ enum Gesture {
 /// Face of an element, and for each of its ends the point of the level, the direction it
 /// moves along and where it is in blocks.
 type Ends = (Face, Vec<(Vec3, Vec3, i32)>);
+
+/// What turns an element: a wheel with its four directions, or a slider ahead of one that
+/// looks anywhere.
+struct Wheel {
+    face: Face,
+    element: Element,
+    /// Point of the level that it goes around.
+    middle: Vec3,
+    /// What the element becomes in each direction. A slider only has the current one.
+    directions: Vec<(Element, Vec3)>,
+}
 
 /// A drag along a line of the level.
 struct Pull {
@@ -239,8 +262,6 @@ pub struct Viewport {
     lights: BTreeMap<Connection, Line>,
     /// Element waiting for a click on another one to connect to.
     connecting: Option<Face>,
-    /// Element whose ring or arrows are on screen, after a double click on it.
-    turning: Option<Face>,
 }
 
 impl Viewport {
@@ -267,7 +288,6 @@ impl Viewport {
             landing: None,
             lights: BTreeMap::new(),
             connecting: None,
-            turning: None,
         }
     }
 
@@ -327,12 +347,6 @@ impl Viewport {
         self.volume = Some([a, b]);
     }
 
-    /// Element whose ring or arrows are on screen.
-    #[cfg(test)]
-    pub const fn turning(&self) -> Option<Face> {
-        self.turning
-    }
-
     /// Element waiting to be connected.
     pub const fn connecting(&self) -> Option<Face> {
         self.connecting
@@ -353,9 +367,6 @@ impl Viewport {
         self.connecting = self
             .connecting
             .filter(|face| level.element(*face).is_some());
-        self.turning = self
-            .turning
-            .filter(|face| level.element(*face).is_some_and(|e| turns(*face, e)));
         self.upload(level);
     }
 
@@ -466,10 +477,7 @@ impl Viewport {
             }
             Some(Gesture::Turn { .. } | Gesture::Stretch { .. }) => self.upload(level),
             Some(_) => {}
-            None => {
-                self.select([].into());
-                self.turning = None;
-            }
+            None => self.select([].into()),
         }
     }
 
@@ -666,11 +674,9 @@ impl Viewport {
             // A click somewhere else just before makes it count as three.
             let double = response.double_clicked() || response.triple_clicked();
             let level = document.level();
-            self.turning =
-                face.filter(|face| double && level.element(*face).is_some_and(|e| turns(*face, e)));
             match face {
-                Some(face) if double && self.turning.is_none() => {
-                    self.select(document.level().wall(face));
+                Some(face) if double && level.element(face).is_none() => {
+                    self.select(level.wall(face));
                 }
                 Some(face) if extend => {
                     self.volume = None;
@@ -693,16 +699,6 @@ impl Viewport {
         space: bool,
         level: &Level,
     ) -> Gesture {
-        if let Some((face, element, ring)) = self.ring(rect, level)
-            && distance_to_ring(press, &ring) < ARROW_REACH
-            && let Some(angle) = angle_around(face, &self.ray(rect, press))
-        {
-            return Gesture::Turn {
-                face,
-                offset: element.yaw() as f32 - angle,
-                preview: None,
-            };
-        }
         if let Some(fixed) = self.handle(rect, press) {
             return Gesture::Resize(fixed);
         }
@@ -729,6 +725,16 @@ impl Viewport {
                 from,
                 by_spot: true,
                 target: None,
+                preview: None,
+            };
+        }
+        if self.turned_by(rect, press, level).is_some()
+            && let Some(wheel) = self.wheel(level)
+            && let Some(away) = wheel.away(&self.ray(rect, press))
+        {
+            return Gesture::Turn {
+                offset: wheel.element.yaw() as f32 - angle_of(away),
+                wheel,
                 preview: None,
             };
         }
@@ -889,24 +895,22 @@ impl Viewport {
                 self.upload_surfaces(&shown);
             }
             Some(Gesture::Turn {
-                face,
+                wheel,
                 offset,
                 preview,
             }) => {
+                let face = wheel.face;
                 let shown = preview.as_ref().unwrap_or(level);
-                if let Some(angle) = angle_around(*face, &ray)
-                    && let Some(element) = shown.element(*face)
+                let step = TURN_STEPS[usize::from(keys.shift)];
+                if let Some(away) = wheel.away(&ray)
+                    && let Some(turned) = wheel.turned(away, *offset, step)
+                    && shown.element(face) != Some(turned)
                 {
-                    let step = if keys.shift { SNAP } else { 1.0 };
-                    let yaw = ((angle + *offset) / step).round() * step;
-                    let turned = element.with_yaw(yaw as i32);
-                    if turned != element {
-                        let mut level = level.clone();
-                        level.set_element(*face, Some(turned));
-                        *preview = Some(level.clone());
-                        // Nothing else changes, and looking for the lines is slow.
-                        self.upload_surfaces(&level);
-                    }
+                    let mut level = level.clone();
+                    level.set_element(face, Some(turned));
+                    *preview = Some(level.clone());
+                    // Nothing else changes, and looking for the lines is slow.
+                    self.upload_surfaces(&level);
                 }
             }
             Some(Gesture::Orbit) | None => {}
@@ -1014,12 +1018,10 @@ impl Viewport {
         near.next().map(|(_, fixed)| fixed)
     }
 
-    /// The selected element, if there is nothing else in the selection and its ring or its
-    /// arrows are not in the way.
+    /// The selected element, if there is nothing else in the selection.
     fn lone_element(&self, level: &Level) -> Option<(Face, Element)> {
         let face = *self.selection.first()?;
-        let is_alone = self.selection.len() == 1 && self.turning.is_none();
-        let element = level.element(face).filter(|_| is_alone)?;
+        let element = level.element(face).filter(|_| self.selection.len() == 1)?;
         Some((face, level.settled(face, element)))
     }
 
@@ -1066,58 +1068,59 @@ impl Viewport {
         has_places.then_some((face, point))
     }
 
-    /// The ring that turns the selected element, if a double click asked for it: its
-    /// face, the element and points of the ring in the window. The first one is where
-    /// the element looks.
-    fn ring(&self, rect: egui::Rect, level: &Level) -> Option<(Face, Element, Vec<Pos2>)> {
-        let face = *self.selection.first()?;
-        let element = level.element(face)?;
-        if self.selection.len() > 1 || self.turning != Some(face) || !element.kind.turns_freely() {
+    /// What turns the selected element, if it can look at other directions.
+    fn wheel(&self, level: &Level) -> Option<Wheel> {
+        // Another element is about to be chosen.
+        if self.connecting.is_some() {
             return None;
         }
-        let points = (0..=RING_PIECES).map(|index| {
-            let turn = f32::from(index) / f32::from(RING_PIECES) * std::f32::consts::TAU;
-            let (sin, cos) = (turn + (element.yaw() as f32).to_radians()).sin_cos();
-            let point = lti_render::center(face) + Vec3::new(cos, sin, 0.0) * RING_RADIUS;
-            self.project(rect, point)
-        });
-        Some((face, element, points.collect::<Option<_>>()?))
-    }
-
-    /// The arrows that turn the selected element, if a double click asked for them: its
-    /// face, and what it would be after a click on each one with the ends of the arrow
-    /// in the window.
-    fn turn_arrows(&self, rect: egui::Rect, level: &Level) -> Option<(Face, [TurnArrow; 4])> {
-        let face = *self.selection.first()?;
-        let element = level.element(face)?;
-        if self.selection.len() > 1 || self.turning != Some(face) || element.kind.turns_freely() {
+        let (face, element) = self.lone_element(level)?;
+        let kind = element.kind;
+        let directions = if kind.turns_freely() {
+            let (sin, cos) = (element.yaw() as f32).to_radians().sin_cos();
+            vec![(element, Vec3::new(cos, sin, 0.0))]
+        } else if kind.turns_on(face.side) {
+            let facings = [Facing::East, Facing::North, Facing::West, Facing::South];
+            let directions = facings.map(|facing| {
+                let turned = Element { facing, ..element };
+                let edge = IVec3::from_array(turned.edge(face).normal()).as_vec3();
+                // What goes up is held by its lower end, as in the editor of Portal 2.
+                let is_slope = matches!(
+                    kind,
+                    ElementKind::Stairs | ElementKind::AngledPanel | ElementKind::Ramp
+                );
+                (turned, if is_slope { -edge } else { edge })
+            });
+            directions.into()
+        } else {
             return None;
-        }
-        let arrow = |facing| {
-            let turned = Element { facing, ..element };
-            let edge = IVec3::from_array(turned.edge(face).normal()).as_vec3();
-            let end = |away: f32| self.project(rect, lti_render::center(face) + edge * away);
-            let [from, to] = TURN_ARROWS;
-            Some((turned, [end(from)?, end(to)?]))
         };
-        let arrows = [
-            arrow(Facing::East)?,
-            arrow(Facing::North)?,
-            arrow(Facing::West)?,
-            arrow(Facing::South)?,
-        ];
-        Some((face, arrows))
+        // What is thin goes to another edge when it turns, so its wheel stays in the middle.
+        let shift = if kind.is_thin() {
+            [0; 3]
+        } else {
+            element.shift(face)
+        };
+        let shift = IVec3::from_array(shift).as_vec3() / lti_level::BLOCK_SIZE as f32;
+        Some(Wheel {
+            face,
+            element,
+            middle: lti_render::center(face) + shift,
+            directions,
+        })
     }
 
-    /// The element whose arrow is under the mouse, already turned, and its face.
+    /// The element whose wheel or slider is under the mouse, turned to that part of it, and
+    /// its face.
     fn turned_by(&self, rect: egui::Rect, pos: Pos2, level: &Level) -> Option<(Face, Element)> {
-        let (face, arrows) = self.turn_arrows(rect, level)?;
-        let distances =
-            arrows.map(|(turned, [from, to])| (distance_to_segment(pos, from, to), turned));
-        let (distance, turned) = distances
-            .into_iter()
-            .min_by(|(a, _), (b, _)| a.total_cmp(b))?;
-        (distance < ARROW_REACH).then_some((face, turned))
+        let wheel = self.wheel(level)?;
+        let away = wheel.away(&self.ray(rect, pos))?;
+        let [from, to] = wheel.grip();
+        let is_near = (from..=to).contains(&away.length());
+        let mut directions = wheel.directions.iter().filter(|_| is_near);
+        let (turned, _) =
+            directions.find(|(_, direction)| away.angle_between(*direction) <= ARC.to_radians())?;
+        Some((wheel.face, *turned))
     }
 
     /// Lines of lights, with the ones of the selected elements in another color.
@@ -1160,7 +1163,6 @@ impl Viewport {
             _ => document.level(),
         };
         let lines = self.lines();
-        let ring = self.ring(rect, level);
         let faulty = self.faulty();
         if let Some(screen) = &mut self.screen {
             let mut overlay = markers(level, self.library.is_some(), &faulty);
@@ -1214,39 +1216,60 @@ impl Viewport {
         {
             painter.line_segment([from, to], Stroke::new(3.0, ARROW_COLOR));
         }
-        if let Some((_, _, ring)) = ring {
-            let grabbed = matches!(self.gesture, Some(Gesture::Turn { .. }));
-            let hovered = ui
-                .input(|input| input.pointer.hover_pos())
-                .is_some_and(|pos| distance_to_ring(pos, &ring) < ARROW_REACH);
-            if grabbed || hovered {
-                ui.set_cursor_icon(egui::CursorIcon::Grab);
-            }
-            let width = if grabbed || hovered { 5.0 } else { 3.0 };
-            painter.circle_filled(ring[0], width + 4.0, ARROW_COLOR);
-            painter.add(egui::Shape::line(ring, Stroke::new(width, ARROW_COLOR)));
-        }
-        if let Some((face, arrows)) = self.turn_arrows(rect, document.level()) {
-            let hovered = ui
-                .input(|input| input.pointer.hover_pos())
-                .and_then(|pos| self.turned_by(rect, pos, document.level()));
-            if hovered.is_some() {
-                ui.set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            for (turned, [from, to]) in arrows {
-                let is_current = document.level().element(face) == Some(turned);
-                let strong = is_current || hovered == Some((face, turned));
-                let (width, color) = if strong {
-                    (5.0, ARROW_COLOR)
-                } else {
-                    (3.0, egui::Color32::WHITE)
-                };
-                painter.arrow(from, to - from, Stroke::new(width, color));
-            }
-        }
+        self.paint_wheel(ui, &painter, rect, level);
         self.paint_ends(ui, &painter, rect, level);
         self.paint_spots(ui, &painter, rect, level);
         self.paint_borders(ui, &painter, rect, document.level());
+    }
+
+    /// Draws the wheel or the slider that turns the selected element.
+    fn paint_wheel(&self, ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect, level: &Level) {
+        let grabbed = matches!(self.gesture, Some(Gesture::Turn { .. }));
+        if self.gesture.is_some() && !grabbed {
+            return;
+        }
+        let Some(wheel) = self.wheel(level) else {
+            return;
+        };
+        let mouse = ui.input(|input| input.pointer.hover_pos());
+        let hovered = mouse.and_then(|pos| self.turned_by(rect, pos, level));
+        if grabbed {
+            ui.set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if hovered.is_some() {
+            ui.set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        for (turned, direction) in &wheel.directions {
+            let is_current = *turned == wheel.element;
+            let radii = if is_current { wheel.grip() } else { WHEEL };
+            let points = wheel.arc(*direction, radii).into_iter();
+            let points = points.map(|point| self.project(rect, point));
+            let Some(points) = points.collect::<Option<Vec<Pos2>>>() else {
+                continue;
+            };
+            let is_hovered = !grabbed && hovered == Some((wheel.face, *turned));
+            let color = if is_current || is_hovered {
+                GRIP_COLOR
+            } else {
+                WHEEL_COLOR
+            };
+            // An arc is not convex, so it is filled in pieces. The points go along the
+            // inside and come back along the outside.
+            let mut mesh = egui::Mesh::default();
+            for point in &points {
+                mesh.colored_vertex(*point, color);
+            }
+            let last = points.len() as u32 - 1;
+            for inner in 0..u32::from(ARC_PIECES) {
+                let outer = last - inner;
+                mesh.add_triangle(inner, inner + 1, outer);
+                mesh.add_triangle(inner + 1, outer - 1, outer);
+            }
+            painter.add(mesh);
+            if is_current {
+                let edge = Stroke::new(1.5, egui::Color32::from_gray(50));
+                painter.add(egui::Shape::closed_line(points, edge));
+            }
+        }
     }
 
     /// Draws the ends of the selected element that can be dragged. What moves has a ball
@@ -1484,13 +1507,50 @@ impl Screen {
     }
 }
 
-/// What an element would be after a click on an arrow, and the ends of the arrow in the
-/// window.
-type TurnArrow = (Element, [Pos2; 2]);
+impl Wheel {
+    /// Inner and outer radius of the part one drags, in blocks.
+    const fn grip(&self) -> [f32; 2] {
+        if self.element.kind.turns_freely() {
+            SLIDER
+        } else {
+            GRIP
+        }
+    }
 
-/// Tells whether a double click shows how to turn an element.
-const fn turns(face: Face, element: Element) -> bool {
-    element.kind.turns_freely() || element.kind.turns_on(face.side)
+    /// Way from the middle of the wheel to where a ray meets its face, on either side of it.
+    fn away(&self, ray: &Ray) -> Option<Vec3> {
+        let normal = lti_render::normal(self.face);
+        let distance = (self.middle - ray.origin).dot(normal) / ray.direction.dot(normal);
+        let point = ray.origin + ray.direction * distance;
+        (distance.is_finite() && distance > 0.0).then(|| point - self.middle)
+    }
+
+    /// The element after its grip goes to a place around the wheel. One that turns freely
+    /// keeps its `offset` from the mouse, and goes in steps, both in degrees.
+    fn turned(&self, away: Vec3, offset: f32, step: f32) -> Option<Element> {
+        if self.element.kind.turns_freely() {
+            let yaw = ((angle_of(away) + offset) / step).round() * step;
+            return Some(self.element.with_yaw(yaw as i32));
+        }
+        let along = |(_, direction): &&(Element, Vec3)| away.dot(*direction);
+        let directions = self.directions.iter();
+        let nearest = directions.max_by(|a, b| along(a).total_cmp(&along(b)))?;
+        Some(nearest.0)
+    }
+
+    /// Border of the part of the wheel in a direction: along its inside, and back along its
+    /// outside.
+    fn arc(&self, direction: Vec3, [inner, outer]: [f32; 2]) -> Vec<Vec3> {
+        let across = lti_render::normal(self.face).cross(direction);
+        let point = |index: u8, radius: f32| {
+            let turn = f32::from(index) / f32::from(ARC_PIECES) * 2.0 - 1.0;
+            let (sin, cos) = (turn * ARC).to_radians().sin_cos();
+            self.middle + (direction * cos + across * sin) * radius
+        };
+        let inside = (0..=ARC_PIECES).map(|index| point(index, inner));
+        let outside = (0..=ARC_PIECES).rev().map(|index| point(index, outer));
+        inside.chain(outside).collect()
+    }
 }
 
 /// Draws an element on its own, seen from inside the room it would be in.
@@ -1701,18 +1761,9 @@ const fn to_vec2(vector: egui::Vec2) -> Vec2 {
     Vec2::new(vector.x, vector.y)
 }
 
-/// Direction from the middle of a face to where a ray meets its plane, in degrees
-/// counted from the X axis.
-fn angle_around(face: Face, ray: &Ray) -> Option<f32> {
-    let away = ray.point_on_plane(face)? - lti_render::center(face);
-    Some(away.y.atan2(away.x).to_degrees())
-}
-
-/// Distance from a point to a ring made of straight pieces.
-fn distance_to_ring(point: Pos2, ring: &[Pos2]) -> f32 {
-    ring.windows(2)
-        .map(|ends| distance_to_segment(point, ends[0], ends[1]))
-        .fold(f32::INFINITY, f32::min)
+/// Direction of a vector on the floor, in degrees counted from the X axis.
+fn angle_of(away: Vec3) -> f32 {
+    away.y.atan2(away.x).to_degrees()
 }
 
 /// Tells whether two faces are parts of the same flat wall, even with something in
@@ -1736,11 +1787,6 @@ fn resize_cursor(direction: egui::Vec2) -> egui::CursorIcon {
     // Eighths of a turn, and opposite ones look the same.
     let eighth = (direction.angle() / std::f32::consts::FRAC_PI_4).round() as i32;
     icons[eighth.rem_euclid(4) as usize]
-}
-
-/// Distance from a point to a line segment.
-fn distance_to_segment(point: Pos2, from: Pos2, to: Pos2) -> f32 {
-    point.distance(from.lerp(to, share_of_segment(point, from, to)))
 }
 
 /// Point of a segment closest to another point, from 0 at the start to 1 at the end.

@@ -818,70 +818,69 @@ fn an_element_goes_on_every_selected_face() {
 }
 
 #[test]
-fn the_ring_turns_a_turret() {
+fn the_slider_turns_a_turret() {
     let mut session = start(Language::English);
     let floor = face(3, 2, 0, Side::Down);
     session.click(session.on(floor), Modifiers::NONE);
     session.button("Turret");
     let yaw = |session: &Session| session.level().element(floor).unwrap().yaw();
     assert_eq!(yaw(&session), 0);
-
-    let around = |x: f32, y: f32| lti_render::center(floor) + Vec3::new(x, y, 0.0);
-    let from = session.at(around(0.42, 0.0));
-    let to = session.at(around(-0.3, 0.3));
-    // The ring only appears with a double click on the turret.
-    let shown = |session: &Session| session.app().viewport.turning().is_some();
-    assert!(!shown(&session));
-    let on = session.on(floor);
-    session.click(on, Modifiers::NONE);
-    session.click(on, Modifiers::NONE);
-    assert!(shown(&session));
-    assert_eq!(session.app().viewport.selection().len(), 1);
-    session.drag(from, to);
-    assert!((133..=137).contains(&yaw(&session)), "{}", yaw(&session));
-    // Ctrl + R still turns it, and all of the drag is one step back.
-    session.key(Modifiers::COMMAND, Key::R);
-    assert!((223..=227).contains(&yaw(&session)));
-    session.key(Modifiers::COMMAND, Key::Z);
-    session.key(Modifiers::COMMAND, Key::Z);
-    assert_eq!(yaw(&session), 0);
+    let around = |session: &Session, degrees: f32| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        session.at(lti_render::center(floor) + Vec3::new(cos, sin, 0.0) * 0.675)
+    };
+    // One click on the turret is enough to show it, ahead of the turret.
     session.click(session.on(face(5, 4, 0, Side::Down)), Modifiers::NONE);
-    assert!(!shown(&session));
+    session.click(session.on(floor), Modifiers::NONE);
+    let [ahead, there] = [0.0, 118.0].map(|degrees| around(&session, degrees));
+    session.drag(ahead, there);
+    // In steps of 10 degrees, or 45 with Shift.
+    assert_eq!(yaw(&session), 120);
+    let [ahead, there] = [120.0, 150.0].map(|degrees| around(&session, degrees));
+    session.drag_with(ahead, there, Modifiers::SHIFT);
+    assert_eq!(yaw(&session), 135);
+    // A click on it changes nothing, although it is over the next block.
+    session.click(around(&session, 135.0), Modifiers::NONE);
+    assert_eq!(*session.app().viewport.selection(), [floor].into());
+    assert_eq!(yaw(&session), 135);
+    // Ctrl + R still turns it, and all of a drag is one step back.
+    session.key(Modifiers::COMMAND, Key::R);
+    assert_eq!(yaw(&session), 225);
+    for before in [135, 120, 0] {
+        session.key(Modifiers::COMMAND, Key::Z);
+        assert_eq!(yaw(&session), before);
+    }
 }
 
 #[test]
-fn arrows_turn_the_other_elements() {
+fn a_wheel_turns_the_other_elements() {
     let mut session = start(Language::English);
-    // On the floor and on a wall, where the edges are up, down and to the sides.
-    for (label, place, side) in [
-        ("Floor button", face(3, 2, 0, Side::Down), Side::South),
-        ("Angled panel", face(1, 5, 1, Side::North), Side::East),
-        ("Angled panel", face(1, 5, 1, Side::North), Side::West),
+    // On the floor and on a wall, where the edges are up, down and to the sides. What goes
+    // up is held by its lower end.
+    for (label, place, held) in [
+        ("Floor button", face(3, 2, 0, Side::Down), 1.0),
+        ("Angled panel", face(1, 5, 1, Side::North), -1.0),
     ] {
-        if session.kind(place).is_none() {
-            session.click(session.on(place), Modifiers::NONE);
-            session.button(label);
-        }
-        let edge = Vec3::from_array(side.normal().map(|part| part as f32));
-        let arrow = session.at(lti_render::center(place) + edge * 0.5);
-        let on = session.on(place);
-        session.click(on, Modifiers::NONE);
-        session.click(on, Modifiers::NONE);
-        assert_eq!(session.app().viewport.turning(), Some(place));
-        session.click(arrow, Modifiers::NONE);
-        let element = session.level().element(place).unwrap();
-        assert_eq!(element.edge(place), side, "{label}");
-        // The arrows stay, to try another one.
-        assert_eq!(session.app().viewport.turning(), Some(place));
+        session.click(session.on(place), Modifiers::NONE);
+        session.button(label);
+        let edge = |session: &Session| session.level().element(place).unwrap().edge(place);
+        let part = |session: &Session, side: Side| {
+            let edge = Vec3::from_array(side.normal().map(|part| part as f32));
+            session.at(lti_render::center(place) + edge * held * 0.4)
+        };
+        // With a click on another part.
+        let first = edge(&session);
+        session.click(part(&session, first.opposite()), Modifiers::NONE);
+        assert_eq!(edge(&session), first.opposite(), "{label}");
+        assert_eq!(*session.app().viewport.selection(), [place].into());
+        // With a drag, which is one step back.
+        let next = Element::new(ElementKind::Glass, Facing::North).edge(place);
+        let [from, to] = [first.opposite(), next].map(|side| part(&session, side));
+        session.drag(from, to);
+        assert_eq!(edge(&session), next, "{label}");
+        session.key(Modifiers::COMMAND, Key::Z);
+        assert_eq!(edge(&session), first.opposite(), "{label}");
     }
-    // These are always upright.
-    let wall = face(5, 3, 1, Side::East);
-    session.click(session.on(wall), Modifiers::NONE);
-    session.button("Security camera");
-    let on = session.on(wall);
-    session.click(on, Modifiers::NONE);
-    session.click(on, Modifiers::NONE);
-    assert_eq!(session.app().viewport.turning(), None);
 }
 
 #[test]
@@ -952,9 +951,12 @@ fn the_menu_of_an_element_stays_open_for_its_options() {
     session.connect(button, door);
     session.click(session.on(face(1, 5, 1, Side::North)), Modifiers::NONE);
     session.open_menu(button);
-    let before = element(&session, button).seconds;
-    session.option("−");
-    assert_ne!(element(&session, button).seconds, before);
+    // One second at a time, with forever before the first one and after the last one.
+    assert_eq!(element(&session, button).seconds, 0);
+    for (arrow, seconds) in [("+", 1), ("+", 2), ("−", 1), ("−", 0), ("−", 60), ("+", 0)] {
+        session.option(arrow);
+        assert_eq!(element(&session, button).seconds, seconds);
+    }
     session.option("Connection visibility");
     session.option("None");
     assert_eq!(element(&session, button).trace, Trace::Hidden);

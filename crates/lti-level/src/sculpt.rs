@@ -189,6 +189,41 @@ impl Level {
     }
 }
 
+impl Level {
+    /// Faces of the open cells inside the box that has `a` and `b` as opposite corners.
+    #[must_use]
+    pub fn volume(&self, a: Cell, b: Cell) -> BTreeSet<Face> {
+        cells(a, b)
+            .flat_map(|cell| Side::ALL.map(|side| Face { cell, side }))
+            .filter(|face| self.has_face(*face))
+            .collect()
+    }
+
+    /// Fills every cell of a box, unless nothing would remain open.
+    pub fn fill(&mut self, a: Cell, b: Cell) {
+        let filled = cells(a, b).filter(|cell| self.is_open(*cell)).count();
+        if filled == self.open_cells().len() {
+            return;
+        }
+        cells(a, b).for_each(|cell| self.close_cell(cell));
+        self.prune();
+    }
+
+    /// Opens every cell of a box.
+    pub fn carve(&mut self, a: Cell, b: Cell) {
+        cells(a, b).for_each(|cell| self.open_cell(cell));
+        self.prune();
+    }
+}
+
+/// Cells of the box that has `a` and `b` as opposite corners.
+fn cells(a: Cell, b: Cell) -> impl Iterator<Item = Cell> {
+    let range = |a: i32, b: i32| a.min(b)..=a.max(b);
+    range(a.x, b.x).flat_map(move |x| {
+        range(a.y, b.y).flat_map(move |y| range(a.z, b.z).map(move |z| Cell::new(x, y, z)))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +248,23 @@ mod tests {
         assert_eq!(level.open_cells().len(), 10);
         assert!(moved.contains(&face(4, 1, 0, Side::East)));
         assert_eq!(level.validate(), [Problem::MissingExit, Problem::Dark]);
+    }
+
+    #[test]
+    fn volumes_are_filled_and_carved() {
+        let original = Level::room("test", [4, 4, 3]);
+        let mut level = original.clone();
+        // Given by any two opposite corners.
+        let [a, b] = [Cell::new(2, 0, 1), Cell::new(1, 1, 0)];
+        // The floor and a wall, but not the open sides.
+        assert_eq!(level.volume(a, b).len(), 4 + 4);
+        level.fill(a, b);
+        assert_eq!(level.open_cells().len(), 4 * 4 * 3 - 8);
+        assert!(level.volume(a, b).is_empty());
+        level.carve(a, b);
+        assert_eq!(level, original);
+        level.fill(Cell::new(0, 0, 0), Cell::new(9, 9, 9));
+        assert_eq!(level, original);
     }
 
     #[test]

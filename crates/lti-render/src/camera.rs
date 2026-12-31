@@ -5,18 +5,20 @@ use glam::{Mat4, Vec2, Vec3};
 
 use crate::pick::Ray;
 
-/// Vertical field of view, in radians.
-const FIELD_OF_VIEW: f32 = 0.8;
+/// Vertical field of view, in radians. The editor of Portal 2 has about 20 degrees,
+/// which keeps the walls almost parallel.
+const FIELD_OF_VIEW: f32 = 0.35;
 
 /// Steepest angle above or below the horizon. Exactly vertical would leave the
 /// camera without a defined "up".
 const MAX_ELEVATION: f32 = 1.54;
 
 /// Closest and farthest distance from the target, in blocks.
-const DISTANCE_RANGE: (f32, f32) = (0.5, 500.0);
+const DISTANCE_RANGE: (f32, f32) = (1.0, 1200.0);
 
-/// How much the view turns for each pixel the mouse moves, in radians.
-const ORBIT_SPEED: f32 = 0.006;
+/// How much the view turns for each pixel the mouse moves sideways and up or down, in
+/// radians. Measured in a video of the editor of Portal 2.
+const ORBIT_SPEED: Vec2 = Vec2::new(0.0029, 0.0018);
 
 /// Orbital camera.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,7 +39,7 @@ impl Default for Camera {
             target: Vec3::ZERO,
             azimuth: -2.2,
             elevation: 0.65,
-            distance: 10.0,
+            distance: 24.0,
         }
     }
 }
@@ -58,9 +60,9 @@ impl Camera {
 
     /// Turns around the target, following a mouse movement in pixels.
     pub fn orbit(&mut self, pixels: Vec2) {
-        self.azimuth -= pixels.x * ORBIT_SPEED;
+        self.azimuth -= pixels.x * ORBIT_SPEED.x;
         self.elevation =
-            (self.elevation + pixels.y * ORBIT_SPEED).clamp(-MAX_ELEVATION, MAX_ELEVATION);
+            (self.elevation + pixels.y * ORBIT_SPEED.y).clamp(-MAX_ELEVATION, MAX_ELEVATION);
     }
 
     /// Slides sideways, so that the target follows a mouse movement in pixels.
@@ -70,6 +72,23 @@ impl Camera {
         let right = Vec3::Z.cross(self.outward()).normalize_or_zero();
         let up = self.outward().cross(right);
         self.target += (up * pixels.y - right * pixels.x) * scale;
+    }
+
+    /// Goes part of the way to another point of view. A `share` of 1 is all of it.
+    pub fn approach(&mut self, goal: &Self, share: f32) {
+        self.target = self.target.lerp(goal.target, share);
+        self.azimuth += (goal.azimuth - self.azimuth) * share;
+        self.elevation += (goal.elevation - self.elevation) * share;
+        self.distance += (goal.distance - self.distance) * share;
+    }
+
+    /// Tells whether nobody would see the difference to another point of view.
+    #[must_use]
+    pub fn is_close_to(&self, other: &Self) -> bool {
+        let angles =
+            (self.azimuth - other.azimuth).abs() + (self.elevation - other.elevation).abs();
+        let moved = self.target.distance(other.target) + (self.distance - other.distance).abs();
+        angles < 1e-4 && moved < 1e-4 * self.distance
     }
 
     /// Multiplies the distance. Values below 1 bring the camera closer.

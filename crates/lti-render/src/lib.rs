@@ -11,10 +11,10 @@ mod renderer;
 
 pub use camera::Camera;
 pub use mesh::{
-    ColorVertex, SurfaceVertex, direction, element_box, highlight, light_strip, model, panel,
-    portal, sign, solid_box, surfaces,
+    ColorVertex, SurfaceVertex, box_edges, direction, element_box, highlight, light_strip, model,
+    outline, panel, portal, sign, solid_box, surfaces,
 };
-pub use pick::{Ray, center, normal, pick};
+pub use pick::{Ray, center, normal, pick, pick_hidden};
 pub use renderer::{MATERIAL_COUNT, Renderer};
 
 /// Re-exported so that every crate uses the same version of the math types.

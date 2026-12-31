@@ -180,8 +180,8 @@ control-connect = K e clique: ligar ou desligar um botão e uma porta
 control-keys = Delete: eliminar o elemento. Ctrl + R: rodá-lo
 control-copy = Ctrl + C, Ctrl + V: copiar e colar na face selecionada
 control-style = Clique direito: ações da seleção ou do elemento. Numa plataforma elevatória: escolher vidro ou parede. Num painel diagonal: transformá-lo em rampa. Numa sala de observação: escolher o tamanho. Num buraco de luz: escolher a cor
-control-orbit = Arrastar o fundo, botão direito ou do meio, ou Q, E, R e F: rodar a câmara
-control-pan = Shift + botão direito ou do meio, ou W, A, S e D: mover a câmara
+control-orbit = Arrastar o fundo, botão direito, ou Q, E, R e F: rodar a câmara
+control-pan = Botão do meio, Shift + botão direito, ou W, A, S e D: mover a câmara
 control-zoom = Roda do rato: aproximar ou afastar. Home: repor a câmara
 disclaimer = Projeto de fãs, sem ligação à Valve.
 

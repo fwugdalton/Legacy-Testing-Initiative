@@ -18,7 +18,7 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::Unconnected(_, ElementKind::BallCatcher) => "problem-unconnected-catcher",
         Problem::Unconnected(..) => "problem-unconnected",
         Problem::TooFewLaunchers => "problem-too-few-launchers",
-        Problem::TooManyOpenPortals => "problem-too-many-open-portals",
+        Problem::TooManyOpenPortals(_) => "problem-too-many-open-portals",
         Problem::UnpairedPortal(..) => "problem-unpaired-portal",
         Problem::TooManyLights => "problem-too-many-lights",
         Problem::Unreachable(_) => "problem-unreachable",

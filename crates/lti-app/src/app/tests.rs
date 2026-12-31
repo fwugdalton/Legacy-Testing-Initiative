@@ -327,6 +327,33 @@ fn the_space_bar_moves_the_selection_from_anywhere() {
 }
 
 #[test]
+fn elements_with_a_problem_are_red() {
+    let mut session = start(Language::English);
+    let button = face(4, 4, 0, Side::Down);
+    session.bring("Floor button", button);
+    assert_eq!(session.app().viewport.faulty(), [button].into());
+    session.connect(button, face(3, 5, 0, Side::North));
+    assert!(session.app().viewport.faulty().is_empty());
+    session.key(Modifiers::NONE, Key::Escape);
+    let cube = face(1, 4, 0, Side::Down);
+    session.bring("Storage cube", cube);
+
+    // It turns red over the cube, where it does not fit, until it is let go.
+    let [from, to] = [button, cube].map(|place| session.on(place));
+    session.harness.hover_at(from);
+    session.frames(1);
+    session.press(from, true, Modifiers::NONE);
+    for share in [0.5, 1.0] {
+        session.harness.hover_at(from.lerp(to, share));
+        session.frames(1);
+    }
+    assert_eq!(session.app().viewport.faulty(), [button].into());
+    session.press(to, false, Modifiers::NONE);
+    session.frames(1);
+    assert!(session.app().viewport.faulty().is_empty());
+}
+
+#[test]
 fn camera_keys_turn_and_slide_the_view() {
     let mut session = start(Language::English);
     let corner = Vec3::new(6.0, 6.0, 0.0);
@@ -341,6 +368,26 @@ fn camera_keys_turn_and_slide_the_view() {
         let after = session.at(corner);
         session.frames(1);
         assert_eq!(session.at(corner), after);
+    }
+    // The middle button slides the view too: every point follows the mouse alike.
+    let points = [corner, Vec3::ZERO];
+    let before = points.map(|point| session.at(point));
+    let start = session.on(face(3, 3, 0, Side::Down));
+    let end = start + egui::vec2(60.0, 0.0);
+    for (pos, pressed) in [(start, true), (end, false)] {
+        session.harness.hover_at(pos);
+        session.frames(1);
+        session.harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Middle,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        session.frames(40);
+    }
+    for (point, before) in points.into_iter().zip(before) {
+        let moved = session.at(point) - before;
+        assert!(moved.x > 40.0 && moved.y.abs() < 5.0, "{moved:?}");
     }
     let moved = session.at(corner);
     session.key(Modifiers::NONE, Key::Home);

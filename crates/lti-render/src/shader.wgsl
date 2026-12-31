@@ -56,7 +56,12 @@ fn surface_fragment(input: SurfaceOutput) -> @location(0) vec4<f32> {
 
     // The textures are dark because the game lights them. The factor makes up
     // for the missing lamps.
-    let lit = texel * input.light * 1.9;
+    var lit = texel * abs(input.light) * 1.9;
+    // A negative light marks what has a problem.
+    if input.light < 0.0 {
+        let gray = dot(lit, vec3(0.3, 0.6, 0.1));
+        lit = vec3(0.25 + gray, 0.15 * gray, 0.12 * gray);
+    }
     return vec4(mix(lit, vec3(0.02, 0.05, 0.08), strength), 1.0);
 }
 

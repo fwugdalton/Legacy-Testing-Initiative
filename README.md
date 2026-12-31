@@ -52,13 +52,13 @@ cargo run --release -p lti-app
 | Right click on a lift | Choose glass or concrete |
 | Right click on an angled panel | Turn it into a ramp, or back |
 | Right click on a light hole | Choose white or orange light |
-| Drag the background, right or middle button, `Q` `E` `R` `F` | Turn the camera |
-| Shift + right or middle button, `W` `A` `S` `D` | Move the camera |
+| Drag the background, right button, `Q` `E` `R` `F` | Turn the camera |
+| Middle button, Shift + right button, `W` `A` `S` `D` | Move the camera |
 | Wheel, `Home` | Zoom, reset the camera |
 | Ctrl + Z, Ctrl + Y | Undo, redo (unlimited) |
 | `F9` | Compile and play |
 
-Walls between the camera and the room are hidden. The interface is available in
+Walls between the camera and the room are hidden. Elements with a problem are red. The interface is available in
 Portuguese (Portugal), English, Russian and Spanish, under Settings. Unsaved work
 is copied every 20 seconds and offered again after a crash.
 

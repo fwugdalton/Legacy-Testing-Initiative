@@ -98,7 +98,8 @@ impl From<Pieces> for Brush {
 /// covers their sides. They must stay inside the blocks reserved by the elements.
 #[must_use]
 pub fn build(level: &Level, holes: &[([[i32; 3]; 2], Covers)]) -> Vec<Brush> {
-    let mut brushes: Vec<Brush> = merged(level).into_iter().map(Brush::from).collect();
+    let shell = shell(level, holes);
+    let mut brushes: Vec<Brush> = merged(shell).into_iter().map(Brush::from).collect();
     for (hole, covers) in holes {
         let [min, max] = hole;
         // What was hidden may become a side of the hole.
@@ -123,8 +124,7 @@ pub fn build(level: &Level, holes: &[([[i32; 3]; 2], Covers)]) -> Vec<Brush> {
 ///
 /// Every solid block that touches an open cell is included, even if only by an
 /// edge or a corner. That makes the shell watertight by construction.
-fn merged(level: &Level) -> Vec<Pieces> {
-    let mut pending = shell(level);
+fn merged(mut pending: BTreeMap<Cell, SideMaterials>) -> Vec<Pieces> {
     let mut boxes = Vec::new();
     while let Some((&start, &sides)) = pending.first_key_value() {
         let mut blocks = Pieces {
@@ -147,8 +147,8 @@ fn merged(level: &Level) -> Vec<Pieces> {
 }
 
 /// Finds the solid blocks around the open cells, the ones the elements need, and
-/// what each side shows. They are cut into pieces.
-fn shell(level: &Level) -> BTreeMap<Cell, SideMaterials> {
+/// what each side shows, which includes the ones a hole ends at. They are cut into pieces.
+fn shell(level: &Level, holes: &[([[i32; 3]; 2], Covers)]) -> BTreeMap<Cell, SideMaterials> {
     let solids: BTreeSet<Cell> = level
         .open_cells()
         .flat_map(|c| {
@@ -178,18 +178,31 @@ fn shell(level: &Level) -> BTreeMap<Cell, SideMaterials> {
                     side: side.opposite(),
                 };
                 let is_shown = block(piece.neighbor(side)) != solid && level.has_face(face);
-                is_shown.then(|| {
-                    let kind = level.element(face).map(|element| element.kind);
-                    if kind.is_some_and(ElementKind::is_light) {
-                        return material::light_covers(level.surface(face))[side as usize];
-                    }
-                    let squares = level.squares(face, piece);
-                    material::for_block(level.surface(face), side, squares)
-                })
+                if !is_shown {
+                    let mut holes = holes.iter();
+                    let hole = holes.find(|(hole, _)| is_at_edge(piece, side, hole));
+                    return hole.map(|(_, covers)| covers[side as usize]);
+                }
+                let kind = level.element(face).map(|element| element.kind);
+                if kind.is_some_and(ElementKind::is_light) {
+                    return Some(material::light_covers(level.surface(face))[side as usize]);
+                }
+                let squares = level.squares(face, piece);
+                Some(material::for_block(level.surface(face), side, squares))
             });
             (piece, sides)
         })
         .collect()
+}
+
+/// Tells whether a hole ends right where a piece begins, on one of its sides.
+fn is_at_edge(piece: Cell, side: Side, [min, max]: &[[i32; 3]; 2]) -> bool {
+    let start = [piece.x, piece.y, piece.z].map(|piece| piece * PIECE);
+    (0..3).all(|axis| match side.normal()[axis] {
+        0 => start[axis] < max[axis] && start[axis] + PIECE > min[axis],
+        1 => start[axis] + PIECE == min[axis],
+        _ => start[axis] == max[axis],
+    })
 }
 
 /// Block a piece belongs to.
@@ -270,13 +283,13 @@ mod tests {
     fn brushes_fill_the_shell_exactly_once() {
         let level = sample();
         let mut covered = BTreeSet::new();
-        for brush in merged(&level) {
+        for brush in merged(shell(&level, &[])) {
             for cell in cells(brush.min, brush.max) {
                 assert!(!level.is_open(block(cell)), "brush covers open {cell:?}");
                 assert!(covered.insert(cell), "overlap at {cell:?}");
             }
         }
-        assert!(covered.into_iter().eq(shell(&level).into_keys()));
+        assert!(covered.into_iter().eq(shell(&level, &[]).into_keys()));
     }
 
     #[test]
@@ -286,7 +299,7 @@ mod tests {
         for face in faces.into_iter().filter(|face| face.side == Side::East) {
             level.set_surface(face, Surface::NoPortal);
         }
-        for brush in merged(&level) {
+        for brush in merged(shell(&level, &[])) {
             for piece in cells(brush.min, brush.max) {
                 for (side, shown) in Side::ALL.into_iter().zip(brush.sides) {
                     let face = Face {
@@ -337,6 +350,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn walls_over_a_hole_do_not_go_down_into_it() {
+        // A pit in the corner of a room of concrete, as wide as a block.
+        let level = Level::room("test", [3, 3, 2]);
+        let covers = material::covers(Surface::NoPortal);
+        let brushes = build(&level, &[([[256, 256, -112], [384, 384, 0]], covers)]);
+        let mut walls = 0;
+        for brush in brushes {
+            for (axis, side) in [(0, Side::West), (1, Side::South)] {
+                let other = 1 - axis;
+                let borders = brush.min[axis] == 384 && brush.min[other] < 384;
+                if borders && brush.max[other] > 256 && brush.min[2] < 0 && brush.max[2] > -112 {
+                    assert_eq!(brush.sides[side as usize], covers[side as usize]);
+                    walls += 1;
+                }
+            }
+        }
+        assert!(walls >= 2);
     }
 
     #[test]

@@ -27,13 +27,22 @@ const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Format of the depth buffer.
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-/// Color behind the level: a dark blue gray, in linear values.
-const BACKGROUND: wgpu::Color = wgpu::Color {
-    r: 0.012,
-    g: 0.016,
-    b: 0.022,
-    a: 1.0,
-};
+/// Color behind the level, in linear values: a dark blue gray, or the light gray of the
+/// editor of Portal 2.
+const BACKGROUNDS: [wgpu::Color; 2] = [
+    wgpu::Color {
+        r: 0.012,
+        g: 0.016,
+        b: 0.022,
+        a: 1.0,
+    },
+    wgpu::Color {
+        r: 0.597,
+        g: 0.610,
+        b: 0.591,
+        a: 1.0,
+    },
+];
 
 /// Images the scene is drawn to.
 struct Target {
@@ -85,6 +94,8 @@ pub struct Renderer {
     color_pipeline: wgpu::RenderPipeline,
     surfaces: Mesh,
     target: Option<Target>,
+    /// Whether what is behind the level is light.
+    pub light: bool,
 }
 
 impl Renderer {
@@ -156,6 +167,7 @@ impl Renderer {
             surface_pipeline,
             color_pipeline,
             target: None,
+            light: false,
         }
     }
 
@@ -185,6 +197,13 @@ impl Renderer {
         if self.target.as_ref().is_some_and(|t| t.size == size) {
             return None;
         }
+        let (target, output) = self.target(size);
+        self.target = Some(target);
+        Some(output)
+    }
+
+    /// Creates the images for a size, and a view of the last one for the interface.
+    fn target(&self, size: [u32; 2]) -> (Target, wgpu::TextureView) {
         let texture = |format, sample_count, usage| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("lti target"),
@@ -213,20 +232,55 @@ impl Renderer {
             usage: Some(wgpu::TextureUsages::TEXTURE_BINDING),
             ..Default::default()
         });
-        self.target = Some(Target {
+        let target = Target {
             size,
             samples: texture(COLOR_FORMAT, SAMPLES, attachment).create_view(&view),
             depth: texture(DEPTH_FORMAT, SAMPLES, attachment).create_view(&view),
             resolved: resolved.create_view(&view),
-        });
-        Some(output)
+        };
+        (target, output)
+    }
+
+    /// Draws something else to an image of its own, with nothing behind it.
+    #[must_use]
+    pub fn picture(
+        &self,
+        size: [u32; 2],
+        camera: &Camera,
+        surfaces: &[SurfaceVertex],
+        overlay: &[ColorVertex],
+    ) -> wgpu::TextureView {
+        let (target, output) = self.target(size);
+        let surfaces = Mesh::new(&self.device, surfaces);
+        self.paint(
+            &target,
+            camera,
+            &surfaces,
+            overlay,
+            wgpu::Color::TRANSPARENT,
+        );
+        output
     }
 
     /// Draws the level and then `overlay` on top of its faces.
     ///
     /// Does nothing before the first call to [`Renderer::resize`].
     pub fn draw(&self, camera: &Camera, overlay: &[ColorVertex]) {
-        let Some(target) = &self.target else { return };
+        if let Some(target) = &self.target {
+            let background = BACKGROUNDS[usize::from(self.light)];
+            self.paint(target, camera, &self.surfaces, overlay, background);
+        }
+    }
+
+    /// Draws a scene to some images.
+    fn paint(
+        &self,
+        target: &Target,
+        camera: &Camera,
+        surfaces: &Mesh,
+        overlay: &[ColorVertex],
+        background: wgpu::Color,
+    ) {
         let aspect = target.size[0] as f32 / target.size[1] as f32;
         self.queue.write_buffer(
             &self.view_buffer,
@@ -246,7 +300,7 @@ impl Renderer {
                     view: &target.samples,
                     resolve_target: Some(&target.resolved),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(BACKGROUND),
+                        load: wgpu::LoadOp::Clear(background),
                         store: wgpu::StoreOp::Discard,
                     },
                     depth_slice: None,
@@ -264,7 +318,7 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.bindings, &[]);
             pass.set_pipeline(&self.surface_pipeline);
-            self.surfaces.draw(&mut pass);
+            surfaces.draw(&mut pass);
             pass.set_pipeline(&self.color_pipeline);
             overlay.draw(&mut pass);
         }

@@ -18,8 +18,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lti_level::{
-    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Light, MAX_BUTTONS, MAX_NUMBER,
-    Side, StartingGun, Surface,
+    BLOCK_SIZE, Cell, CubeType, Element, ElementKind, Face, Facing, Level, Light, MAX_BUTTONS,
+    MAX_NUMBER, Side, StartingGun, Surface,
 };
 
 use crate::brush::Brush;
@@ -165,51 +165,44 @@ const EVEN_ATTENUATION: [(&str, i32); 3] = [
 /// many tenths of a second.
 const FLICKER: [(usize, i32); 5] = [(4, 3), (3, 4), (4, 6), (3, 8), (4, 9)];
 
+/// Tells whether an element turns on a picture.
+type Shows = fn(Element) -> bool;
+
 /// Pictures that turn on in the sign of a chamber: their place in its two rows of
 /// five, their material, and the elements any of which turns them on. The sign has
 /// none for the last two, so they take the places of the fountain and of the cake.
-pub const ICONS: [(i32, &str, &[ElementKind]); 8] = [
-    (
-        0,
-        "SIGNAGE/SIGNAGE_OVERLAY_BOXDISPENSER",
-        &[ElementKind::CubeDropper],
-    ),
-    (
-        1,
-        "SIGNAGE/SIGNAGE_OVERLAY_BOXHURT",
-        &[
-            ElementKind::Cube,
-            ElementKind::CompanionCube,
-            ElementKind::CubeDropper,
-        ],
-    ),
-    (
-        2,
-        "SIGNAGE/SIGNAGE_OVERLAY_ENERGYBALL",
-        &[ElementKind::BallLauncher],
-    ),
-    (
-        3,
-        "SIGNAGE/SIGNAGE_OVERLAY_CATCHER",
-        &[ElementKind::BallCatcher],
-    ),
-    (4, "SIGNAGE/SIGNAGE_OVERLAY_TOXIC", &[ElementKind::Goo]),
-    (
-        7,
-        "SIGNAGE/SIGNAGE_OVERLAY_TURRET",
-        &[ElementKind::Turret, ElementKind::RocketTurret],
-    ),
-    (
-        8,
-        "SIGNAGE/SIGNAGE_OVERLAY_INCINERATOR",
-        &[ElementKind::Incinerator],
-    ),
-    (
-        9,
-        "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE",
-        &[ElementKind::CompanionCube],
-    ),
+pub const ICONS: [(i32, &str, Shows); 8] = [
+    (0, "SIGNAGE/SIGNAGE_OVERLAY_BOXDISPENSER", |element| {
+        element.kind == ElementKind::CubeDropper
+    }),
+    (1, "SIGNAGE/SIGNAGE_OVERLAY_BOXHURT", has_cube),
+    (2, "SIGNAGE/SIGNAGE_OVERLAY_ENERGYBALL", |element| {
+        element.kind == ElementKind::BallLauncher
+    }),
+    (3, "SIGNAGE/SIGNAGE_OVERLAY_CATCHER", |element| {
+        element.kind == ElementKind::BallCatcher
+    }),
+    (4, "SIGNAGE/SIGNAGE_OVERLAY_TOXIC", |element| {
+        element.kind == ElementKind::Goo
+    }),
+    (7, "SIGNAGE/SIGNAGE_OVERLAY_TURRET", |element| {
+        matches!(
+            element.kind,
+            ElementKind::Turret | ElementKind::RocketTurret
+        )
+    }),
+    (8, "SIGNAGE/SIGNAGE_OVERLAY_INCINERATOR", |element| {
+        element.kind == ElementKind::Incinerator
+    }),
+    (9, "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE", |element| {
+        has_cube(element) && element.cube == CubeType::Companion
+    }),
 ];
+
+/// Tells whether an element brings a cube to the level.
+fn has_cube(element: Element) -> bool {
+    matches!(element.kind, ElementKind::Cube | ElementKind::CubeDropper)
+}
 
 /// Where the pictures of the sign of a chamber are: the left of each column and the
 /// bottom of each row, from the middle of the sign.
@@ -370,7 +363,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
 fn icons(level: &Level) -> Vec<(i32, &'static str)> {
     let used = ICONS
         .into_iter()
-        .filter(|(_, _, kinds)| level.elements().any(|(_, e)| kinds.contains(&e.kind)));
+        .filter(|(_, _, shows)| level.elements().any(|(_, element)| shows(element)));
     used.map(|(place, material, _)| (place, material)).collect()
 }
 
@@ -885,7 +878,7 @@ impl Builder<'_> {
         if element.kind == ElementKind::Stairs {
             // The doors that move the steps are closed when these are up.
             self.obey(buttons, &["step*"], ["Close", "Open"]);
-        } else if element.kind == ElementKind::Panel {
+        } else if let ElementKind::Panel | ElementKind::Pillar = element.kind {
             self.obey(buttons, &["panel"], ["Close", "Open"]);
         } else if element.kind == ElementKind::AngledPanel {
             self.obey(buttons, &["panel"], ["Open", "Close"]);
@@ -922,6 +915,12 @@ impl Builder<'_> {
                 };
                 self.listen(buttons, &turn("Enable", "Start"), &turn("Disable", "Stop"));
             }
+        } else if element.kind == ElementKind::CubeDropper {
+            // How it starts is only about the first cube.
+            let active = std::mem::take(&mut self.active);
+            let on = format!("{},Trigger,,0,-1", self.name("drop"));
+            self.listen(buttons, &[on], &[]);
+            self.active = active;
         } else if element.kind.is_target() {
             self.obey(buttons, &LEAVES, ["Open", "Close"]);
         }
@@ -934,9 +933,8 @@ impl Builder<'_> {
             }
             ElementKind::FloorButton => self.button(),
             ElementKind::PedestalButton => self.pedestal_button(element.seconds),
-            ElementKind::Cube => self.cube([0, 0, 21], 0, Vec::new()),
-            ElementKind::CompanionCube => self.cube([0, 0, 21], 1, Vec::new()),
-            ElementKind::CubeDropper => self.dropper(),
+            ElementKind::Cube => self.cube([0, 0, 21], element.cube, Vec::new()),
+            ElementKind::CubeDropper => self.dropper(element),
             ElementKind::BlueGunPedestal => self.pedestal(false),
             ElementKind::FullGunPedestal => self.pedestal(true),
             ElementKind::EmancipationGrid => self.grid(!buttons.is_empty()),
@@ -947,7 +945,7 @@ impl Builder<'_> {
             ElementKind::OrangePortal => self.portal(true),
             ElementKind::Platform => self.platform(),
             ElementKind::Lift => self.lift(element, buttons.is_empty()),
-            ElementKind::Panel => self.panel(element),
+            ElementKind::Panel | ElementKind::Pillar => self.panel(element),
             // The ones side by side are built together.
             // These are not made one by one.
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
@@ -1925,9 +1923,13 @@ impl Builder<'_> {
         format!("{CUBE}_{}", self.prefix)
     }
 
-    /// A cube that can be carried. Skin 1 is the companion cube.
-    fn cube(&mut self, at: [i32; 3], skin: usize, outputs: Vec<(&'static str, String)>) {
-        let path = "models/props/metal_box.mdl";
+    /// A cube that can be carried.
+    fn cube(&mut self, at: [i32; 3], cube: CubeType, outputs: Vec<(&'static str, String)>) {
+        let (path, skin) = match cube {
+            CubeType::Storage => ("models/props/metal_box.mdl", 0),
+            CubeType::Companion => ("models/props/metal_box.mdl", 1),
+            CubeType::Sphere => ("models/props/sphere.mdl", 0),
+        };
         let name = self.cube_name();
         let node = self
             .model("prop_physics", path, skin, at, [0; 3])
@@ -1938,12 +1940,14 @@ impl Builder<'_> {
         self.add(connect(node, outputs));
     }
 
-    /// Tube that drops a cube when the level starts, and prepares the next one.
-    fn dropper(&mut self) {
+    /// Tube that drops a cube, destroys the one from before and prepares the next one.
+    fn dropper(&mut self, element: Element) {
         self.dig([-56, -56, 0], [56, 56, 248]);
         let (cover, plug) = (self.name("cover"), self.name("plug"));
         let (exit, maker) = (self.name("mouth"), self.name("maker"));
-        let relay = self.name("drop");
+        let (relay, dissolver) = (self.name("drop"), self.name("dissolver"));
+        // Tells the cube in the room from the one that waits in the tube.
+        let dropped = format!("{}_out", self.cube_name());
         for (name, path) in [
             ("tube", "models/props/box_dropper.mdl"),
             ("cover", "models/props/box_dropper_cover.mdl"),
@@ -1972,9 +1976,20 @@ impl Builder<'_> {
             output("OnTrigger", &cover, "SetAnimation,open", 0),
             output("OnTrigger", &exit, "Enable", 0),
             output("OnTrigger", &plug, "Disable", 0),
+            output("OnTrigger", &dissolver, "Dissolve", 0),
         ];
         self.add(connect(node, outputs));
+        let node = self
+            .point("env_entity_dissolver", [0, 0, -80])
+            .with("targetname", &dissolver)
+            .with("target", &dropped)
+            // The same as in emancipation grids.
+            .with("dissolvetype", 0)
+            .with("magnitude", 0);
+        self.add(node);
+        let rename = format!("AddOutput,targetname {dropped}");
         let outputs = vec![
+            output("OnEndTouch", "!activator", &rename, 0),
             output("OnEndTouch", &maker, "ForceSpawn", 0),
             output("OnEndTouch", &cover, "SetAnimation,close", 0),
             output("OnEndTouch", &plug, "Enable", 0),
@@ -1993,10 +2008,15 @@ impl Builder<'_> {
 
         let template = self.name("template");
         // Drops the next one when something destroys this one.
-        let outputs = vec![output("OnUser1", &relay, "Trigger", 0)];
-        self.cube([0, 0, 200], 0, outputs);
-        // Hidden above the ceiling, so the editor has nothing to show.
-        self.parts.look.models.pop();
+        let outputs = element
+            .respawn
+            .then(|| output("OnUser1", &relay, "Trigger", 0));
+        self.cube([0, 0, 200], element.cube, outputs.into_iter().collect());
+        // The editor shows it on the floor, where it falls.
+        let floor = self.at([0, 0, 21 - self.reach]);
+        if let Some(cube) = self.parts.look.models.last_mut() {
+            cube.origin = floor;
+        }
         let node = self
             .point("point_template", [0, 0, 200])
             .with("targetname", &template)
@@ -2012,11 +2032,11 @@ impl Builder<'_> {
             .with("spawnflags", 0);
         self.add(node);
         let node = self.point("logic_auto", [0, 0, -72]).with("spawnflags", 1);
-        let outputs = [
-            output("OnMapSpawn", &maker, "ForceSpawn", 0),
-            output("OnMapSpawn", &relay, "Trigger", 3),
-        ];
-        self.add(connect(node, outputs));
+        let first = self
+            .active
+            .then(|| output("OnMapSpawn", &relay, "Trigger", 3));
+        let outputs = [output("OnMapSpawn", &maker, "ForceSpawn", 0)];
+        self.add(connect(node, outputs.into_iter().chain(first)));
     }
 
     /// Pedestal that offers a portal gun.
@@ -2490,37 +2510,26 @@ impl Builder<'_> {
     fn lift(&mut self, element: Element, reacts_to_weight: bool) {
         let [pit, lamp] = PIT_DEPTHS;
         self.pit(0, lamp, [100, 150]);
-        let half = BLOCK_SIZE / 2;
         // As with the stairs, the tools see it up, with the glass level with the
         // higher floor.
         let [low, top] = [element.low, element.height].map(|end| i32::from(end) * BLOCK_SIZE);
         let base = top - 8;
         // The pillar comes out of the wider one in the pit.
         let pillar = self.area([-16, -16, -pit], [16, 16, base]);
-        let piece = if element.concrete {
-            let floor = self.area([-half, -half, base], [half, half, top]);
-            self.show(floor, Side::Up, [Surface::Portal, Surface::NoPortal]);
-            slab(floor, Side::Up, Surface::Portal)
-        } else {
-            // The edges are hidden in the frame, which starts at 56.
-            pane(self.area([-57, -57, top - 4], [57, 57, top]))
-        };
-        let solids = [Brush::plain(pillar[0], pillar[1], material::PILLAR), piece]
+        // The edges are hidden in the frame, which starts at 56.
+        let glass = pane(self.area([-57, -57, top - 4], [57, 57, top]));
+        let solids = [Brush::plain(pillar[0], pillar[1], material::PILLAR), glass]
             .map(|brush| solid(&brush, self.ids));
         let piston = self.name("piston");
         let node = self
             .point("func_door", [0, 0, top / 2])
             .with("targetname", &piston)
             // Down, starting there, until it covers the pit. The edge of the floor is
-            // under it, so the glass stays one unit below, inside the frame, and the concrete rests
-            // there and shows its stripes. The distance is the height of the whole
-            // thing without the lip.
+            // under it, so the glass stays one unit below, inside the frame. The distance
+            // is the height of the whole thing without the lip.
             .with("movedir", "90 0 0")
             .with("spawnflags", 1)
-            .with(
-                "lip",
-                low + if element.concrete { pit + 6 } else { pit - 1 },
-            )
+            .with("lip", low + pit - 1)
             // Nobody wants to wait that long for the high ones.
             .with("speed", if top - low > 4 * BLOCK_SIZE { 40 } else { 20 })
             .with("wait", -1)
@@ -2529,14 +2538,12 @@ impl Builder<'_> {
             .with("noise2", "apc_engine_stop")
             .with_children(solids);
         self.add(node);
-        if !element.concrete {
-            // The rails of the model are at the sides of the way out.
-            let path = "models/props/lift_platform.mdl";
-            let node = self
-                .model("prop_dynamic", path, 0, [0, 0, base], [0, 90, 0])
-                .with("parentname", &piston);
-            self.add(node);
-        }
+        // The rails of the model are at the sides of the way out.
+        let path = "models/props/lift_platform.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, [0, 0, base], [0, 90, 0])
+            .with("parentname", &piston);
+        self.add(node);
         if reacts_to_weight {
             let area = [[-56, -56, top], [56, 56, top + 92]];
             // To the other end, and back when nobody is there.
@@ -2568,8 +2575,7 @@ impl Builder<'_> {
         self.detail(vec![blocker]);
     }
 
-    /// Panel on a piston that comes out of a wall, as in the original maps, or a
-    /// solid pillar that rises from the floor.
+    /// Panel on a piston, as in the original maps, or a solid pillar.
     fn panel(&mut self, element: Element) {
         let half = BLOCK_SIZE / 2;
         let [low, out] = [element.low, element.height].map(|end| i32::from(end) * BLOCK_SIZE);
@@ -2580,7 +2586,7 @@ impl Builder<'_> {
         self.dig(a, b);
         // How far it goes into the solid blocks when it is out. As with the stairs,
         // the tools see it out.
-        let (root, brushes) = if self.side == Side::Down {
+        let (root, brushes) = if element.kind == ElementKind::Pillar {
             let root = 24;
             let [a, b] = self.block(-root, out, half);
             let [min, max] = self.area(a, b);
@@ -2600,7 +2606,11 @@ impl Builder<'_> {
             (root, vec![slab(plate, front, wall), piston])
         };
         let solids: Vec<Node> = brushes.iter().map(|brush| solid(brush, self.ids)).collect();
-        let inwards = if self.side == Side::Down { 90 } else { 0 };
+        let inwards = match self.side {
+            Side::Down => 90,
+            Side::Up => -90,
+            _ => 0,
+        };
         let inwards = self.angles([inwards, 0, 0]);
         let name = self.name("panel");
         // As in the original maps, a hidden door that nothing touches moves the part
@@ -2620,7 +2630,14 @@ impl Builder<'_> {
             .with("dmg", 0)
             .with("noise1", "apc_engine_start")
             .with("noise2", "apc_engine_stop");
-        self.add(node);
+        let guards = self.guard();
+        self.add(connect(node, guards));
+        self.refuse_portals(self.block(out - thick, out + 4, 45));
+        if element.kind == ElementKind::Pillar {
+            // Its sides. The part next to the wall is too short for a portal, and some may
+            // be right beside it there.
+            self.refuse_portals(self.block(32, out - thick, half + 4));
+        }
         let node = self
             .point("func_brush", self.off(out / 2, 0, 0))
             .with("parentname", &name)
@@ -2628,6 +2645,31 @@ impl Builder<'_> {
             .with("Solidity", 0)
             .with("spawnflags", 2)
             .with_children(solids);
+        self.add(node);
+    }
+
+    /// What a hidden door does so that no portal opens on what it moves. The engine swaps
+    /// the last two in doors that start open, and here they do the same.
+    fn guard(&self) -> [(&'static str, String); 4] {
+        [
+            ("OnOpen", "Activate"),
+            ("OnClose", "Activate"),
+            ("OnFullyOpen", "Deactivate"),
+            ("OnFullyClosed", "Deactivate"),
+        ]
+        .map(|(event, input)| output(event, &self.name("guard"), input, 0))
+    }
+
+    /// Volume that goes with the hidden door `panel` and refuses portals while
+    /// [`Self::guard`] says so.
+    fn refuse_portals(&mut self, area: [[i32; 3]; 2]) {
+        let (name, panel) = (self.name("guard"), self.name("panel"));
+        let node = self
+            .volume("func_noportal_volume", material::INVISIBLE, area)
+            .with("targetname", name)
+            .with("parentname", panel)
+            // Inactive at the start.
+            .with("spawnflags", 1);
         self.add(node);
     }
 
@@ -3188,7 +3230,9 @@ impl Builder<'_> {
             .with("dmg", 0)
             .with("noise1", "apc_engine_start")
             .with("noise2", "apc_engine_stop");
-        self.add(node);
+        let guards = self.guard();
+        self.add(connect(node, guards));
+        self.refuse_portals(self.block(-thick, 4, 45));
         let node = entity("func_brush", [x, y, z], self.ids)
             .with("parentname", &name)
             .with("StartDisabled", 0)
@@ -3311,11 +3355,12 @@ mod tests {
             signs.into_iter().map(|sign| sign.material).collect()
         };
         assert!(shown(&level).is_empty());
-        for (x, kind) in [
-            (0, ElementKind::RocketTurret),
-            (1, ElementKind::CompanionCube),
-        ] {
-            level.set_element(place(x, Side::Down), Some(Element::new(kind, Facing::East)));
+        for (x, kind) in [(0, ElementKind::RocketTurret), (1, ElementKind::Cube)] {
+            let element = Element {
+                cube: CubeType::Companion,
+                ..Element::new(kind, Facing::East)
+            };
+            level.set_element(place(x, Side::Down), Some(element));
         }
         let names = ["BOXHURT", "TURRET", "COMPANIONCUBE"];
         let names = names.map(|name| format!("SIGNAGE/SIGNAGE_OVERLAY_{name}"));

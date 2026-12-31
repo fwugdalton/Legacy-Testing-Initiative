@@ -50,7 +50,7 @@ cargo run --release -p lti-app
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
 | Drag the ends of the selected element | Change how far a lift or a pillar goes, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
 | Drag the gray diamond of the selected element | Choose its place in the block |
-| Right click | Options of the element and its surface: how it starts, angle, time, style, visibility of its connections |
+| Right click | Options of the element and its surface: how it starts, angle, time, style, type of cube, visibility of its connections |
 | Drag the background, right button, `Q` `E` `R` `F` | Turn the camera |
 | Middle button, Shift + right button, `W` `A` `S` `D` | Move the camera |
 | Wheel, `Home` | Zoom, reset the camera |
@@ -58,7 +58,8 @@ cargo run --release -p lti-app
 | `F9` | Compile and play |
 
 Walls between the camera and the room are hidden. Elements with a problem are red. The interface is available in
-Portuguese (Portugal), English, Russian and Spanish, under Settings. Unsaved work
+Portuguese (Portugal), English, Russian and Spanish, under Settings, which also has a
+light mode. Unsaved work
 is copied every 20 seconds and offered again after a crash.
 
 A door with several buttons opens only while all of them are down. A door without
@@ -69,12 +70,18 @@ Doors, lifts, panels, emancipation grids and others can start active, and then t
 buttons turn them off. An emancipation grid goes from wall to wall, and each of its rows
 has its own walls.
 
+A cube comes from a dropper, which can drop the first one on its own, replace a cube that
+is destroyed, and drop another one when its buttons are pressed. Without the dropper, only
+the cube is there. A pillar or a panel comes out of any surface, and no portal opens on it
+while it moves.
+
 A chamber gets its light from observation rooms and light holes, so it needs at least
 one of them. The rooms light more. The other mouse button chooses between three sizes
 of window, and between white and orange light.
 
 `examples/elements.lti.json` is a chamber with one of each element,
-`examples/element-menu.lti.json` tries out the options of the right click, and
+`examples/element-menu.lti.json` tries out the options of the right click,
+`examples/pillars-and-droppers.lti.json` has pillars, panels and droppers, and
 `examples/connections.lti.json` has a door that needs four buttons and an exit
 that needs two. The other files there try out one element each, such as
 `pedestal-button.lti.json`.

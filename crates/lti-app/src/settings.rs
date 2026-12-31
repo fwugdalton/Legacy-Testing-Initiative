@@ -20,6 +20,8 @@ pub struct Settings {
     pub portal_folder: Option<PathBuf>,
     /// Compile with full quality.
     pub full_quality: bool,
+    /// Whether the window is light, like the editor of Portal 2.
+    pub light: bool,
 }
 
 impl Settings {
@@ -51,6 +53,7 @@ mod tests {
             language: Some(Language::Russian),
             portal_folder: Some("/games/Portal".into()),
             full_quality: true,
+            light: true,
         };
         settings.save(folder.path()).unwrap();
         assert_eq!(Settings::load(folder.path()), settings);

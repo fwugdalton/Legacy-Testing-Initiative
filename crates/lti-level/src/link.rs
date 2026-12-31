@@ -44,6 +44,8 @@ impl ElementKind {
                 | Self::Platform
                 | Self::Lift
                 | Self::Panel
+                | Self::Pillar
+                | Self::CubeDropper
                 | Self::AngledPanel
                 | Self::Incinerator
                 | Self::RocketTurret
@@ -89,14 +91,15 @@ impl Level {
 
     /// Tells whether a target is active when the level starts. Without a choice, the ones
     /// with buttons wait for them and the others are active, except for lifts, which wait
-    /// for somebody to step on them, and emancipation grids, which are always active.
+    /// for somebody to step on them, and emancipation grids and droppers, which are always
+    /// active.
     #[must_use]
     pub fn starts_active(&self, face: Face) -> bool {
         let Some(element) = self.element(face) else {
             return false;
         };
         element.active.unwrap_or_else(|| match element.kind {
-            ElementKind::EmancipationGrid => true,
+            ElementKind::EmancipationGrid | ElementKind::CubeDropper => true,
             ElementKind::Lift => false,
             _ => self.buttons(face).next().is_none(),
         })

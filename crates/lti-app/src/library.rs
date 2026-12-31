@@ -5,7 +5,7 @@ use std::collections::hash_map::Entry;
 
 use lti_assets::{AssetError, GameFiles, Image, ModelVertex};
 use lti_compile::PortalInstall;
-use lti_level::{Cell, Element, ElementKind, Face, Facing, Level, Light, Side};
+use lti_level::{Cell, CubeType, Element, ElementKind, Face, Facing, Level, Light, Side};
 use lti_render::SurfaceVertex;
 use lti_vmf::{Model, Sign};
 
@@ -67,9 +67,16 @@ impl Library {
             max: [0; 3],
             axis: None,
         };
-        let elements = ElementKind::ALL
-            .map(|kind| lti_vmf::look(&level, face, Element::new(kind, Facing::East)).models);
-        let mut models = elements.concat();
+        let cube = Element::new(ElementKind::Cube, Facing::East);
+        let cubes = CubeType::ALL.map(|cube_type| Element {
+            cube: cube_type,
+            ..cube
+        });
+        let elements = ElementKind::ALL.map(|kind| Element::new(kind, Facing::East));
+        let elements = elements.into_iter().chain(cubes);
+        let mut models: Vec<_> = elements
+            .flat_map(|element| lti_vmf::look(&level, face, element).models)
+            .collect();
         models.push(lti_vmf::sign_frame(&place));
         models.extend(lti_vmf::CHAMBER_SIGNS.map(|path| Model {
             path,

@@ -1,7 +1,7 @@
 //! Turns the errors of the other crates into translated texts.
 
 use lti_compile::{CompileError, Diagnostic, InstallError, RunnerError, Tool};
-use lti_level::{ElementKind, Problem, ProjectError};
+use lti_level::{CubeType, ElementKind, Problem, ProjectError};
 
 use crate::play::Failure;
 use crate::texts::Texts;
@@ -36,7 +36,6 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::FloorButton => "element-floor-button",
         ElementKind::PedestalButton => "element-pedestal-button",
         ElementKind::Cube => "element-cube",
-        ElementKind::CompanionCube => "element-companion-cube",
         ElementKind::CubeDropper => "element-cube-dropper",
         ElementKind::BlueGunPedestal => "element-blue-gun-pedestal",
         ElementKind::FullGunPedestal => "element-full-gun-pedestal",
@@ -48,7 +47,7 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::OrangePortal => "element-orange-portal",
         ElementKind::Platform => "element-platform",
         ElementKind::Lift => "element-lift",
-        ElementKind::Panel => "element-panel",
+        ElementKind::Panel | ElementKind::Pillar => "element-panel",
         ElementKind::Goo => "element-goo",
         ElementKind::Incinerator => "element-incinerator",
         ElementKind::Turret => "element-turret",
@@ -72,9 +71,12 @@ pub const fn start(kind: ElementKind) -> &'static str {
         | ElementKind::Incinerator
         | ElementKind::BluePortal
         | ElementKind::OrangePortal => "start-open",
-        ElementKind::Stairs | ElementKind::Lift | ElementKind::Panel | ElementKind::AngledPanel => {
-            "start-out"
-        }
+        ElementKind::Stairs
+        | ElementKind::Lift
+        | ElementKind::Panel
+        | ElementKind::Pillar
+        | ElementKind::AngledPanel => "start-out",
+        ElementKind::CubeDropper => "dropper-drops",
         _ => "start-on",
     }
 }
@@ -93,7 +95,7 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::BluePortal | ElementKind::OrangePortal => "fit-portal",
         ElementKind::Platform => "fit-platform",
         ElementKind::Lift => "fit-lift",
-        ElementKind::Panel => "fit-panel",
+        ElementKind::Panel | ElementKind::Pillar => "fit-panel",
         ElementKind::AngledPanel | ElementKind::Ramp => "fit-angled-panel",
         ElementKind::Goo => "fit-goo",
         ElementKind::Incinerator => "fit-incinerator",
@@ -102,6 +104,15 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::ObservationRoom => "fit-observation-room",
         ElementKind::WhiteLight | ElementKind::OrangeLight => "fit-light-hole",
         _ => "fit-floor",
+    }
+}
+
+/// Message with the name of a type of cube.
+pub const fn cube(cube: CubeType) -> &'static str {
+    match cube {
+        CubeType::Storage => "cube-storage",
+        CubeType::Companion => "cube-companion",
+        CubeType::Sphere => "cube-sphere",
     }
 }
 

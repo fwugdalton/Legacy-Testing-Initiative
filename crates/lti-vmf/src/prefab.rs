@@ -23,7 +23,7 @@ use lti_level::{
 };
 
 use crate::brush::Brush;
-use crate::export::{Ids, entity, prism, side_node, side_points, solid, soundscape};
+use crate::export::{Ids, entity, prism, prism_with, side_node, side_points, solid, soundscape};
 use crate::keyvalues::Node;
 use crate::lights::{DIGITS, Sign, changing, first_frames};
 use crate::material::{self, Covers};
@@ -145,6 +145,12 @@ const FURNITURE: [(&str, [i32; 3], i32); 5] = [
     ("models/props_bts/bts_chair_static.mdl", [40, 94, 20], 165),
 ];
 
+/// How far the middle of the lamp of a large observation room is from its window.
+const LAMP_PLACE: i32 = 104;
+
+/// Radius of the hole of that lamp.
+const LAMP_HOLE: i32 = 48;
+
 /// Light of an observation room that shines through its window, for each size: how
 /// bright it is without and with HDR, its pitch and its cone.
 const WINDOW_LIGHTS: [(i32, i32, i32, i32); 3] = [
@@ -234,7 +240,8 @@ pub struct Panel {
     pub corners: Vec<[i32; 3]>,
     /// Direction it faces.
     pub side: Side,
-    /// What covers it, one of [`material::SURFACE_MATERIALS`].
+    /// What covers it, one of [`material::SURFACE_MATERIALS`] or
+    /// [`material::EXTRA_MATERIALS`].
     pub material: &'static str,
 }
 
@@ -1303,8 +1310,14 @@ impl Builder<'_> {
         // other one.
         let (left, right) = (middle + half.max(60), middle - half.max(60));
         let (low, high, top, back) = (4, 124, 188, 240);
-        let hole = [[0, middle - half, low], [neck, middle + half, high]];
-        self.dig_way(hole[0], hole[1]);
+        let is_large = element.height > 1;
+        // The glass of the largest one takes the whole height of the room.
+        let (sill, lintel) = if is_large {
+            (low - 2, high + 2)
+        } else {
+            (low, high)
+        };
+        self.dig_way([0, middle - half, sill], [neck, middle + half, lintel]);
         self.dig_way([neck, right, low], [back, left, top]);
         let mut lining = vec![(
             [neck, right, low],
@@ -1320,28 +1333,82 @@ impl Builder<'_> {
             ]);
         }
         let [_, upper] = material::ROOM_WALLS;
-        lining.push(([neck, right, top - 1], [back, left, top], upper));
+        if is_large {
+            // Around the hole of the lamp.
+            let [[x0, y0], [x1, y1]] =
+                [-1, 1].map(|end| [LAMP_PLACE + end * LAMP_HOLE, middle + end * LAMP_HOLE]);
+            lining.extend([
+                ([neck, right, top - 1], [x0, left, top], upper),
+                ([x1, right, top - 1], [back, left, top], upper),
+                ([x0, right, top - 1], [x1, y0, top], upper),
+                ([x0, y1, top - 1], [x1, left, top], upper),
+            ]);
+            self.ceiling_lamp([LAMP_PLACE, middle, top - 1]);
+        } else {
+            lining.push(([neck, right, top - 1], [back, left, top], upper));
+        }
 
         // The frame goes through the wall, and thin bars cross the glass.
         let [near, far] = [middle - half, middle + half];
-        let (inner, below, above) = (2, low + 2, high - 2);
+        let (inner, below, above) = (if is_large { 12 } else { 2 }, sill + 2, lintel - 2);
         let mut bars = vec![
-            ([0, near, low], [neck, far, below]),
-            ([0, near, above], [neck, far, high]),
+            ([0, near, sill], [neck, far, below]),
+            ([0, near, above], [neck, far, lintel]),
             ([0, near, below], [neck, near + inner, above]),
             ([0, far - inner, below], [neck, far, above]),
         ];
         let (near, far) = (near + inner, far - inner);
-        if element.height > 1 {
-            let bar = |y: i32| ([1, y - 1, below], [3, y + 1, above]);
-            bars.extend([-81, 0, 81].map(|y| bar(middle + y)));
+        // Where the glass is, and the pieces the bars leave of it.
+        let glass_at = if is_large { 0 } else { 2 };
+        let mut panes = Vec::new();
+        if is_large {
+            // It also covers the edges of the wall.
+            bars.extend([
+                ([-1, near, 0], [0, far, below]),
+                ([-1, near, above], [0, far, BLOCK_SIZE]),
+            ]);
+            let mut from = near;
+            for y in [-81, 0, 81].map(|y| middle + y) {
+                bars.push(([-1, y - 1, below], [2, y + 1, above]));
+                panes.push(([0, from, below], [1, y - 1, above]));
+                from = y + 1;
+            }
+            panes.push(([0, from, below], [1, far, above]));
         } else {
-            bars.extend([48, 74, 100].map(|z| ([1, near, z], [3, far, z + 2])));
+            let mut from = below;
+            for z in [48, 74, 100] {
+                bars.push(([2, near, z], [3, far, z + 2]));
+                panes.push(([2, near, from], [3, far, z]));
+                from = z + 2;
+            }
+            panes.push(([2, near, from], [3, far, above]));
         }
-        let glass = ([3, near, below], [4, far, above]);
+        let glass = self.area([glass_at, near, below], [glass_at + 1, far, above]);
         let areas = bars.iter().map(|(a, b)| self.area(*a, *b)).collect();
         self.parts.look.bars = areas;
-        self.parts.look.glass = Some(self.area(glass.0, glass.1));
+        self.parts.look.glass = Some(glass);
+
+        if is_large {
+            let sides = [[near - 16, near], [far, far + 16]].map(|[right, left]| {
+                let [min, max] = self.area([-1, right, 0], [0, left, BLOCK_SIZE]);
+                let place = self.area([0, right, 0], [0, left, BLOCK_SIZE]);
+                self.parts.look.signs.push(Sign {
+                    place: Light {
+                        side: self.side,
+                        min: place[0],
+                        max: place[1],
+                        axis: None,
+                    },
+                    depth: 1,
+                    material: material::BOLTED_FRAME,
+                    frame: 0,
+                });
+                let mut plate = Brush::plain(min, max, material::WINDOW_FRAME);
+                plate.sides[self.side.opposite() as usize] = material::BOLTED_FRAME;
+                solid(&plate, self.ids)
+            });
+            self.detail(sides.to_vec());
+        }
 
         let bars = bars.into_iter();
         let bars = bars.map(|(a, b)| (a, b, material::WINDOW_FRAME));
@@ -1351,13 +1418,18 @@ impl Builder<'_> {
         });
         let solids = solids.collect();
         self.detail(solids);
-        let node = self
-            .volume("func_brush", material::GLASS, glass.into())
-            .with("spawnflags", 2);
+        let panes: Vec<_> = panes
+            .into_iter()
+            .map(|(a, b)| self.shining(self.area(a, b), self.side, material::WINDOW_GLASS))
+            .collect();
+        let middle_of_glass = [0, 1, 2].map(|axis| i32::midpoint(glass[0][axis], glass[1][axis]));
+        let node = entity("func_brush", middle_of_glass, self.ids)
+            .with("spawnflags", 2)
+            .with_children(panes);
         self.add(node);
 
         let moved = neck - 16;
-        let sides: &[i32] = if element.height > 1 { &[1, -1] } else { &[1] };
+        let sides: &[i32] = if is_large { &[1, -1] } else { &[1] };
         for side in sides {
             // Along each of the side walls of a large room.
             let wall = if *side > 0 { left } else { right };
@@ -1396,7 +1468,7 @@ impl Builder<'_> {
             [neck / 2, middle, 64],
             material::covers(Surface::Portal),
         );
-        let (start, end) = if element.height > 1 {
+        let (start, end) = if is_large {
             (middle - BLOCK_SIZE, middle + BLOCK_SIZE)
         } else {
             (-BLOCK_SIZE / 2, BLOCK_SIZE / 2)
@@ -1408,6 +1480,119 @@ impl Builder<'_> {
             ([0, middle + half, low], [0, end, high]),
         ];
         self.show_inside(&wall, [-64, middle, 64], material::covers(self.wall));
+    }
+
+    /// Large lamp on the ceiling of an observation room, as in `testchmb_a_02`: a panel with a
+    /// round hole that goes up through the ceiling. `x`, `y` and `z` are the middle of the
+    /// ceiling.
+    fn ceiling_lamp(&mut self, [x, y, z]: [i32; 3]) {
+        const R: i32 = LAMP_HOLE;
+        // Halves of the panel, and how far its sides that lean go on.
+        const FLAT: i32 = 64;
+        const LEAN: i32 = 16;
+        // The first corners of a circle with 24 sides, up to an eighth of it.
+        const EIGHTH: [[i32; 2]; 4] = [[0, 48], [12, 46], [24, 42], [34, 34]];
+        let (bottom, end) = (z - 8, z + 40);
+        self.dig_way([x - R, y - R, z + 1], [x + R, y + R, end + 1]);
+
+        // The picture has its circle in the middle.
+        let [center_x, center_y, _] = self.at([x, y, 0]);
+        let round = [256 - 4 * center_x, 256 + 4 * center_y].map(|shift| shift.rem_euclid(512));
+        let brightest = 4 * self.at([x, y, end])[2];
+        let cover = |index| match index {
+            0 => (material::LAMP_PANEL, round),
+            2 => (material::LAMP_SHADE, [0, brightest.rem_euclid(256)]),
+            _ => (material::NODRAW, [0; 2]),
+        };
+        let edge = |index| match index {
+            0 => (material::LAMP_PANEL, round),
+            1 => (material::NODRAW, [0; 2]),
+            _ => (material::LAMP_EDGE, [0; 2]),
+        };
+        let mut solids = Vec::new();
+        let mut add = |outline: &[[i32; 2]], top: i32, cover: &dyn Fn(usize) -> _| {
+            let [front, back] = [bottom, top].map(|z| {
+                let corners = outline.iter().map(|[dx, dy]| self.at([x + dx, y + dy, z]));
+                corners.collect::<Vec<_>>()
+            });
+            solids.push(prism_with([&front, &back], cover, self.ids));
+        };
+        // From the circle to the square around it. The outline starts at the circle.
+        for (flip_x, flip_y) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            for turned in [false, true] {
+                let place = |[a, b]: [i32; 2]| {
+                    let [a, b] = if turned { [b, a] } else { [a, b] };
+                    [a * flip_x, b * flip_y]
+                };
+                for pair in EIGHTH.windows(2) {
+                    let mut outline = vec![pair[0], pair[1], [pair[1][0], R], [pair[0][0], R]];
+                    // The circle touches the square there.
+                    if pair[0][1] == R {
+                        outline.pop();
+                    }
+                    add(
+                        &outline.into_iter().map(place).collect::<Vec<_>>(),
+                        end,
+                        &cover,
+                    );
+                }
+            }
+            let [_, _, _, [corner, _]] = EIGHTH;
+            let square = [[corner, corner], [corner, R], [R, R], [R, corner]];
+            let square = square.map(|[a, b]| [a * flip_x, b * flip_y]);
+            add(&square, end, &|index| match index {
+                0 => (material::LAMP_PANEL, round),
+                _ => (material::NODRAW, [0; 2]),
+            });
+        }
+        // The rest of the panel.
+        for [x0, y0, x1, y1] in [
+            [-FLAT, R, FLAT, FLAT],
+            [-FLAT, -FLAT, FLAT, -R],
+            [-FLAT, -R, -R, R],
+            [R, -R, FLAT, R],
+        ] {
+            add(&[[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z, &edge);
+        }
+        for way in [-1, 1] {
+            let ends = [-FLAT, FLAT].map(|dx| {
+                [[FLAT, bottom], [FLAT, z], [FLAT + LEAN, z]]
+                    .map(|[dy, z]| self.at([x + dx, y + way * dy, z]))
+            });
+            let materials = [material::LAMP_EDGE; 3];
+            solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+        }
+        let lamp = self.area([x - R, y - R, end], [x + R, y + R, end + 1]);
+        solids.push(self.shining(lamp, Side::Up, material::COOL_LAMP));
+        self.detail(solids);
+
+        // Outside the game, the hole is only a white circle.
+        let circle = |quarter: usize| {
+            let first = EIGHTH.into_iter();
+            let second = EIGHTH.into_iter().rev().skip(1).map(|[a, b]| [b, a]);
+            let points: Vec<_> = first.chain(second).take(6).collect();
+            points.into_iter().map(move |[a, b]| match quarter {
+                0 => [a, b],
+                1 => [b, -a],
+                2 => [-a, -b],
+                _ => [-b, a],
+            })
+        };
+        let circle: Vec<_> = (0..4).flat_map(circle).collect();
+        let wide = FLAT + LEAN;
+        let square = [[-FLAT, -wide], [FLAT, -wide], [FLAT, wide], [-FLAT, wide]];
+        for (outline, z, material) in [
+            (&square[..], bottom, material::LAMP_EDGE),
+            (&circle[..], bottom - 1, material::COOL_LAMP),
+        ] {
+            let corners = outline.iter().map(|[dx, dy]| self.at([x + dx, y + dy, z]));
+            let corners = corners.collect();
+            self.parts.look.panels.push(Panel {
+                corners,
+                side: Side::Down,
+                material,
+            });
+        }
     }
 
     /// Square hole in the middle of the face, which fits the squares around it, with a lamp
@@ -3388,7 +3573,8 @@ mod tests {
                 level.set_element(face, Some(room));
                 let (taken, _) = room.footprint(face);
                 let holes = build(&level, &mut Ids::default()).holes;
-                assert_eq!(holes.len(), 2);
+                // The lamp of the largest one goes through the ceiling.
+                assert_eq!(holes.len(), if height > 1 { 3 } else { 2 });
                 let corners = holes.iter().flat_map(|([min, max], _)| [*min, *max]);
                 for point in corners.flat_map(|[x, y, z]| [[x - 3, y - 3, z], [x + 3, y + 3, z]]) {
                     // Only the way to the window may leave them.

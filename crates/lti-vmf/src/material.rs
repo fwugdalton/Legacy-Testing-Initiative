@@ -49,6 +49,32 @@ pub const PANE_FRAME: &str = "PLASTIC/PLASTICWALL001A";
 /// Frame of the windows of the observation rooms.
 pub const WINDOW_FRAME: &str = "PLASTIC/PLASTICWALL004A";
 
+/// Height of the picture of [`WINDOW_FRAME`], in pixels.
+pub const FRAME_HEIGHT: i32 = 16;
+
+/// Bolted sides of the largest of those windows, 16 by 128 units.
+pub const BOLTED_FRAME: &str = "PLASTIC/PLASTICWALL003A";
+
+/// Ribbed glass of those windows. What is behind looks bent.
+pub const WINDOW_GLASS: &str = "GLASS/GLASSWINDOW_REFRACT01";
+
+/// Large lamp on the ceiling of the largest observation rooms. This is around its hole, whose
+/// edge is in the picture too.
+pub const LAMP_PANEL: &str = "PLASTIC/PLASTIC_LIGHT002A";
+
+/// Outside of that lamp.
+pub const LAMP_EDGE: &str = "PLASTIC/PLASTICWALL002A";
+
+/// Inside of the hole of that lamp, brighter at the top.
+pub const LAMP_SHADE: &str = "PLASTIC/PLASTIC_LIGHT002C";
+
+/// Bottom of the hole of that lamp. The tools make it shine a little.
+pub const COOL_LAMP: &str = "LIGHTS/WHITE009";
+
+/// Materials that elements have besides [`SURFACE_MATERIALS`] when they are shown outside the
+/// game.
+pub const EXTRA_MATERIALS: [&str; 2] = [LAMP_EDGE, COOL_LAMP];
+
 /// Walls of the observation rooms, up to the height of a block and above it.
 pub const ROOM_WALLS: [&str; 2] = [
     "CONCRETE/OBSERVATIONWALL_001B",

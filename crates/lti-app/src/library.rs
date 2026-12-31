@@ -25,12 +25,19 @@ pub struct Library {
     signs: HashMap<(&'static str, usize), u32>,
 }
 
+/// What the faces and the flat pieces of the elements have, in the order of the images.
+fn surface_materials() -> impl Iterator<Item = &'static str> {
+    let surfaces = lti_vmf::SURFACE_MATERIALS.into_iter();
+    let surfaces = surfaces.map(|(_, material)| material);
+    surfaces.chain(lti_vmf::EXTRA_MATERIALS)
+}
+
 impl Library {
     /// Reads what the faces and the elements need.
     pub fn read(install: &PortalInstall) -> Result<Self, AssetError> {
         let files = GameFiles::open(install.root())?;
         let mut images = Vec::new();
-        for (_, material) in lti_vmf::SURFACE_MATERIALS {
+        for material in surface_materials() {
             images.push(files.texture(material)?);
         }
         // Any face will do, because only the names of what is on it matter here.
@@ -39,7 +46,7 @@ impl Library {
             side: Side::Down,
         };
         let mut signs = HashMap::new();
-        let still = [lti_vmf::SIGN].into_iter();
+        let still = [lti_vmf::SIGN, lti_vmf::BOLTED_FRAME].into_iter();
         let still = still.chain(lti_vmf::ICONS.map(|(_, material, _)| material));
         let still = still.map(|material| (material, 0));
         let clock = Element::new(ElementKind::Countdown, Facing::East);
@@ -111,10 +118,9 @@ impl Library {
         let mut vertices = Vec::new();
         let look = lti_vmf::look(level, face, element);
         for panel in look.panels {
-            let materials = lti_vmf::SURFACE_MATERIALS.iter();
-            let index = materials
+            let index = surface_materials()
                 .zip(0..)
-                .find(|((_, name), _)| *name == panel.material);
+                .find(|(name, _)| *name == panel.material);
             let index = index.map_or(0, |(_, index)| index);
             vertices.extend(lti_render::panel(&panel.corners, panel.side, index));
         }

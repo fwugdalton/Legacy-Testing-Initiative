@@ -239,20 +239,30 @@ pub fn solid(brush: &Brush, ids: &mut Ids) -> Node {
 /// The ends are convex and list their corners in the same order. The sides
 /// between them have the last material.
 pub fn prism(ends: [&[[i32; 3]]; 2], materials: [&'static str; 3], ids: &mut Ids) -> Node {
+    prism_with(ends, |index| (materials[index.min(2)], [0; 2]), ids)
+}
+
+/// The same, with a material for each side and how far its texture is moved, in pixels. They
+/// are the front, the back, and the ones between them in the order of the corners.
+pub fn prism_with(
+    ends: [&[[i32; 3]]; 2],
+    cover: impl Fn(usize) -> (&'static str, [i32; 2]),
+    ids: &mut Ids,
+) -> Node {
     let id = ids.next();
     let [front, back] = ends;
     let mut planes = vec![
-        ([front[0], front[1], front[2]], materials[0]),
-        ([back[0], back[1], back[2]], materials[1]),
+        ([front[0], front[1], front[2]], cover(0)),
+        ([back[0], back[1], back[2]], cover(1)),
     ];
     for (index, corner) in front.iter().enumerate() {
         let next = front[(index + 1) % front.len()];
-        planes.push(([*corner, next, back[index]], materials[2]));
+        planes.push(([*corner, next, back[index]], cover(index + 2)));
     }
     let corners = front.iter().chain(back);
     let count = (front.len() + back.len()) as i32;
     let sum = [0, 1, 2].map(|axis| corners.clone().map(|corner| corner[axis]).sum::<i32>());
-    let sides = planes.into_iter().map(|([a, b, c], material)| {
+    let sides = planes.into_iter().map(|([a, b, c], (material, shift))| {
         // Which way the points turn depends on where the solid is.
         let normal = normal([a, b, c]);
         let inwards: i32 = (0..3)
@@ -266,7 +276,7 @@ pub fn prism(ends: [&[[i32; 3]]; 2], materials: [&'static str; 3], ids: &mut Ids
                 (0..3).map(|axis| side.normal()[axis] * normal[axis]).sum()
             })
             .unwrap_or(Side::Up);
-        side_node(points, side, material, ids)
+        shifted_side(points, side, material, shift, ids)
     });
     let sides: Vec<_> = sides.collect();
     Node::new("solid").with("id", id).with_children(sides)
@@ -286,29 +296,62 @@ fn normal([a, b, c]: [[i32; 3]; 3]) -> [i32; 3] {
 
 /// Writes one side of a solid. `side` chooses the direction of the texture.
 pub fn side_node(points: [[i32; 3]; 3], side: Side, material: &'static str, ids: &mut Ids) -> Node {
+    shifted_side(points, side, material, [0; 2], ids)
+}
+
+/// The same, with the texture moved by some pixels.
+fn shifted_side(
+    points: [[i32; 3]; 3],
+    side: Side,
+    material: &'static str,
+    [u, mut v]: [i32; 2],
+    ids: &mut Ids,
+) -> Node {
     let (u_axis, v_axis) = match side {
         Side::Up | Side::Down => ("1 0 0", "0 -1 0"),
         Side::East | Side::West => ("0 1 0", "0 0 -1"),
         Side::North | Side::South => ("1 0 0", "0 0 -1"),
     };
-    // The stripes go along the edge, so the height of the texture has to cross it.
-    let u = usize::from(matches!(side, Side::East | Side::West));
-    let [least, most] =
-        [i32::min, i32::max].map(|pick| pick(pick(points[0][u], points[1][u]), points[2][u]));
-    let is_across = material == material::HAZARD && most - least == material::HAZARD_HEIGHT;
+    let [along, down] = match side {
+        Side::Up | Side::Down => [0, 1],
+        Side::East | Side::West => [1, 2],
+        Side::North | Side::South => [0, 2],
+    };
+    let [wide, high] = [along, down].map(|axis| {
+        let [a, b, c] = points.map(|point| point[axis]);
+        [a.min(b).min(c), a.max(b).max(c)]
+    });
+    let [width, height] = [wide, high].map(|[least, most]| most - least);
+    let scale = material::TEXTURE_SCALE;
+    let mut v_scale = scale.to_owned();
+    // The stripes and the bars go along the edge, so the height of the texture has to cross it.
+    let is_bar = material == material::WINDOW_FRAME;
+    let is_across = material == material::HAZARD && width == material::HAZARD_HEIGHT
+        || is_bar && width < height;
     let (u_axis, v_axis) = if is_across {
         (v_axis, u_axis)
     } else {
         (u_axis, v_axis)
     };
+    // The picture of a bar has edges, so all of it has to fit in the thin ones. The others
+    // have the size of the original maps.
+    let thickness = width.min(height);
+    if is_bar {
+        let pixels = match thickness {
+            1..=4 => material::FRAME_HEIGHT / thickness,
+            _ => 2,
+        };
+        v = if is_across { -wide[0] } else { high[1] } * pixels;
+        v = v.rem_euclid(material::FRAME_HEIGHT);
+        v_scale = (1.0 / f64::from(pixels)).to_string();
+    }
     let plane = points.map(|[x, y, z]| format!("({x} {y} {z})")).join(" ");
-    let scale = material::TEXTURE_SCALE;
     Node::new("side")
         .with("id", ids.next())
         .with("plane", plane)
         .with("material", material)
-        .with("uaxis", format_args!("[{u_axis} 0] {scale}"))
-        .with("vaxis", format_args!("[{v_axis} 0] {scale}"))
+        .with("uaxis", format_args!("[{u_axis} {u}] {scale}"))
+        .with("vaxis", format_args!("[{v_axis} {v}] {v_scale}"))
         .with("rotation", 0)
         .with("lightmapscale", 16)
         .with("smoothing_groups", 0)

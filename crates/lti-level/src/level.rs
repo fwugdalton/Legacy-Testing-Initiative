@@ -19,6 +19,17 @@ pub enum Surface {
     NoPortal,
 }
 
+impl Surface {
+    /// The other surface.
+    #[must_use]
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::Portal => Self::NoPortal,
+            Self::NoPortal => Self::Portal,
+        }
+    }
+}
+
 /// How large the squares of a metal wall are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Squares {

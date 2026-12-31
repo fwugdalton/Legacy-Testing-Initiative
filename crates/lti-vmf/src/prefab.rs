@@ -221,17 +221,27 @@ const ICON_SIZE: i32 = 13;
 /// two blocks away from the elevator, at the end of a lower part.
 const LOBBY: [[i32; 3]; 2] = [[64, -64, 0], [288, 64, 240]];
 
-/// Half of the outline of a pillar, which has eight sides.
-const PILLAR: [[i32; 2]; 8] = [
-    [6, 2],
-    [2, 6],
-    [-2, 6],
-    [-6, 2],
-    [-6, -2],
-    [-2, -6],
-    [2, -6],
-    [6, -2],
-];
+/// Radius of the sections of a piston: the one that carries something, the one that goes half
+/// as far, and the one that does not move.
+const PISTON: [i32; 3] = [12, 16, 20];
+
+/// Height of the rings between them.
+const COLLAR: i32 = 8;
+
+/// Outline of the round parts of machines, with the twelve sides of the original pistons.
+fn round(radius: i32) -> [[i32; 2]; 12] {
+    let (less, more) = (radius / 2, radius * 7 / 8);
+    let quarter = [[0, radius], [less, more], [more, less]];
+    std::array::from_fn(|index| {
+        let [x, y] = quarter[index % 3];
+        match index / 3 {
+            0 => [x, y],
+            1 => [y, -x],
+            2 => [-x, -y],
+            _ => [-y, x],
+        }
+    })
+}
 
 /// A flat piece of wall that is part of an element.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -949,7 +959,7 @@ impl Builder<'_> {
             self.obey(buttons, &["step*"], ["Close", "Open"]);
         } else if let ElementKind::Panel | ElementKind::Pillar = element.kind {
             self.obey(buttons, &["panel"], ["Close", "Open"]);
-        } else if element.kind == ElementKind::AngledPanel {
+        } else if let ElementKind::AngledPanel | ElementKind::FlipPanel = element.kind {
             self.obey(buttons, &["panel"], ["Open", "Close"]);
         } else if element.kind.is_portal() {
             self.obey_portal(buttons);
@@ -1022,6 +1032,9 @@ impl Builder<'_> {
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
             ElementKind::HoledConcrete => self.holed_wall(Surface::Portal),
             ElementKind::HoledMetal => self.holed_wall(Surface::NoPortal),
+            ElementKind::FlipPanel => self.flip_panel(),
+            ElementKind::DiagonalConcrete => self.diagonal_wall(element.height, Surface::Portal),
+            ElementKind::DiagonalMetal => self.diagonal_wall(element.height, Surface::NoPortal),
             ElementKind::AngledPanel => self.angled_panel(element.slope()),
             ElementKind::Ramp => self.ramp(element.slope()),
             ElementKind::Countdown => self.countdown(element),
@@ -2875,7 +2888,6 @@ impl Builder<'_> {
     /// The distances are the ones to the face. `light` is how strong it is, without
     /// and with HDR.
     fn pit(&mut self, top: i32, lamp: i32, light: [i32; 2]) {
-        let [pillar, _] = PIT_DEPTHS;
         // What is around the pit holds the element when it is in.
         let half = BLOCK_SIZE / 2 - 4;
         let [a, b] = self.block(-lamp, top, half);
@@ -2884,10 +2896,6 @@ impl Builder<'_> {
             (self.block(-16, -15, half), material::GRATE),
             (self.block(-lamp, 1 - lamp, half), material::ORANGE_LAMP),
         ];
-        if lamp > pillar {
-            // Fixed pillar where the one that moves hides.
-            pieces.push((self.block(-lamp, -pillar, 20), material::PIT_GLOW));
-        }
         for (low, high, material) in [
             (-16, top, material::PIT_FRAME),
             (-lamp, -16, material::PIT_GLOW),
@@ -2914,6 +2922,95 @@ impl Builder<'_> {
         self.add(orange(node, light));
     }
 
+    /// Round part between two distances from the face, around a point of it. It has a radius
+    /// at each end.
+    fn tube(
+        &mut self,
+        [a, b]: [i32; 2],
+        ends: [i32; 2],
+        radii: [i32; 2],
+        material: &'static str,
+    ) -> Node {
+        let [back, front] = [0, 1]
+            .map(|end| round(radii[end]).map(|[x, y]| self.at(self.off(ends[end], a + x, b + y))));
+        // The picture of the ones that glow ends where they do.
+        let shift = if material == material::PISTON_GLOW {
+            [0, front[0][2] * 4]
+        } else {
+            [0; 2]
+        };
+        let cover = |index| match index {
+            0 | 1 => (material::NODRAW, [0; 2]),
+            _ => (material, shift),
+        };
+        prism_with([&back, &front], cover, self.ids)
+    }
+
+    /// Piston as in the original maps, under something that goes `travel` units out of the
+    /// wall and is at the distance `top` when it is out. Returns the section that moves with
+    /// it, and what the door that moves it at that speed has to tell the section in the middle.
+    /// Makes the others: the one that stays in the wall is between the distances `base`.
+    fn piston(
+        &mut self,
+        top: i32,
+        travel: i32,
+        base: [i32; 2],
+        metal: &'static str,
+        speed: i32,
+    ) -> (Vec<Node>, [(&'static str, String); 2]) {
+        let [thin, middle, wide] = PISTON;
+        let piston = material::PISTON;
+        let collar = material::COLLAR;
+        let [bottom, end] = base;
+        let fixed = vec![
+            self.tube([0; 2], [bottom, end - COLLAR], [wide; 2], metal),
+            self.tube([0; 2], [end - COLLAR, end], [wide, middle], collar),
+        ];
+        self.detail(fixed);
+
+        // In, the rings are right on top of each other.
+        let reach = top - COLLAR - travel / 2;
+        let foot = end - COLLAR;
+        let stage = self.name("stage");
+        let solids = [
+            self.tube([0; 2], [foot, reach - COLLAR], [middle; 2], piston),
+            self.tube([0; 2], [reach - COLLAR, reach], [middle, thin], collar),
+        ];
+        let inwards = self.inwards();
+        let node = self
+            .point("func_door", self.off(reach, 0, 0))
+            .with("targetname", &stage)
+            .with("movedir", inwards)
+            .with("spawnflags", 1)
+            .with("lip", reach - foot - travel / 2)
+            // Half as far in the same time.
+            .with("speed", speed / 2)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with_children(solids);
+        self.add(node);
+
+        let moving = vec![
+            self.tube([0; 2], [reach - COLLAR, top - COLLAR], [thin; 2], piston),
+            self.tube([0; 2], [top - COLLAR, top], [thin, middle], collar),
+        ];
+        let orders = [("OnOpen", "Open"), ("OnClose", "Close")];
+        (
+            moving,
+            orders.map(|(event, input)| output(event, &stage, input, 0)),
+        )
+    }
+
+    /// Direction into the wall, for what moves.
+    fn inwards(&self) -> String {
+        let pitch = match self.side {
+            Side::Down => 90,
+            Side::Up => -90,
+            _ => 0,
+        };
+        self.angles([pitch, 0, 0])
+    }
+
     /// Platform on a piston, which rests on the floor and goes up some blocks.
     fn lift(&mut self, element: Element, reacts_to_weight: bool) {
         let [pit, lamp] = PIT_DEPTHS;
@@ -2922,12 +3019,20 @@ impl Builder<'_> {
         // higher floor.
         let [low, top] = [element.low, element.height].map(|end| i32::from(end) * BLOCK_SIZE);
         let base = top - 8;
-        // The pillar comes out of the wider one in the pit.
-        let pillar = self.area([-16, -16, -pit], [16, 16, base]);
+        // Nobody wants to wait that long for the high ones.
+        let speed = if top - low > 4 * BLOCK_SIZE { 40 } else { 20 };
+        let (mut solids, orders) = self.piston(
+            base,
+            top - low,
+            [-lamp, COLLAR - pit],
+            material::PISTON_GLOW,
+            speed,
+        );
+        // Where the part that moves ends.
+        let foot = base - 2 * COLLAR - (top - low) / 2;
         // The edges are hidden in the frame, which starts at 56.
         let glass = pane(self.area([-57, -57, top - 4], [57, 57, top]));
-        let solids = [Brush::plain(pillar[0], pillar[1], material::PILLAR), glass]
-            .map(|brush| solid(&brush, self.ids));
+        solids.push(solid(&glass, self.ids));
         let piston = self.name("piston");
         let node = self
             .point("func_door", [0, 0, top / 2])
@@ -2937,15 +3042,14 @@ impl Builder<'_> {
             // is the height of the whole thing without the lip.
             .with("movedir", "90 0 0")
             .with("spawnflags", 1)
-            .with("lip", low + pit - 1)
-            // Nobody wants to wait that long for the high ones.
-            .with("speed", if top - low > 4 * BLOCK_SIZE { 40 } else { 20 })
+            .with("lip", low - foot - 1)
+            .with("speed", speed)
             .with("wait", -1)
             .with("dmg", 0)
             .with("noise1", "apc_engine_start")
             .with("noise2", "apc_engine_stop")
             .with_children(solids);
-        self.add(node);
+        self.add(connect(node, orders));
         // The rails of the model are at the sides of the way out.
         let path = "models/props/lift_platform.mdl";
         let node = self
@@ -2994,32 +3098,31 @@ impl Builder<'_> {
         self.dig(a, b);
         // How far it goes into the solid blocks when it is out. As with the stairs,
         // the tools see it out.
-        let (root, brushes) = if element.kind == ElementKind::Pillar {
+        let speed = 50;
+        let mut orders = Vec::new();
+        let (root, solids) = if element.kind == ElementKind::Pillar {
             let root = 24;
             let [a, b] = self.block(-root, out, half);
             let [min, max] = self.area(a, b);
             self.show([min, max], front, [wall; 2]);
             let mut brush = Brush::plain(min, max, material::NODRAW);
             brush.sides = Side::ALL.map(|side| material::for_surface(wall, side));
-            (root, vec![brush])
+            (root, vec![solid(&brush, self.ids)])
         } else {
             let [root, _] = PIT_DEPTHS;
             self.dim_pit();
             let [a, b] = self.block(out - thick, out, half);
             let plate = self.area(a, b);
             self.show(plate, front, [wall, Surface::NoPortal]);
-            let [a, b] = self.block(-root, out - thick, 16);
-            let [min, max] = self.area(a, b);
-            let piston = Brush::plain(min, max, material::PILLAR);
-            (root, vec![slab(plate, front, wall), piston])
+            // The pit is not deep, so the part that stays in it is short.
+            let base = [-root, -root + 40];
+            let (mut solids, stage) =
+                self.piston(out - thick, out - low, base, material::PISTON, speed);
+            orders.extend(stage);
+            solids.push(solid(&slab(plate, front, wall), self.ids));
+            (root, solids)
         };
-        let solids: Vec<Node> = brushes.iter().map(|brush| solid(brush, self.ids)).collect();
-        let inwards = match self.side {
-            Side::Down => 90,
-            Side::Up => -90,
-            _ => 0,
-        };
-        let inwards = self.angles([inwards, 0, 0]);
+        let inwards = self.inwards();
         let name = self.name("panel");
         // As in the original maps, a hidden door that nothing touches moves the part
         // that people see and where portals go. The engine closes the portals on a
@@ -3033,13 +3136,13 @@ impl Builder<'_> {
             .with("movedir", inwards)
             .with("spawnflags", 1 + 4 + 8)
             .with("lip", low + root - thick)
-            .with("speed", 50)
+            .with("speed", speed)
             .with("wait", -1)
             .with("dmg", 0)
             .with("noise1", "apc_engine_start")
             .with("noise2", "apc_engine_stop");
-        let guards = self.guard();
-        self.add(connect(node, guards));
+        orders.extend(self.guard());
+        self.add(connect(node, orders));
         self.refuse_portals(self.block(out - thick, out + 4, 45));
         if element.kind == ElementKind::Pillar {
             // Its sides. The part next to the wall is too short for a portal, and some may
@@ -3158,12 +3261,17 @@ impl Builder<'_> {
             let mut solids = vec![solid(&slab(tread, Side::Up, Surface::Portal), self.ids)];
             // One pillar and two by turns, so that they are not all in a row.
             let pillars: &[i32] = if step % 2 == 0 { &[-32, 32] } else { &[0] };
+            // They come out of wider ones that do not move.
+            let (thin, wide, end) = (6, 8, -64);
+            let piston = material::PISTON;
+            let mut fixed = Vec::new();
             for y in pillars {
-                let ends = [-grate, bottom]
-                    .map(|z| PILLAR.map(|[dx, dy]| self.at([front + length / 2 + dx, y + dy, z])));
-                let materials = [material::NODRAW, material::NODRAW, material::PILLAR];
-                solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+                let at = [*y, front + length / 2];
+                solids.push(self.tube(at, [-grate, bottom], [thin; 2], piston));
+                fixed.push(self.tube(at, [-grate, end - COLLAR], [wide; 2], piston));
+                fixed.push(self.tube(at, [end - COLLAR, end], [wide, thin], material::COLLAR));
             }
+            self.detail(fixed);
             self.add(node.with_children(solids));
         }
     }
@@ -3661,6 +3769,95 @@ impl Builder<'_> {
         self.show_leaning(&turned, Surface::NoPortal);
     }
 
+    /// Panel that turns around its middle, level with the wall, and shows its other side.
+    fn flip_panel(&mut self) {
+        // Half of the panel and of its thickness. A thin edge of the wall stays around it.
+        const HALF: i32 = 59;
+        const THICK: i32 = 4;
+        let front = self.side.opposite();
+        let other = self.wall.opposite();
+        // As deep as it needs to turn.
+        let [a, b] = self.block(-72, 0, HALF + 1);
+        self.dig(a, b);
+        let axis = self.off(-THICK, 0, 0);
+        let is_along_x = matches!(self.side, Side::North | Side::South);
+        let name = self.name("panel");
+        // Moved by a hidden door, for the same reason as the other panels.
+        let core = self.block(1 - 2 * THICK, -1, 8);
+        let node = self
+            .volume("func_door_rotating", material::NODRAW, core)
+            .with("targetname", &name)
+            .with("spawnflags", 4 + 8 + if is_along_x { 64 } else { 128 })
+            .with("distance", 180)
+            .with("speed", 360)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("noise1", "apc_engine_start")
+            .with("noise2", "apc_engine_stop");
+        let guards = self.guard();
+        self.add(connect(node, guards));
+        self.refuse_portals(self.block(-2 * THICK - 4, 4, 45));
+        // The tools see both sides where they face the room, which is how the light has to
+        // be. The engine turns the second one around when the level starts.
+        let [a, b] = self.block(-THICK, 0, HALF);
+        let [min, max] = self.area(a, b);
+        let around = if is_along_x { "0 0 180" } else { "180 0 0" };
+        for (surface, angles) in [(self.wall, "0 0 0"), (other, around)] {
+            let mut brush = Brush::plain(min, max, material::PLATE);
+            brush.sides[front as usize] = material::for_surface(surface, front);
+            let plate = solid(&brush, self.ids);
+            let node = self
+                .point("func_brush", axis)
+                .with("parentname", &name)
+                .with("angles", angles)
+                .with("StartDisabled", 0)
+                .with("Solidity", 0)
+                .with("spawnflags", 2)
+                .with_children([plate]);
+            self.add(node);
+        }
+        // Outside the game, the other side is a small square in the middle.
+        for (out, half, surface) in [(2, HALF, self.wall), (4, 20, other)] {
+            let [a, b] = self.block(0, out, half);
+            let area = self.area(a, b);
+            self.show(area, front, [surface, Surface::NoPortal]);
+        }
+    }
+
+    /// Wall that cuts its blocks from corner to corner.
+    fn diagonal_wall(&mut self, height: u8, surface: Surface) {
+        let half = BLOCK_SIZE / 2;
+        // The solid corner is the one in the middle, see [`Element::corner`].
+        let corners = [[half, -half], [half, half], [-half, half]];
+        let ends =
+            [0, i32::from(height) * BLOCK_SIZE].map(|z| corners.map(|[x, y]| self.at([x, y, z])));
+        let left = self.towards([0, 1, 0]);
+        let cap = material::for_surface(surface, Side::Up);
+        let wall = material::for_surface(surface, left);
+        let materials = [material::NODRAW, cap, wall];
+        let piece = prism([&ends[0], &ends[1]], materials, self.ids);
+        self.detail(vec![piece]);
+
+        let [bottom, top] = ends;
+        let panels = &mut self.parts.look.panels;
+        panels.push(Panel {
+            corners: top.to_vec(),
+            side: Side::Up,
+            material: cap,
+        });
+        for (index, side) in [self.edge, left, self.edge.opposite()]
+            .into_iter()
+            .enumerate()
+        {
+            let next = (index + 1) % 3;
+            panels.push(Panel {
+                corners: vec![bottom[index], bottom[next], top[next], top[index]],
+                side,
+                material: wall,
+            });
+        }
+    }
+
     /// Wedge that goes up along the whole face.
     fn ramp(&mut self, degrees: u8) {
         let height = f64::from(degrees).to_radians().tan() * f64::from(BLOCK_SIZE);
@@ -3806,6 +4003,53 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn flip_panels_have_a_side_of_each_surface() {
+        let cell = Cell::new(1, 1, 1);
+        for (side, surface) in Side::ALL
+            .into_iter()
+            .flat_map(|side| [Surface::Portal, Surface::NoPortal].map(|s| (side, s)))
+        {
+            let mut level = Level::room("", [3, 3, 3]);
+            level.close_cell(cell.neighbor(side));
+            let face = Face { cell, side };
+            level.set_surface(face, surface);
+            let panel = Element::new(ElementKind::FlipPanel, Facing::East);
+            assert!(level.place(face, panel), "{side:?}");
+            let entities = build(&level, &mut Ids::default()).entities;
+            let sides = entities
+                .iter()
+                .filter(|node| node.has("classname", "func_brush"));
+            let covers = |surface| material::for_surface(surface, side.opposite());
+            for (node, surface) in sides.clone().zip([surface, surface.opposite()]) {
+                let mut text = String::new();
+                node.write(&mut text);
+                assert!(text.contains(covers(surface)), "{side:?}");
+                assert!(!text.contains(covers(surface.opposite())), "{side:?}");
+            }
+            assert_eq!(sides.count(), 2);
+        }
+    }
+
+    #[test]
+    fn diagonal_walls_fill_the_corner_they_say() {
+        let level = Level::room("", [1, 1, 1]);
+        let face = Face {
+            cell: Cell::new(0, 0, 0),
+            side: Side::Down,
+        };
+        for facing in [Facing::East, Facing::North, Facing::West, Facing::South] {
+            let wall = Element::new(ElementKind::DiagonalMetal, facing);
+            let look = look(&level, face, wall);
+            let [a, b] = wall.corner(face).map(Side::normal);
+            let corner = [0, 1].map(|axis| (1 + a[axis] + b[axis]) * BLOCK_SIZE / 2);
+            assert_eq!(
+                look.panels[0].corners[1],
+                [corner[0], corner[1], BLOCK_SIZE]
+            );
         }
     }
 

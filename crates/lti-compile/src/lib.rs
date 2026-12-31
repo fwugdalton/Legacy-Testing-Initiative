@@ -3,8 +3,9 @@
 //! The tools are never bundled: [`install`] finds them in the user's own Portal
 //! folder. [`runner`] knows how to start them on each operating system,
 //! [`pipeline`] runs them in order, and [`log`] turns their output into
-//! diagnostics. [`launch`] opens the game on the finished map.
+//! diagnostics. [`cubemaps`] adds the reflections, and [`launch`] opens the game on the finished map.
 
+pub mod cubemaps;
 pub mod install;
 pub mod launch;
 pub mod log;

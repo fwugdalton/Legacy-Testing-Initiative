@@ -1,4 +1,4 @@
-//! Runs the three compile tools in order.
+//! Runs the three compile tools in order, and then the game for the reflections.
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::install::{MapName, PortalInstall};
 use crate::log::{Diagnostic, Parser, progress_steps};
@@ -25,7 +25,7 @@ pub enum Profile {
     Final,
 }
 
-/// One of the Valve compile tools.
+/// One of the programs of Valve that build a map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     /// Builds the geometry.
@@ -34,19 +34,23 @@ pub enum Tool {
     Vvis,
     /// Computes the lighting.
     Vrad,
+    /// The game itself, which makes the reflections.
+    Cubemaps,
 }
 
 impl Tool {
     /// Every tool, in the order they must run.
-    pub const ALL: [Self; 3] = [Self::Vbsp, Self::Vvis, Self::Vrad];
+    pub const ALL: [Self; 4] = [Self::Vbsp, Self::Vvis, Self::Vrad, Self::Cubemaps];
 
-    /// Name of the program in the `bin` folder.
+    /// Name of the program, in the `bin` folder of the game or, for the game itself, in the
+    /// main one.
     #[must_use]
     pub const fn file_name(self) -> &'static str {
         match self {
             Self::Vbsp => "vbsp.exe",
             Self::Vvis => "vvis.exe",
             Self::Vrad => "vrad.exe",
+            Self::Cubemaps => "hl2.exe",
         }
     }
 
@@ -54,21 +58,40 @@ impl Tool {
     const fn input_extension(self) -> &'static str {
         match self {
             Self::Vbsp => "vmf",
-            Self::Vvis | Self::Vrad => "bsp",
+            Self::Vvis | Self::Vrad | Self::Cubemaps => "bsp",
         }
     }
 
     /// Options that depend on the profile.
-    const fn options(self, profile: Profile) -> &'static [&'static str] {
+    pub(crate) const fn options(self, profile: Profile) -> &'static [&'static str] {
         match (self, profile) {
             (Self::Vbsp, _) | (Self::Vvis, Profile::Final) => &[],
             (Self::Vvis, Profile::Fast) => &["-fast"],
             // Not `-fast`, which gives lights that turn on and off the brightness
             // of the other ones.
             (Self::Vrad, Profile::Fast) => &["-both", "-noextra"],
-            (Self::Vrad, Profile::Final) => {
-                &["-both", "-final", "-StaticPropLighting", "-StaticPropPolys"]
-            }
+            // `-noextra` here too: without it, the tool divides by zero at the edge of some
+            // faces, and the dark spot spreads to nearly the whole map.
+            (Self::Vrad, Profile::Final) => &[
+                "-both",
+                "-noextra",
+                "-final",
+                "-StaticPropLighting",
+                "-StaticPropPolys",
+            ],
+            // A small window that leaves the mouse alone and closes at the end.
+            (Self::Cubemaps, _) => &[
+                "-buildcubemaps",
+                "-novid",
+                "-nosound",
+                "-nomouse",
+                "-nojoy",
+                "-windowed",
+                "-w",
+                "640",
+                "-h",
+                "480",
+            ],
         }
     }
 }
@@ -142,6 +165,8 @@ pub struct Compiler<'a> {
     pub runner: &'a Runner,
     /// Speed or quality.
     pub profile: Profile,
+    /// Folder of the program, for what the game writes while it makes the reflections.
+    pub data: &'a Path,
 }
 
 /// A map that was compiled successfully.
@@ -215,6 +240,15 @@ impl Compiler<'_> {
         let mut warnings = Vec::new();
         for tool in Tool::ALL {
             on_event(Event::Started(tool));
+            if tool == Tool::Cubemaps {
+                // The map is good without them, too.
+                match self.reflect(&bsp, cancel) {
+                    Ok(None) => return Err(CompileError::Cancelled),
+                    Ok(Some(true)) => {}
+                    Ok(Some(false)) | Err(_) => warnings.push(Diagnostic::NoReflections),
+                }
+                continue;
+            }
             let (code, diagnostics) = self.run(tool, vmf, cancel, &mut on_event)?;
             let fatal = diagnostics.iter().any(Diagnostic::is_fatal);
             if code != Some(0) || fatal || !bsp.is_file() {
@@ -250,7 +284,7 @@ impl Compiler<'_> {
             );
         let mut parser = Parser::default();
         let mut silent = true;
-        let code = supervise(command, cancel, |output| match output {
+        let code = supervise(command, cancel, None, |output| match output {
             Output::Line(line) => {
                 silent = false;
                 parser.feed(&line);
@@ -273,19 +307,20 @@ impl Compiler<'_> {
 }
 
 /// Text received from a running program.
-enum Output<'a> {
+pub(crate) enum Output<'a> {
     /// A complete line, without the line break.
     Line(String),
     /// The line being printed, repeated from its start each time it grows.
     Partial(&'a str),
 }
 
-/// Runs a program until it ends or is cancelled.
+/// Runs a program until it ends, is cancelled or takes longer than `limit`.
 ///
 /// Returns `None` when cancelled, or the exit code wrapped in `Some`.
-fn supervise(
+pub(crate) fn supervise(
     mut command: Command,
     cancel: &Cancel,
+    limit: Option<Duration>,
     mut on_output: impl FnMut(Output),
 ) -> io::Result<Option<Option<i32>>> {
     command
@@ -296,6 +331,7 @@ fn supervise(
         .stderr(Stdio::null());
     isolate(&mut command);
     let mut child = command.spawn()?;
+    let start = Instant::now();
 
     // The pipe is read in another thread because reads cannot time out.
     let (sender, receiver) = mpsc::channel();
@@ -316,6 +352,11 @@ fn supervise(
             stop(&mut child);
             child.wait()?;
             return Ok(None);
+        }
+        if limit.is_some_and(|limit| start.elapsed() > limit) {
+            stop(&mut child);
+            child.wait()?;
+            return Ok(Some(None));
         }
         match receiver.recv_timeout(POLL_INTERVAL) {
             Ok(bytes) => {
@@ -394,7 +435,6 @@ fn stop(child: &mut Child) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     /// Prepares a shell script to stand in for a compile tool.
     fn shell(script: &str) -> Command {
@@ -409,6 +449,7 @@ mod tests {
         let code = supervise(
             shell("printf 'one\\r\\ntwo\\nlast'; exit 3"),
             &Cancel::default(),
+            None,
             |output| {
                 if let Output::Line(line) = output {
                     lines.push(line);
@@ -421,12 +462,19 @@ mod tests {
     }
 
     #[test]
+    fn stuck_programs_are_stopped() {
+        let limit = Some(Duration::from_millis(100));
+        let code = supervise(shell("sleep 30"), &Cancel::default(), limit, |_| ());
+        assert_eq!(code.unwrap(), Some(None));
+    }
+
+    #[test]
     fn cancelling_stops_the_children_too() {
         let cancel = Cancel::default();
         let started = Instant::now();
         let mut child_id = None;
         // The first shell waits for a second process, as a wrapper script would.
-        let result = supervise(shell("sleep 30 & echo $!; wait"), &cancel, |output| {
+        let result = supervise(shell("sleep 30 & echo $!; wait"), &cancel, None, |output| {
             if let Output::Line(line) = output {
                 child_id = Some(line);
                 cancel.cancel();

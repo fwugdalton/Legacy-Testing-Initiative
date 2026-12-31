@@ -51,7 +51,7 @@ cargo run --release -p lti-app
 | Ctrl + `R`, `Delete` | Turn or remove the selected elements |
 | `K`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
-| Drag the ends of the selected element | Change how far a lift or a pillar goes, how large glass, a grate or a wall with a hole is, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
+| Drag the ends of the selected element | Change how far a lift or a pillar goes, how large glass, a grate, a wall with a hole or a diagonal wall is, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
 | Drag the gray diamond of the selected element | Choose its place in the block |
 | Right click | Options of the element and its surface: how it starts, angle, time, style, type of cube or of field, visibility of its connections |
 | Drag the background, right button, `Q` `E` `R` `F` | Turn the camera |
@@ -78,16 +78,22 @@ gun.
 A cube comes from a dropper, which can drop the first one on its own, replace a cube that
 is destroyed, and drop another one when its buttons are pressed. Without the dropper, only
 the cube is there. A pillar or a panel comes out of any surface, and no portal opens on it
-while it moves.
+while it moves. A flip panel starts with the surface of its face and turns around to show the
+other one while its buttons are pressed. A diagonal wall cuts its blocks from corner to
+corner, and is of concrete or of metal.
 
 A chamber gets its light from observation rooms and light holes, so it needs at least
 one of them. The rooms light more. The other mouse button chooses between three sizes
 of window, and between white and orange light.
 
+At the end of a compilation, Portal opens for some seconds in a small window. It takes the
+pictures that metal and glass reflect, and closes on its own.
+
 `examples/elements.lti.json` is a chamber with one of each element,
 `examples/element-menu.lti.json` tries out the options of the right click,
 `examples/pillars-and-droppers.lti.json` has pillars, panels and droppers,
 `examples/glass-and-lying-portals.lti.json` has large panes and portals that lie on a wall,
+`examples/flip-panels.lti.json` has flip panels and diagonal walls,
 `examples/signage.lti.json` has connections with lines and with plates only, and
 `examples/connections.lti.json` has a door that needs four buttons and an exit
 that needs two. The other files there try out one element each, such as
@@ -114,7 +120,7 @@ the game folder untouched.
 | `lti-level` | Block grid, surfaces, elements, sculpting, undo, validation and project file |
 | `lti-vmf` | Converts a level into a VMF, with the entities of each element |
 | `lti-assets` | Reads textures and models from the game: VPK, VMT, VTF and MDL |
-| `lti-compile` | Finds and runs `vbsp`, `vvis` and `vrad`, reads their logs, opens the game |
+| `lti-compile` | Finds and runs `vbsp`, `vvis` and `vrad`, reads their logs, lets the game make the cubemaps, opens it |
 | `lti-render` | Camera, picking, meshes and WGSL shaders |
 | `lti-app` | The desktop editor. Texts are in `crates/lti-app/locales` |
 | `lti-cli` | The `lti` command |

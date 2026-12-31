@@ -440,6 +440,17 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         let half = (Vec3::ONE - normal(face).abs()) * 0.5;
         return [a.min(b) - half, a.max(b) + half];
     }
+    if element.kind == ElementKind::FlipPanel {
+        let away = normal(face).abs();
+        let half = (Vec3::ONE - away) * 0.46 + away * 0.03;
+        let middle = crate::center(face);
+        return [middle - half, middle + half];
+    }
+    if element.kind.is_diagonal() {
+        let base = corner(face.cell);
+        let height = f32::from(element.height);
+        return [base, base + Vec3::new(1.0, 1.0, height)];
+    }
     if element.kind.is_portal() {
         let (middle, right, up) = portal_shape(face, element);
         let half = right.abs() + up.abs() + normal(face).abs() * 0.02;
@@ -479,7 +490,10 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::WhiteLight
         | ElementKind::OrangeLight
         | ElementKind::HoledConcrete
-        | ElementKind::HoledMetal => Vec3::ZERO,
+        | ElementKind::HoledMetal
+        | ElementKind::FlipPanel
+        | ElementKind::DiagonalConcrete
+        | ElementKind::DiagonalMetal => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

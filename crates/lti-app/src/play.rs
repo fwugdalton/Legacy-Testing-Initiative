@@ -41,7 +41,7 @@ pub struct Request {
     pub map: MapName,
     /// Where Portal is.
     pub install: PortalInstall,
-    /// Folder for the Wine prefix.
+    /// Folder of the program, with the Wine prefix.
     pub data: PathBuf,
     /// Speed or quality.
     pub profile: Profile,
@@ -57,6 +57,7 @@ impl Request {
             install: &self.install,
             runner: &runner,
             profile: self.profile,
+            data: &self.data,
         }
         .compile_text(&self.vmf, &self.map, cancel, on_event)
         .map_err(Failure::Compile)?;
@@ -140,7 +141,7 @@ impl Job {
         }
     }
 
-    /// Fraction of the work already done. Each tool counts as one third.
+    /// Fraction of the work already done. Each tool counts the same.
     fn progress(&self) -> f32 {
         let Some((tool, step)) = self.current else {
             return 0.0;
@@ -171,6 +172,7 @@ impl Job {
                         Some((Tool::Vbsp, _)) => "build-vbsp",
                         Some((Tool::Vvis, _)) => "build-vvis",
                         Some((Tool::Vrad, _)) => "build-vrad",
+                        Some((Tool::Cubemaps, _)) => "build-cubemaps",
                     };
                     ui.label(texts.get(status));
                     ui.add(egui::ProgressBar::new(self.progress()).animate(true));

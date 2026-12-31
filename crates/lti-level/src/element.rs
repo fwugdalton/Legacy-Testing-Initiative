@@ -93,6 +93,13 @@ pub enum ElementKind {
     HoledConcrete,
     /// The same, but of metal, which does not accept portals.
     HoledMetal,
+    /// Panel level with its face that turns around and shows the other surface.
+    FlipPanel,
+    /// Half of a block, cut from corner to corner, up to some blocks high. The solid corner
+    /// is between the edge it looks at and the one to its left. It is of concrete.
+    DiagonalConcrete,
+    /// The same, but of metal, which does not accept portals.
+    DiagonalMetal,
 }
 
 /// Portal gun the player has at the start.
@@ -435,6 +442,13 @@ impl Element {
         })
     }
 
+    /// Edges of the face around the solid corner of a diagonal wall.
+    #[must_use]
+    pub fn corner(self, face: Face) -> [Side; 2] {
+        let facing = self.facing.turned_left();
+        [self.edge(face), Self { facing, ..self }.edge(face)]
+    }
+
     /// Solid cells behind the face that the element takes for itself, and solid
     /// cells that only have to stay solid.
     #[must_use]
@@ -466,7 +480,7 @@ impl Element {
                 });
                 return (room.collect(), Vec::new());
             }
-            ElementKind::BallCatcher | ElementKind::AngledPanel => {
+            ElementKind::BallCatcher | ElementKind::AngledPanel | ElementKind::FlipPanel => {
                 return (vec![face.cell.neighbor(face.side)], Vec::new());
             }
             ElementKind::WhiteLight | ElementKind::OrangeLight => {
@@ -537,7 +551,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 38] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -573,6 +587,9 @@ impl ElementKind {
         Self::OrangeLight,
         Self::HoledConcrete,
         Self::HoledMetal,
+        Self::FlipPanel,
+        Self::DiagonalConcrete,
+        Self::DiagonalMetal,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -608,6 +625,7 @@ impl ElementKind {
             | Self::RocketTurret
             | Self::Goo
             | Self::Door
+            | Self::FlipPanel
             | Self::WhiteLight
             | Self::OrangeLight => false,
             Self::EmancipationGrid | Self::AngledPanel | Self::Ramp => true,
@@ -626,6 +644,12 @@ impl ElementKind {
     #[must_use]
     pub const fn is_holed(self) -> bool {
         matches!(self, Self::HoledConcrete | Self::HoledMetal)
+    }
+
+    /// Tells whether this is a wall that cuts its block from corner to corner.
+    #[must_use]
+    pub const fn is_diagonal(self) -> bool {
+        matches!(self, Self::DiagonalConcrete | Self::DiagonalMetal)
     }
 
     /// Tells whether this is flat and goes from one side of the space to another, so that its
@@ -661,7 +685,7 @@ impl ElementKind {
                 !matches!(side, Side::Up)
             }
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
-            Self::Glass | Self::Grate | Self::Panel | Self::Pillar => true,
+            Self::Glass | Self::Grate | Self::Panel | Self::Pillar | Self::FlipPanel => true,
             Self::HoledConcrete | Self::HoledMetal => true,
             Self::WhiteLight | Self::OrangeLight => !matches!(side, Side::Down),
             _ => matches!(side, Side::Down),
@@ -689,8 +713,9 @@ pub const MIN_TILT: u8 = 10;
 /// Largest number there is a sign for.
 pub const MAX_NUMBER: u8 = 19;
 
-/// Longest glass or grate, and how far it goes on to each side, in blocks.
-const MAX_PANE: u8 = 16;
+/// Longest glass or grate, how far it goes on to each side, and the highest diagonal wall,
+/// in blocks.
+pub const MAX_PANE: u8 = 16;
 
 /// A cell behind a face, or in front of it if the distance is not positive: zero
 /// is the open cell of the face.
@@ -775,7 +800,7 @@ impl Level {
     /// many blocks along it it is. The first one of a lift or a panel is where it starts,
     /// counted from its face. The rows of a grid are counted from its own. For glass and
     /// grates, they are the one across from the face and the two beside it, counted from
-    /// their own block.
+    /// their own block. A diagonal wall only has the first of those.
     #[must_use]
     pub fn ends(&self, face: Face) -> Option<Vec<(Side, i32)>> {
         let element = self.element(face)?;
@@ -811,6 +836,7 @@ impl Level {
                     (across.opposite(), behind),
                 ])
             }
+            kind if kind.is_diagonal() => Some(vec![(face.side.opposite(), element.height.into())]),
             _ => None,
         }
     }
@@ -825,6 +851,10 @@ impl Level {
         let changed = |to: i32| {
             let mut ends = ends.clone();
             ends[end].1 = to;
+            if element.kind.is_diagonal() {
+                let height = u8::try_from(to).ok().filter(|to| *to <= MAX_PANE)?;
+                return Some(Element { height, ..element });
+            }
             if element.kind.is_pane() {
                 let size = |end: usize| {
                     let size = u8::try_from(ends.get(end)?.1).ok();
@@ -969,6 +999,17 @@ impl Level {
             });
             faces.extend(sides.map(|side| Face { side, ..face }));
         }
+        if element.kind.is_diagonal() {
+            // The walls it hides, and the ceiling it touches.
+            let sides = [element.corner(face), [face.side, face.side.opposite()]].concat();
+            let column = element.blocks(face);
+            faces.extend(column.flat_map(|cell| {
+                sides
+                    .clone()
+                    .into_iter()
+                    .map(move |side| Face { cell, side })
+            }));
+        }
         faces
     }
 
@@ -1098,7 +1139,7 @@ impl Level {
                     element.height > element.low
                         && (0..=last).all(|away| self.is_open(beyond(face, -away)))
                 }
-                _ if kind.is_pane() => {
+                _ if kind.is_pane() || kind.is_diagonal() => {
                     let mut blocks = element.blocks(face);
                     element.height > 0 && blocks.all(|cell| self.is_open(cell))
                 }
@@ -1166,6 +1207,7 @@ impl Level {
             | ElementKind::Platform
             | ElementKind::Panel
             | ElementKind::Pillar
+            | ElementKind::FlipPanel
             | ElementKind::SecurityCamera
             | ElementKind::Glass
             | ElementKind::Grate
@@ -1766,6 +1808,27 @@ mod tests {
         level.set_surface(wall, Surface::NoPortal);
         assert_eq!(level.misplaced(), [(wall, ElementKind::BluePortal)]);
         assert!(!level.can_place(wall, ElementKind::OrangePortal, Some(wall)));
+    }
+
+    #[test]
+    fn diagonal_walls_hide_a_corner_and_reach_the_ceiling() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        let floor = face(2, 2, 0, Side::Down);
+        assert!(level.place(floor, element(ElementKind::DiagonalConcrete)));
+        // No higher than the room.
+        let taller = level.stretched(floor, 0, 9).unwrap();
+        assert_eq!(taller.height, 2);
+        level.set_element(floor, Some(taller));
+        assert_eq!(level.ends(floor), Some(vec![(Side::Up, 2)]));
+        let button = ElementKind::BallCatcher;
+        for (x, y, side, is_free) in [
+            (2, 2, Side::East, false),
+            (2, 2, Side::North, false),
+            (2, 2, Side::Up, false),
+            (2, 1, Side::East, true),
+        ] {
+            assert_eq!(level.can_place(face(x, y, 1, side), button, None), is_free);
+        }
     }
 
     #[test]

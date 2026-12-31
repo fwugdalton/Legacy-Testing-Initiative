@@ -33,6 +33,7 @@ fn compile(vmf_text: &str) -> Result<Compiled, CompileError> {
         install: &install,
         runner: &runner,
         profile: Profile::Fast,
+        data: &data,
     }
     .compile(&vmf, &Cancel::default(), |event| {
         if let Event::Started(tool) = event {

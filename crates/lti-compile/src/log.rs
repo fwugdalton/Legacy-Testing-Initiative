@@ -23,6 +23,8 @@ pub enum Diagnostic {
     },
     /// The map exceeds a limit of the engine.
     LimitExceeded(String),
+    /// The game could not make the reflections of the map.
+    NoReflections,
     /// Any other message that looks like an error.
     Other(String),
 }
@@ -31,7 +33,10 @@ impl Diagnostic {
     /// Tells whether the resulting map must not be used.
     #[must_use]
     pub const fn is_fatal(&self) -> bool {
-        !matches!(self, Self::MissingMaterial(_) | Self::Other(_))
+        !matches!(
+            self,
+            Self::MissingMaterial(_) | Self::NoReflections | Self::Other(_)
+        )
     }
 }
 

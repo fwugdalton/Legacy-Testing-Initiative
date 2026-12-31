@@ -62,6 +62,8 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::ObservationRoom => "element-observation-room",
         ElementKind::WhiteLight | ElementKind::OrangeLight => "element-light-hole",
         ElementKind::HoledConcrete | ElementKind::HoledMetal => "element-holed-wall",
+        ElementKind::FlipPanel => "element-flip-panel",
+        ElementKind::DiagonalConcrete | ElementKind::DiagonalMetal => "element-diagonal-wall",
     }
 }
 
@@ -106,6 +108,8 @@ pub const fn fit(kind: ElementKind) -> &'static str {
         ElementKind::ObservationRoom => "fit-observation-room",
         ElementKind::WhiteLight | ElementKind::OrangeLight => "fit-light-hole",
         ElementKind::HoledConcrete | ElementKind::HoledMetal => "fit-holed-wall",
+        ElementKind::FlipPanel => "fit-flip-panel",
+        ElementKind::DiagonalConcrete | ElementKind::DiagonalMetal => "fit-diagonal-wall",
         _ => "fit-floor",
     }
 }
@@ -167,6 +171,7 @@ fn diagnostic(texts: &Texts, diagnostic: &Diagnostic) -> String {
             texts.with("diagnostic-material", "name", name.as_str())
         }
         Diagnostic::BadBrush { id, .. } => texts.with("diagnostic-brush", "id", id.to_string()),
+        Diagnostic::NoReflections => texts.get("diagnostic-reflections"),
         Diagnostic::LimitExceeded(_) => texts.get("diagnostic-limit"),
         Diagnostic::Other(message) => message.clone(),
     }

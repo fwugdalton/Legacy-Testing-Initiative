@@ -90,9 +90,14 @@ pub const ROOM_WALLS: [&str; 2] = [
 /// Floor of the observation rooms.
 pub const ROOM_FLOOR: &str = "TILE/OBSERVATION_TILEFLOOR001A";
 
-/// Pillars of machines. The original one, `metal_lift001`, only shows reflections,
-/// so it is black in a map without cubemaps.
-pub const PILLAR: &str = "METAL/METALWALL005B";
+/// Pistons. It only shows reflections, so it is black in a map without cubemaps.
+pub const PISTON: &str = "METAL/METAL_LIFT001";
+
+/// The same for the ones in a pit, which glow at the bottom. It is 128 units high.
+pub const PISTON_GLOW: &str = "METAL/METAL_LIFT001_GRADIENT";
+
+/// Rusty rings between the sections of a piston.
+pub const COLLAR: &str = "METAL/METALWALL_BTS_006A";
 
 /// Bottom of steps and platforms.
 pub const PLATE: &str = "METAL/METALWALL060A";

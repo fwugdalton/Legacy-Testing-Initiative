@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- The inside of a room: two walls with a portal each, over a floor of blocks. -->
+  <path d="M128 8 24 68v120l104 60 104-60V68z" fill="#23272c" stroke="#23272c" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M128 8 24 68v120l104-60z" fill="#e3e6e8"/>
+  <path d="m128 8 104 60v120l-104-60z" fill="#c3c9ce"/>
+  <path d="M128 128 24 188l104 60 104-60z" fill="#6f7a84"/>
+  <path d="m76 158 104 60M180 158 76 218" stroke="#4d565e" stroke-width="4"/>
+  <path d="M76 38v120M24 128l104-60M180 38v120M232 128 128 68" stroke="#9aa3aa" stroke-width="3"/>
+  <ellipse cx="0" cy="0" rx="25" ry="44" transform="matrix(1 -.577 0 1 76 98)" fill="#0b2c4d" stroke="#1e9bff" stroke-width="10"/>
+  <ellipse cx="0" cy="0" rx="25" ry="44" transform="matrix(1 .577 0 1 180 98)" fill="#4d2405" stroke="#ff8a1e" stroke-width="10"/>
+</svg>

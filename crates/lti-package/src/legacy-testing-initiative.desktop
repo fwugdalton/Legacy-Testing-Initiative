@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Legacy Testing Initiative
+Comment=Level editor for Portal (2007)
+Comment[pt]=Editor de níveis para o Portal (2007)
+Comment[es]=Editor de niveles para Portal (2007)
+Comment[ru]=Редактор уровней для Portal (2007)
+Exec=legacy-testing-initiative %f
+Icon=legacy-testing-initiative
+Categories=Game;
+StartupWMClass=legacy-testing-initiative

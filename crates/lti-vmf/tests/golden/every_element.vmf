@@ -10101,7 +10101,7 @@ world
 		side
 		{
 			"id" "2835"
-			"plane" "(1024 512 128) (1024 384 128) (1024 384 512)"
+			"plane" "(1024 508 128) (1024 388 128) (1024 388 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10112,7 +10112,7 @@ world
 		side
 		{
 			"id" "2836"
-			"plane" "(1016 512 512) (1016 384 512) (1016 384 128)"
+			"plane" "(928 508 512) (928 388 512) (928 388 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10123,7 +10123,7 @@ world
 		side
 		{
 			"id" "2837"
-			"plane" "(1024 512 512) (1016 512 512) (1016 512 128)"
+			"plane" "(1024 508 512) (928 508 512) (928 508 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10134,7 +10134,7 @@ world
 		side
 		{
 			"id" "2838"
-			"plane" "(1024 384 128) (1016 384 128) (1016 384 512)"
+			"plane" "(1024 388 128) (928 388 128) (928 388 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10145,7 +10145,7 @@ world
 		side
 		{
 			"id" "2839"
-			"plane" "(1016 512 512) (1024 512 512) (1024 384 512)"
+			"plane" "(928 508 512) (1024 508 512) (1024 388 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10156,7 +10156,7 @@ world
 		side
 		{
 			"id" "2840"
-			"plane" "(1016 384 128) (1024 384 128) (1024 512 128)"
+			"plane" "(928 388 128) (1024 388 128) (1024 508 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10171,7 +10171,7 @@ world
 		side
 		{
 			"id" "2842"
-			"plane" "(1016 508 128) (1016 388 128) (1016 388 512)"
+			"plane" "(1024 512 146) (1024 508 146) (1024 508 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10182,7 +10182,7 @@ world
 		side
 		{
 			"id" "2843"
-			"plane" "(928 508 512) (928 388 512) (928 388 128)"
+			"plane" "(928 512 512) (928 508 512) (928 508 146)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10193,7 +10193,7 @@ world
 		side
 		{
 			"id" "2844"
-			"plane" "(1016 508 512) (928 508 512) (928 508 128)"
+			"plane" "(1024 512 512) (928 512 512) (928 512 146)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10204,7 +10204,7 @@ world
 		side
 		{
 			"id" "2845"
-			"plane" "(1016 388 128) (928 388 128) (928 388 512)"
+			"plane" "(1024 508 146) (928 508 146) (928 508 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10215,7 +10215,7 @@ world
 		side
 		{
 			"id" "2846"
-			"plane" "(928 508 512) (1016 508 512) (1016 388 512)"
+			"plane" "(928 512 512) (1024 512 512) (1024 508 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10226,7 +10226,7 @@ world
 		side
 		{
 			"id" "2847"
-			"plane" "(928 388 128) (1016 388 128) (1016 508 128)"
+			"plane" "(928 508 146) (1024 508 146) (1024 512 146)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10241,7 +10241,7 @@ world
 		side
 		{
 			"id" "2849"
-			"plane" "(1016 512 146) (1016 508 146) (1016 508 512)"
+			"plane" "(1024 388 146) (1024 384 146) (1024 384 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10252,7 +10252,7 @@ world
 		side
 		{
 			"id" "2850"
-			"plane" "(928 512 512) (928 508 512) (928 508 146)"
+			"plane" "(928 388 512) (928 384 512) (928 384 146)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10263,7 +10263,7 @@ world
 		side
 		{
 			"id" "2851"
-			"plane" "(1016 512 512) (928 512 512) (928 512 146)"
+			"plane" "(1024 388 512) (928 388 512) (928 388 146)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10274,7 +10274,7 @@ world
 		side
 		{
 			"id" "2852"
-			"plane" "(1016 508 146) (928 508 146) (928 508 512)"
+			"plane" "(1024 384 146) (928 384 146) (928 384 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10285,7 +10285,7 @@ world
 		side
 		{
 			"id" "2853"
-			"plane" "(928 512 512) (1016 512 512) (1016 508 512)"
+			"plane" "(928 388 512) (1024 388 512) (1024 384 512)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10296,7 +10296,7 @@ world
 		side
 		{
 			"id" "2854"
-			"plane" "(928 508 146) (1016 508 146) (1016 512 146)"
+			"plane" "(928 384 146) (1024 384 146) (1024 388 146)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10311,8 +10311,8 @@ world
 		side
 		{
 			"id" "2856"
-			"plane" "(1016 388 146) (1016 384 146) (1016 384 512)"
-			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"plane" "(1024 1024 -128) (1024 896 -128) (1024 896 512)"
+			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10322,8 +10322,8 @@ world
 		side
 		{
 			"id" "2857"
-			"plane" "(928 388 512) (928 384 512) (928 384 146)"
-			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"plane" "(896 1024 512) (896 896 512) (896 896 -128)"
+			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10333,8 +10333,8 @@ world
 		side
 		{
 			"id" "2858"
-			"plane" "(1016 388 512) (928 388 512) (928 388 146)"
-			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"plane" "(1024 1024 512) (896 1024 512) (896 1024 -128)"
+			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10344,8 +10344,8 @@ world
 		side
 		{
 			"id" "2859"
-			"plane" "(1016 384 146) (928 384 146) (928 384 512)"
-			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"plane" "(1024 896 -128) (896 896 -128) (896 896 512)"
+			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10355,8 +10355,8 @@ world
 		side
 		{
 			"id" "2860"
-			"plane" "(928 388 512) (1016 388 512) (1016 384 512)"
-			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
+			"plane" "(896 1024 512) (1024 1024 512) (1024 896 512)"
+			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
 			"rotation" "0"
@@ -10366,8 +10366,8 @@ world
 		side
 		{
 			"id" "2861"
-			"plane" "(928 384 146) (1016 384 146) (1016 388 146)"
-			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
+			"plane" "(896 896 -128) (1024 896 -128) (1024 1024 -128)"
+			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
 			"rotation" "0"
@@ -10381,8 +10381,8 @@ world
 		side
 		{
 			"id" "2863"
-			"plane" "(1024 1024 -128) (1024 896 -128) (1024 896 512)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1120 320 -128) (1120 256 -128) (1120 256 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10392,8 +10392,8 @@ world
 		side
 		{
 			"id" "2864"
-			"plane" "(896 1024 512) (896 896 512) (896 896 -128)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1088 320 384) (1088 256 384) (1088 256 -128)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10403,8 +10403,8 @@ world
 		side
 		{
 			"id" "2865"
-			"plane" "(1024 1024 512) (896 1024 512) (896 1024 -128)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1120 320 384) (1088 320 384) (1088 320 -128)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10414,8 +10414,8 @@ world
 		side
 		{
 			"id" "2866"
-			"plane" "(1024 896 -128) (896 896 -128) (896 896 512)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1120 256 -128) (1088 256 -128) (1088 256 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -10425,8 +10425,8 @@ world
 		side
 		{
 			"id" "2867"
-			"plane" "(896 1024 512) (1024 1024 512) (1024 896 512)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1088 320 384) (1120 320 384) (1120 256 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
 			"rotation" "0"
@@ -10436,8 +10436,8 @@ world
 		side
 		{
 			"id" "2868"
-			"plane" "(896 896 -128) (1024 896 -128) (1024 1024 -128)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1088 256 -128) (1120 256 -128) (1120 320 -128)"
+			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
 			"rotation" "0"
@@ -10451,7 +10451,7 @@ world
 		side
 		{
 			"id" "2870"
-			"plane" "(1120 320 -128) (1120 256 -128) (1120 256 384)"
+			"plane" "(1120 640 -128) (1120 576 -128) (1120 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10462,7 +10462,7 @@ world
 		side
 		{
 			"id" "2871"
-			"plane" "(1088 320 384) (1088 256 384) (1088 256 -128)"
+			"plane" "(1088 640 384) (1088 576 384) (1088 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10473,7 +10473,7 @@ world
 		side
 		{
 			"id" "2872"
-			"plane" "(1120 320 384) (1088 320 384) (1088 320 -128)"
+			"plane" "(1120 640 384) (1088 640 384) (1088 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10484,7 +10484,7 @@ world
 		side
 		{
 			"id" "2873"
-			"plane" "(1120 256 -128) (1088 256 -128) (1088 256 384)"
+			"plane" "(1120 576 -128) (1088 576 -128) (1088 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10495,7 +10495,7 @@ world
 		side
 		{
 			"id" "2874"
-			"plane" "(1088 320 384) (1120 320 384) (1120 256 384)"
+			"plane" "(1088 640 384) (1120 640 384) (1120 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10506,7 +10506,7 @@ world
 		side
 		{
 			"id" "2875"
-			"plane" "(1088 256 -128) (1120 256 -128) (1120 320 -128)"
+			"plane" "(1088 576 -128) (1120 576 -128) (1120 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10521,7 +10521,7 @@ world
 		side
 		{
 			"id" "2877"
-			"plane" "(1120 640 -128) (1120 576 -128) (1120 576 384)"
+			"plane" "(1120 576 -128) (1120 320 -128) (1120 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10532,7 +10532,7 @@ world
 		side
 		{
 			"id" "2878"
-			"plane" "(1088 640 384) (1088 576 384) (1088 576 -128)"
+			"plane" "(1088 576 0) (1088 320 0) (1088 320 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10543,7 +10543,7 @@ world
 		side
 		{
 			"id" "2879"
-			"plane" "(1120 640 384) (1088 640 384) (1088 640 -128)"
+			"plane" "(1120 576 0) (1088 576 0) (1088 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10554,7 +10554,7 @@ world
 		side
 		{
 			"id" "2880"
-			"plane" "(1120 576 -128) (1088 576 -128) (1088 576 384)"
+			"plane" "(1120 320 -128) (1088 320 -128) (1088 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10565,7 +10565,7 @@ world
 		side
 		{
 			"id" "2881"
-			"plane" "(1088 640 384) (1120 640 384) (1120 576 384)"
+			"plane" "(1088 576 0) (1120 576 0) (1120 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10576,7 +10576,7 @@ world
 		side
 		{
 			"id" "2882"
-			"plane" "(1088 576 -128) (1120 576 -128) (1120 640 -128)"
+			"plane" "(1088 320 -128) (1120 320 -128) (1120 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10591,7 +10591,7 @@ world
 		side
 		{
 			"id" "2884"
-			"plane" "(1120 576 -128) (1120 320 -128) (1120 320 0)"
+			"plane" "(1120 576 192) (1120 320 192) (1120 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10602,7 +10602,7 @@ world
 		side
 		{
 			"id" "2885"
-			"plane" "(1088 576 0) (1088 320 0) (1088 320 -128)"
+			"plane" "(1088 576 384) (1088 320 384) (1088 320 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10613,7 +10613,7 @@ world
 		side
 		{
 			"id" "2886"
-			"plane" "(1120 576 0) (1088 576 0) (1088 576 -128)"
+			"plane" "(1120 576 384) (1088 576 384) (1088 576 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10624,7 +10624,7 @@ world
 		side
 		{
 			"id" "2887"
-			"plane" "(1120 320 -128) (1088 320 -128) (1088 320 0)"
+			"plane" "(1120 320 192) (1088 320 192) (1088 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10635,7 +10635,7 @@ world
 		side
 		{
 			"id" "2888"
-			"plane" "(1088 576 0) (1120 576 0) (1120 320 0)"
+			"plane" "(1088 576 384) (1120 576 384) (1120 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10646,7 +10646,7 @@ world
 		side
 		{
 			"id" "2889"
-			"plane" "(1088 320 -128) (1120 320 -128) (1120 576 -128)"
+			"plane" "(1088 320 192) (1120 320 192) (1120 576 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10661,7 +10661,7 @@ world
 		side
 		{
 			"id" "2891"
-			"plane" "(1120 576 192) (1120 320 192) (1120 320 384)"
+			"plane" "(1408 640 -128) (1408 256 -128) (1408 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10672,7 +10672,7 @@ world
 		side
 		{
 			"id" "2892"
-			"plane" "(1088 576 384) (1088 320 384) (1088 320 192)"
+			"plane" "(1344 640 384) (1344 256 384) (1344 256 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10683,7 +10683,7 @@ world
 		side
 		{
 			"id" "2893"
-			"plane" "(1120 576 384) (1088 576 384) (1088 576 192)"
+			"plane" "(1408 640 384) (1344 640 384) (1344 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10694,7 +10694,7 @@ world
 		side
 		{
 			"id" "2894"
-			"plane" "(1120 320 192) (1088 320 192) (1088 320 384)"
+			"plane" "(1408 256 -128) (1344 256 -128) (1344 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10705,7 +10705,7 @@ world
 		side
 		{
 			"id" "2895"
-			"plane" "(1088 576 384) (1120 576 384) (1120 320 384)"
+			"plane" "(1344 640 384) (1408 640 384) (1408 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10716,7 +10716,7 @@ world
 		side
 		{
 			"id" "2896"
-			"plane" "(1088 320 192) (1120 320 192) (1120 576 192)"
+			"plane" "(1344 256 -128) (1408 256 -128) (1408 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10731,7 +10731,7 @@ world
 		side
 		{
 			"id" "2898"
-			"plane" "(1408 640 -128) (1408 256 -128) (1408 256 384)"
+			"plane" "(1344 320 -128) (1344 256 -128) (1344 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10742,7 +10742,7 @@ world
 		side
 		{
 			"id" "2899"
-			"plane" "(1344 640 384) (1344 256 384) (1344 256 -128)"
+			"plane" "(1312 320 384) (1312 256 384) (1312 256 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10753,7 +10753,7 @@ world
 		side
 		{
 			"id" "2900"
-			"plane" "(1408 640 384) (1344 640 384) (1344 640 -128)"
+			"plane" "(1344 320 384) (1312 320 384) (1312 320 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10764,7 +10764,7 @@ world
 		side
 		{
 			"id" "2901"
-			"plane" "(1408 256 -128) (1344 256 -128) (1344 256 384)"
+			"plane" "(1344 256 -128) (1312 256 -128) (1312 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10775,7 +10775,7 @@ world
 		side
 		{
 			"id" "2902"
-			"plane" "(1344 640 384) (1408 640 384) (1408 256 384)"
+			"plane" "(1312 320 384) (1344 320 384) (1344 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10786,7 +10786,7 @@ world
 		side
 		{
 			"id" "2903"
-			"plane" "(1344 256 -128) (1408 256 -128) (1408 640 -128)"
+			"plane" "(1312 256 -128) (1344 256 -128) (1344 320 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10801,7 +10801,7 @@ world
 		side
 		{
 			"id" "2905"
-			"plane" "(1344 320 -128) (1344 256 -128) (1344 256 384)"
+			"plane" "(1344 640 -128) (1344 576 -128) (1344 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10812,7 +10812,7 @@ world
 		side
 		{
 			"id" "2906"
-			"plane" "(1312 320 384) (1312 256 384) (1312 256 -128)"
+			"plane" "(1312 640 384) (1312 576 384) (1312 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10823,7 +10823,7 @@ world
 		side
 		{
 			"id" "2907"
-			"plane" "(1344 320 384) (1312 320 384) (1312 320 -128)"
+			"plane" "(1344 640 384) (1312 640 384) (1312 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10834,7 +10834,7 @@ world
 		side
 		{
 			"id" "2908"
-			"plane" "(1344 256 -128) (1312 256 -128) (1312 256 384)"
+			"plane" "(1344 576 -128) (1312 576 -128) (1312 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10845,7 +10845,7 @@ world
 		side
 		{
 			"id" "2909"
-			"plane" "(1312 320 384) (1344 320 384) (1344 256 384)"
+			"plane" "(1312 640 384) (1344 640 384) (1344 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10856,7 +10856,7 @@ world
 		side
 		{
 			"id" "2910"
-			"plane" "(1312 256 -128) (1344 256 -128) (1344 320 -128)"
+			"plane" "(1312 576 -128) (1344 576 -128) (1344 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10871,7 +10871,7 @@ world
 		side
 		{
 			"id" "2912"
-			"plane" "(1344 640 -128) (1344 576 -128) (1344 576 384)"
+			"plane" "(1344 576 -128) (1344 320 -128) (1344 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10882,7 +10882,7 @@ world
 		side
 		{
 			"id" "2913"
-			"plane" "(1312 640 384) (1312 576 384) (1312 576 -128)"
+			"plane" "(1312 576 0) (1312 320 0) (1312 320 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10893,7 +10893,7 @@ world
 		side
 		{
 			"id" "2914"
-			"plane" "(1344 640 384) (1312 640 384) (1312 640 -128)"
+			"plane" "(1344 576 0) (1312 576 0) (1312 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10904,7 +10904,7 @@ world
 		side
 		{
 			"id" "2915"
-			"plane" "(1344 576 -128) (1312 576 -128) (1312 576 384)"
+			"plane" "(1344 320 -128) (1312 320 -128) (1312 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10915,7 +10915,7 @@ world
 		side
 		{
 			"id" "2916"
-			"plane" "(1312 640 384) (1344 640 384) (1344 576 384)"
+			"plane" "(1312 576 0) (1344 576 0) (1344 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10926,7 +10926,7 @@ world
 		side
 		{
 			"id" "2917"
-			"plane" "(1312 576 -128) (1344 576 -128) (1344 640 -128)"
+			"plane" "(1312 320 -128) (1344 320 -128) (1344 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10941,7 +10941,7 @@ world
 		side
 		{
 			"id" "2919"
-			"plane" "(1344 576 -128) (1344 320 -128) (1344 320 0)"
+			"plane" "(1344 576 192) (1344 320 192) (1344 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10952,7 +10952,7 @@ world
 		side
 		{
 			"id" "2920"
-			"plane" "(1312 576 0) (1312 320 0) (1312 320 -128)"
+			"plane" "(1312 576 384) (1312 320 384) (1312 320 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10963,7 +10963,7 @@ world
 		side
 		{
 			"id" "2921"
-			"plane" "(1344 576 0) (1312 576 0) (1312 576 -128)"
+			"plane" "(1344 576 384) (1312 576 384) (1312 576 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10974,7 +10974,7 @@ world
 		side
 		{
 			"id" "2922"
-			"plane" "(1344 320 -128) (1312 320 -128) (1312 320 0)"
+			"plane" "(1344 320 192) (1312 320 192) (1312 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -10985,7 +10985,7 @@ world
 		side
 		{
 			"id" "2923"
-			"plane" "(1312 576 0) (1344 576 0) (1344 320 0)"
+			"plane" "(1312 576 384) (1344 576 384) (1344 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -10996,7 +10996,7 @@ world
 		side
 		{
 			"id" "2924"
-			"plane" "(1312 320 -128) (1344 320 -128) (1344 576 -128)"
+			"plane" "(1312 320 192) (1344 320 192) (1344 576 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11011,7 +11011,7 @@ world
 		side
 		{
 			"id" "2926"
-			"plane" "(1344 576 192) (1344 320 192) (1344 320 384)"
+			"plane" "(1312 320 -128) (1312 256 -128) (1312 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11022,7 +11022,7 @@ world
 		side
 		{
 			"id" "2927"
-			"plane" "(1312 576 384) (1312 320 384) (1312 320 192)"
+			"plane" "(1120 320 384) (1120 256 384) (1120 256 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11033,7 +11033,7 @@ world
 		side
 		{
 			"id" "2928"
-			"plane" "(1344 576 384) (1312 576 384) (1312 576 192)"
+			"plane" "(1312 320 384) (1120 320 384) (1120 320 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11044,7 +11044,7 @@ world
 		side
 		{
 			"id" "2929"
-			"plane" "(1344 320 192) (1312 320 192) (1312 320 384)"
+			"plane" "(1312 256 -128) (1120 256 -128) (1120 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11055,7 +11055,7 @@ world
 		side
 		{
 			"id" "2930"
-			"plane" "(1312 576 384) (1344 576 384) (1344 320 384)"
+			"plane" "(1120 320 384) (1312 320 384) (1312 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11066,7 +11066,7 @@ world
 		side
 		{
 			"id" "2931"
-			"plane" "(1312 320 192) (1344 320 192) (1344 576 192)"
+			"plane" "(1120 256 -128) (1312 256 -128) (1312 320 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11081,7 +11081,7 @@ world
 		side
 		{
 			"id" "2933"
-			"plane" "(1312 320 -128) (1312 256 -128) (1312 256 384)"
+			"plane" "(1312 352 -128) (1312 320 -128) (1312 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11092,7 +11092,7 @@ world
 		side
 		{
 			"id" "2934"
-			"plane" "(1120 320 384) (1120 256 384) (1120 256 -128)"
+			"plane" "(1120 352 0) (1120 320 0) (1120 320 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11103,7 +11103,7 @@ world
 		side
 		{
 			"id" "2935"
-			"plane" "(1312 320 384) (1120 320 384) (1120 320 -128)"
+			"plane" "(1312 352 0) (1120 352 0) (1120 352 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11114,7 +11114,7 @@ world
 		side
 		{
 			"id" "2936"
-			"plane" "(1312 256 -128) (1120 256 -128) (1120 256 384)"
+			"plane" "(1312 320 -128) (1120 320 -128) (1120 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11125,7 +11125,7 @@ world
 		side
 		{
 			"id" "2937"
-			"plane" "(1120 320 384) (1312 320 384) (1312 256 384)"
+			"plane" "(1120 352 0) (1312 352 0) (1312 320 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11136,7 +11136,7 @@ world
 		side
 		{
 			"id" "2938"
-			"plane" "(1120 256 -128) (1312 256 -128) (1312 320 -128)"
+			"plane" "(1120 320 -128) (1312 320 -128) (1312 352 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11151,7 +11151,7 @@ world
 		side
 		{
 			"id" "2940"
-			"plane" "(1312 352 -128) (1312 320 -128) (1312 320 0)"
+			"plane" "(1312 352 192) (1312 320 192) (1312 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11162,7 +11162,7 @@ world
 		side
 		{
 			"id" "2941"
-			"plane" "(1120 352 0) (1120 320 0) (1120 320 -128)"
+			"plane" "(1120 352 384) (1120 320 384) (1120 320 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11173,7 +11173,7 @@ world
 		side
 		{
 			"id" "2942"
-			"plane" "(1312 352 0) (1120 352 0) (1120 352 -128)"
+			"plane" "(1312 352 384) (1120 352 384) (1120 352 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11184,7 +11184,7 @@ world
 		side
 		{
 			"id" "2943"
-			"plane" "(1312 320 -128) (1120 320 -128) (1120 320 0)"
+			"plane" "(1312 320 192) (1120 320 192) (1120 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11195,7 +11195,7 @@ world
 		side
 		{
 			"id" "2944"
-			"plane" "(1120 352 0) (1312 352 0) (1312 320 0)"
+			"plane" "(1120 352 384) (1312 352 384) (1312 320 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11206,7 +11206,7 @@ world
 		side
 		{
 			"id" "2945"
-			"plane" "(1120 320 -128) (1312 320 -128) (1312 352 -128)"
+			"plane" "(1120 320 192) (1312 320 192) (1312 352 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11221,7 +11221,7 @@ world
 		side
 		{
 			"id" "2947"
-			"plane" "(1312 352 192) (1312 320 192) (1312 320 384)"
+			"plane" "(1312 640 -128) (1312 576 -128) (1312 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11232,7 +11232,7 @@ world
 		side
 		{
 			"id" "2948"
-			"plane" "(1120 352 384) (1120 320 384) (1120 320 192)"
+			"plane" "(1120 640 384) (1120 576 384) (1120 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11243,7 +11243,7 @@ world
 		side
 		{
 			"id" "2949"
-			"plane" "(1312 352 384) (1120 352 384) (1120 352 192)"
+			"plane" "(1312 640 384) (1120 640 384) (1120 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11254,7 +11254,7 @@ world
 		side
 		{
 			"id" "2950"
-			"plane" "(1312 320 192) (1120 320 192) (1120 320 384)"
+			"plane" "(1312 576 -128) (1120 576 -128) (1120 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11265,7 +11265,7 @@ world
 		side
 		{
 			"id" "2951"
-			"plane" "(1120 352 384) (1312 352 384) (1312 320 384)"
+			"plane" "(1120 640 384) (1312 640 384) (1312 576 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11276,7 +11276,7 @@ world
 		side
 		{
 			"id" "2952"
-			"plane" "(1120 320 192) (1312 320 192) (1312 352 192)"
+			"plane" "(1120 576 -128) (1312 576 -128) (1312 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11291,7 +11291,7 @@ world
 		side
 		{
 			"id" "2954"
-			"plane" "(1312 640 -128) (1312 576 -128) (1312 576 384)"
+			"plane" "(1312 576 -128) (1312 544 -128) (1312 544 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11302,7 +11302,7 @@ world
 		side
 		{
 			"id" "2955"
-			"plane" "(1120 640 384) (1120 576 384) (1120 576 -128)"
+			"plane" "(1120 576 0) (1120 544 0) (1120 544 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11313,7 +11313,7 @@ world
 		side
 		{
 			"id" "2956"
-			"plane" "(1312 640 384) (1120 640 384) (1120 640 -128)"
+			"plane" "(1312 576 0) (1120 576 0) (1120 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11324,7 +11324,7 @@ world
 		side
 		{
 			"id" "2957"
-			"plane" "(1312 576 -128) (1120 576 -128) (1120 576 384)"
+			"plane" "(1312 544 -128) (1120 544 -128) (1120 544 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11335,7 +11335,7 @@ world
 		side
 		{
 			"id" "2958"
-			"plane" "(1120 640 384) (1312 640 384) (1312 576 384)"
+			"plane" "(1120 576 0) (1312 576 0) (1312 544 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11346,7 +11346,7 @@ world
 		side
 		{
 			"id" "2959"
-			"plane" "(1120 576 -128) (1312 576 -128) (1312 640 -128)"
+			"plane" "(1120 544 -128) (1312 544 -128) (1312 576 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11361,7 +11361,7 @@ world
 		side
 		{
 			"id" "2961"
-			"plane" "(1312 576 -128) (1312 544 -128) (1312 544 0)"
+			"plane" "(1312 576 192) (1312 544 192) (1312 544 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11372,7 +11372,7 @@ world
 		side
 		{
 			"id" "2962"
-			"plane" "(1120 576 0) (1120 544 0) (1120 544 -128)"
+			"plane" "(1120 576 384) (1120 544 384) (1120 544 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11383,7 +11383,7 @@ world
 		side
 		{
 			"id" "2963"
-			"plane" "(1312 576 0) (1120 576 0) (1120 576 -128)"
+			"plane" "(1312 576 384) (1120 576 384) (1120 576 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11394,7 +11394,7 @@ world
 		side
 		{
 			"id" "2964"
-			"plane" "(1312 544 -128) (1120 544 -128) (1120 544 0)"
+			"plane" "(1312 544 192) (1120 544 192) (1120 544 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11405,7 +11405,7 @@ world
 		side
 		{
 			"id" "2965"
-			"plane" "(1120 576 0) (1312 576 0) (1312 544 0)"
+			"plane" "(1120 576 384) (1312 576 384) (1312 544 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11416,7 +11416,7 @@ world
 		side
 		{
 			"id" "2966"
-			"plane" "(1120 544 -128) (1312 544 -128) (1312 576 -128)"
+			"plane" "(1120 544 192) (1312 544 192) (1312 576 192)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11431,7 +11431,7 @@ world
 		side
 		{
 			"id" "2968"
-			"plane" "(1312 576 192) (1312 544 192) (1312 544 384)"
+			"plane" "(1312 544 -128) (1312 352 -128) (1312 352 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11442,7 +11442,7 @@ world
 		side
 		{
 			"id" "2969"
-			"plane" "(1120 576 384) (1120 544 384) (1120 544 192)"
+			"plane" "(1120 544 0) (1120 352 0) (1120 352 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11453,7 +11453,7 @@ world
 		side
 		{
 			"id" "2970"
-			"plane" "(1312 576 384) (1120 576 384) (1120 576 192)"
+			"plane" "(1312 544 0) (1120 544 0) (1120 544 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11464,7 +11464,7 @@ world
 		side
 		{
 			"id" "2971"
-			"plane" "(1312 544 192) (1120 544 192) (1120 544 384)"
+			"plane" "(1312 352 -128) (1120 352 -128) (1120 352 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11475,7 +11475,7 @@ world
 		side
 		{
 			"id" "2972"
-			"plane" "(1120 576 384) (1312 576 384) (1312 544 384)"
+			"plane" "(1120 544 0) (1312 544 0) (1312 352 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11486,7 +11486,7 @@ world
 		side
 		{
 			"id" "2973"
-			"plane" "(1120 544 192) (1312 544 192) (1312 576 192)"
+			"plane" "(1120 352 -128) (1312 352 -128) (1312 544 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11501,7 +11501,7 @@ world
 		side
 		{
 			"id" "2975"
-			"plane" "(1312 544 -128) (1312 352 -128) (1312 352 0)"
+			"plane" "(1312 544 368) (1312 352 368) (1312 352 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11512,7 +11512,7 @@ world
 		side
 		{
 			"id" "2976"
-			"plane" "(1120 544 0) (1120 352 0) (1120 352 -128)"
+			"plane" "(1120 544 384) (1120 352 384) (1120 352 368)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11523,7 +11523,7 @@ world
 		side
 		{
 			"id" "2977"
-			"plane" "(1312 544 0) (1120 544 0) (1120 544 -128)"
+			"plane" "(1312 544 384) (1120 544 384) (1120 544 368)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11534,7 +11534,7 @@ world
 		side
 		{
 			"id" "2978"
-			"plane" "(1312 352 -128) (1120 352 -128) (1120 352 0)"
+			"plane" "(1312 352 368) (1120 352 368) (1120 352 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11545,7 +11545,7 @@ world
 		side
 		{
 			"id" "2979"
-			"plane" "(1120 544 0) (1312 544 0) (1312 352 0)"
+			"plane" "(1120 544 384) (1312 544 384) (1312 352 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11556,7 +11556,7 @@ world
 		side
 		{
 			"id" "2980"
-			"plane" "(1120 352 -128) (1312 352 -128) (1312 544 -128)"
+			"plane" "(1120 352 368) (1312 352 368) (1312 544 368)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11571,7 +11571,7 @@ world
 		side
 		{
 			"id" "2982"
-			"plane" "(1312 544 368) (1312 352 368) (1312 352 384)"
+			"plane" "(1088 384 -128) (1088 256 -128) (1088 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11582,7 +11582,7 @@ world
 		side
 		{
 			"id" "2983"
-			"plane" "(1120 544 384) (1120 352 384) (1120 352 368)"
+			"plane" "(1024 384 384) (1024 256 384) (1024 256 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11593,7 +11593,7 @@ world
 		side
 		{
 			"id" "2984"
-			"plane" "(1312 544 384) (1120 544 384) (1120 544 368)"
+			"plane" "(1088 384 384) (1024 384 384) (1024 384 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11604,7 +11604,7 @@ world
 		side
 		{
 			"id" "2985"
-			"plane" "(1312 352 368) (1120 352 368) (1120 352 384)"
+			"plane" "(1088 256 -128) (1024 256 -128) (1024 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11615,7 +11615,7 @@ world
 		side
 		{
 			"id" "2986"
-			"plane" "(1120 544 384) (1312 544 384) (1312 352 384)"
+			"plane" "(1024 384 384) (1088 384 384) (1088 256 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11626,7 +11626,7 @@ world
 		side
 		{
 			"id" "2987"
-			"plane" "(1120 352 368) (1312 352 368) (1312 544 368)"
+			"plane" "(1024 256 -128) (1088 256 -128) (1088 384 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11641,7 +11641,7 @@ world
 		side
 		{
 			"id" "2989"
-			"plane" "(1088 384 -128) (1088 256 -128) (1088 256 384)"
+			"plane" "(1088 640 -128) (1088 512 -128) (1088 512 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11652,7 +11652,7 @@ world
 		side
 		{
 			"id" "2990"
-			"plane" "(1024 384 384) (1024 256 384) (1024 256 -128)"
+			"plane" "(1024 640 384) (1024 512 384) (1024 512 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11663,7 +11663,7 @@ world
 		side
 		{
 			"id" "2991"
-			"plane" "(1088 384 384) (1024 384 384) (1024 384 -128)"
+			"plane" "(1088 640 384) (1024 640 384) (1024 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11674,7 +11674,7 @@ world
 		side
 		{
 			"id" "2992"
-			"plane" "(1088 256 -128) (1024 256 -128) (1024 256 384)"
+			"plane" "(1088 512 -128) (1024 512 -128) (1024 512 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11685,7 +11685,7 @@ world
 		side
 		{
 			"id" "2993"
-			"plane" "(1024 384 384) (1088 384 384) (1088 256 384)"
+			"plane" "(1024 640 384) (1088 640 384) (1088 512 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11696,7 +11696,7 @@ world
 		side
 		{
 			"id" "2994"
-			"plane" "(1024 256 -128) (1088 256 -128) (1088 384 -128)"
+			"plane" "(1024 512 -128) (1088 512 -128) (1088 640 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11711,7 +11711,7 @@ world
 		side
 		{
 			"id" "2996"
-			"plane" "(1088 640 -128) (1088 512 -128) (1088 512 384)"
+			"plane" "(1088 512 -128) (1088 384 -128) (1088 384 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11722,7 +11722,7 @@ world
 		side
 		{
 			"id" "2997"
-			"plane" "(1024 640 384) (1024 512 384) (1024 512 -128)"
+			"plane" "(1024 512 0) (1024 384 0) (1024 384 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11733,7 +11733,7 @@ world
 		side
 		{
 			"id" "2998"
-			"plane" "(1088 640 384) (1024 640 384) (1024 640 -128)"
+			"plane" "(1088 512 0) (1024 512 0) (1024 512 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11744,7 +11744,7 @@ world
 		side
 		{
 			"id" "2999"
-			"plane" "(1088 512 -128) (1024 512 -128) (1024 512 384)"
+			"plane" "(1088 384 -128) (1024 384 -128) (1024 384 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11755,7 +11755,7 @@ world
 		side
 		{
 			"id" "3000"
-			"plane" "(1024 640 384) (1088 640 384) (1088 512 384)"
+			"plane" "(1024 512 0) (1088 512 0) (1088 384 0)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11766,7 +11766,7 @@ world
 		side
 		{
 			"id" "3001"
-			"plane" "(1024 512 -128) (1088 512 -128) (1088 640 -128)"
+			"plane" "(1024 384 -128) (1088 384 -128) (1088 512 -128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11781,7 +11781,7 @@ world
 		side
 		{
 			"id" "3003"
-			"plane" "(1088 512 -128) (1088 384 -128) (1088 384 0)"
+			"plane" "(1088 512 128) (1088 384 128) (1088 384 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11792,7 +11792,7 @@ world
 		side
 		{
 			"id" "3004"
-			"plane" "(1024 512 0) (1024 384 0) (1024 384 -128)"
+			"plane" "(1084 512 384) (1084 384 384) (1084 384 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11803,7 +11803,7 @@ world
 		side
 		{
 			"id" "3005"
-			"plane" "(1088 512 0) (1024 512 0) (1024 512 -128)"
+			"plane" "(1088 512 384) (1084 512 384) (1084 512 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11814,7 +11814,7 @@ world
 		side
 		{
 			"id" "3006"
-			"plane" "(1088 384 -128) (1024 384 -128) (1024 384 0)"
+			"plane" "(1088 384 128) (1084 384 128) (1084 384 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11825,7 +11825,7 @@ world
 		side
 		{
 			"id" "3007"
-			"plane" "(1024 512 0) (1088 512 0) (1088 384 0)"
+			"plane" "(1084 512 384) (1088 512 384) (1088 384 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11836,7 +11836,7 @@ world
 		side
 		{
 			"id" "3008"
-			"plane" "(1024 384 -128) (1088 384 -128) (1088 512 -128)"
+			"plane" "(1084 384 128) (1088 384 128) (1088 512 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11851,7 +11851,7 @@ world
 		side
 		{
 			"id" "3010"
-			"plane" "(1088 512 128) (1088 384 128) (1088 384 384)"
+			"plane" "(1084 508 128) (1084 388 128) (1084 388 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11862,7 +11862,7 @@ world
 		side
 		{
 			"id" "3011"
-			"plane" "(1024 512 384) (1024 384 384) (1024 384 128)"
+			"plane" "(1024 508 384) (1024 388 384) (1024 388 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11873,7 +11873,7 @@ world
 		side
 		{
 			"id" "3012"
-			"plane" "(1088 512 384) (1024 512 384) (1024 512 128)"
+			"plane" "(1084 508 384) (1024 508 384) (1024 508 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11884,7 +11884,7 @@ world
 		side
 		{
 			"id" "3013"
-			"plane" "(1088 384 128) (1024 384 128) (1024 384 384)"
+			"plane" "(1084 388 128) (1024 388 128) (1024 388 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -11895,7 +11895,7 @@ world
 		side
 		{
 			"id" "3014"
-			"plane" "(1024 512 384) (1088 512 384) (1088 384 384)"
+			"plane" "(1024 508 384) (1084 508 384) (1084 388 384)"
 			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11906,7 +11906,7 @@ world
 		side
 		{
 			"id" "3015"
-			"plane" "(1024 384 128) (1088 384 128) (1088 512 128)"
+			"plane" "(1024 388 128) (1084 388 128) (1084 508 128)"
 			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -11921,8 +11921,8 @@ world
 		side
 		{
 			"id" "3017"
-			"plane" "(1280 768 128) (1280 640 128) (1280 640 256)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1084 512 146) (1084 508 146) (1084 508 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -11932,8 +11932,8 @@ world
 		side
 		{
 			"id" "3018"
-			"plane" "(1024 768 256) (1024 640 256) (1024 640 128)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1024 512 384) (1024 508 384) (1024 508 146)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -11943,8 +11943,8 @@ world
 		side
 		{
 			"id" "3019"
-			"plane" "(1280 768 256) (1024 768 256) (1024 768 128)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1084 512 384) (1024 512 384) (1024 512 146)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -11954,8 +11954,8 @@ world
 		side
 		{
 			"id" "3020"
-			"plane" "(1280 640 128) (1024 640 128) (1024 640 256)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1084 508 146) (1024 508 146) (1024 508 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
 			"rotation" "0"
@@ -11965,8 +11965,8 @@ world
 		side
 		{
 			"id" "3021"
-			"plane" "(1024 768 256) (1280 768 256) (1280 640 256)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1024 512 384) (1084 512 384) (1084 508 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
 			"rotation" "0"
@@ -11976,8 +11976,8 @@ world
 		side
 		{
 			"id" "3022"
-			"plane" "(1024 640 128) (1280 640 128) (1280 768 128)"
-			"material" "TOOLS/TOOLSNODRAW"
+			"plane" "(1024 508 146) (1084 508 146) (1084 512 146)"
+			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
 			"rotation" "0"
@@ -11991,6 +11991,146 @@ world
 		side
 		{
 			"id" "3024"
+			"plane" "(1084 388 146) (1084 384 146) (1084 384 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"uaxis" "[0 1 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3025"
+			"plane" "(1024 388 384) (1024 384 384) (1024 384 146)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"uaxis" "[0 1 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3026"
+			"plane" "(1084 388 384) (1024 388 384) (1024 388 146)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3027"
+			"plane" "(1084 384 146) (1024 384 146) (1024 384 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_WALL001A"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3028"
+			"plane" "(1024 388 384) (1084 388 384) (1084 384 384)"
+			"material" "CONCRETE/CONCRETE_MODULAR_FLOOR001A"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 -1 0 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3029"
+			"plane" "(1024 384 146) (1084 384 146) (1084 388 146)"
+			"material" "CONCRETE/CONCRETE_MODULAR_CEILING001A"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 -1 0 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+	}
+	solid
+	{
+		"id" "3030"
+		side
+		{
+			"id" "3031"
+			"plane" "(1280 768 128) (1280 640 128) (1280 640 256)"
+			"material" "TOOLS/TOOLSNODRAW"
+			"uaxis" "[0 1 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3032"
+			"plane" "(1024 768 256) (1024 640 256) (1024 640 128)"
+			"material" "TOOLS/TOOLSNODRAW"
+			"uaxis" "[0 1 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3033"
+			"plane" "(1280 768 256) (1024 768 256) (1024 768 128)"
+			"material" "TOOLS/TOOLSNODRAW"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3034"
+			"plane" "(1280 640 128) (1024 640 128) (1024 640 256)"
+			"material" "TOOLS/TOOLSNODRAW"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 0 -1 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3035"
+			"plane" "(1024 768 256) (1280 768 256) (1280 640 256)"
+			"material" "TOOLS/TOOLSNODRAW"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 -1 0 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+		side
+		{
+			"id" "3036"
+			"plane" "(1024 640 128) (1280 640 128) (1280 768 128)"
+			"material" "TOOLS/TOOLSNODRAW"
+			"uaxis" "[1 0 0 0] 0.25"
+			"vaxis" "[0 -1 0 0] 0.25"
+			"rotation" "0"
+			"lightmapscale" "16"
+			"smoothing_groups" "0"
+		}
+	}
+	solid
+	{
+		"id" "3037"
+		side
+		{
+			"id" "3038"
 			"plane" "(894 766 -112) (894 642 -112) (894 642 -16)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -12001,7 +12141,7 @@ world
 		}
 		side
 		{
-			"id" "3025"
+			"id" "3039"
 			"plane" "(770 766 -16) (770 642 -16) (770 642 -112)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -12012,7 +12152,7 @@ world
 		}
 		side
 		{
-			"id" "3026"
+			"id" "3040"
 			"plane" "(894 766 -16) (770 766 -16) (770 766 -112)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -12023,7 +12163,7 @@ world
 		}
 		side
 		{
-			"id" "3027"
+			"id" "3041"
 			"plane" "(894 642 -112) (770 642 -112) (770 642 -16)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -12034,7 +12174,7 @@ world
 		}
 		side
 		{
-			"id" "3028"
+			"id" "3042"
 			"plane" "(770 766 -16) (894 766 -16) (894 642 -16)"
 			"material" "NATURE/HAZARD_LIQUID"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -12045,7 +12185,7 @@ world
 		}
 		side
 		{
-			"id" "3029"
+			"id" "3043"
 			"plane" "(770 642 -112) (894 642 -112) (894 766 -112)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -27843,7 +27983,7 @@ entity
 		side
 		{
 			"id" "1547"
-			"plane" "(1016 388 144) (1016 384 144) (1016 384 146)"
+			"plane" "(1084 388 144) (1084 384 144) (1084 384 146)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -27865,7 +28005,7 @@ entity
 		side
 		{
 			"id" "1549"
-			"plane" "(1016 388 146) (928 388 146) (928 388 144)"
+			"plane" "(1084 388 146) (928 388 146) (928 388 144)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -27876,7 +28016,7 @@ entity
 		side
 		{
 			"id" "1550"
-			"plane" "(1016 384 144) (928 384 144) (928 384 146)"
+			"plane" "(1084 384 144) (928 384 144) (928 384 146)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -27887,7 +28027,7 @@ entity
 		side
 		{
 			"id" "1551"
-			"plane" "(928 388 146) (1016 388 146) (1016 384 146)"
+			"plane" "(928 388 146) (1084 388 146) (1084 384 146)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -27898,7 +28038,7 @@ entity
 		side
 		{
 			"id" "1552"
-			"plane" "(928 384 144) (1016 384 144) (1016 388 144)"
+			"plane" "(928 384 144) (1084 384 144) (1084 388 144)"
 			"material" "LIGHTS/LIGHT_RECESSEDCOOL002"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -27913,7 +28053,7 @@ entity
 		side
 		{
 			"id" "1554"
-			"plane" "(1016 512 144) (1016 508 144) (1016 508 146)"
+			"plane" "(1084 512 144) (1084 508 144) (1084 508 146)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -27935,7 +28075,7 @@ entity
 		side
 		{
 			"id" "1556"
-			"plane" "(1016 512 146) (928 512 146) (928 512 144)"
+			"plane" "(1084 512 146) (928 512 146) (928 512 144)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -27946,7 +28086,7 @@ entity
 		side
 		{
 			"id" "1557"
-			"plane" "(1016 508 144) (928 508 144) (928 508 146)"
+			"plane" "(1084 508 144) (928 508 144) (928 508 146)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 0 -1 0] 0.25"
@@ -27957,7 +28097,7 @@ entity
 		side
 		{
 			"id" "1558"
-			"plane" "(928 512 146) (1016 512 146) (1016 508 146)"
+			"plane" "(928 512 146) (1084 512 146) (1084 508 146)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -27968,7 +28108,7 @@ entity
 		side
 		{
 			"id" "1559"
-			"plane" "(928 508 144) (1016 508 144) (1016 512 144)"
+			"plane" "(928 508 144) (1084 508 144) (1084 512 144)"
 			"material" "LIGHTS/LIGHT_RECESSEDCOOL002"
 			"uaxis" "[1 0 0 0] 0.25"
 			"vaxis" "[0 -1 0 0] 0.25"
@@ -30646,7 +30786,7 @@ entity
 }
 entity
 {
-	"id" "3030"
+	"id" "3044"
 	"classname" "info_overlay"
 	"origin" "324 28 0"
 	"targetname" "e8_lights"
@@ -30670,7 +30810,7 @@ entity
 }
 entity
 {
-	"id" "3031"
+	"id" "3045"
 	"classname" "info_overlay"
 	"origin" "224 28 0"
 	"targetname" "e8_lights"
@@ -30694,7 +30834,7 @@ entity
 }
 entity
 {
-	"id" "3032"
+	"id" "3046"
 	"classname" "info_overlay"
 	"origin" "324 52 0"
 	"targetname" "e8_lights"
@@ -30718,7 +30858,7 @@ entity
 }
 entity
 {
-	"id" "3033"
+	"id" "3047"
 	"classname" "info_overlay"
 	"origin" "196 68 0"
 	"targetname" "e8_lights"
@@ -30742,7 +30882,7 @@ entity
 }
 entity
 {
-	"id" "3034"
+	"id" "3048"
 	"classname" "info_overlay"
 	"origin" "260 68 0"
 	"targetname" "e8_lights"
@@ -30766,7 +30906,7 @@ entity
 }
 entity
 {
-	"id" "3035"
+	"id" "3049"
 	"classname" "info_overlay"
 	"origin" "196 164 0"
 	"targetname" "e8_lights"
@@ -30790,7 +30930,7 @@ entity
 }
 entity
 {
-	"id" "3036"
+	"id" "3050"
 	"classname" "info_overlay"
 	"origin" "452 68 0"
 	"targetname" "e8_lights"
@@ -30814,7 +30954,7 @@ entity
 }
 entity
 {
-	"id" "3037"
+	"id" "3051"
 	"classname" "info_overlay"
 	"origin" "452 580 0"
 	"targetname" "e8_lights"
@@ -30838,7 +30978,7 @@ entity
 }
 entity
 {
-	"id" "3038"
+	"id" "3052"
 	"classname" "info_overlay"
 	"origin" "896 580 32"
 	"targetname" "e8_lights"
@@ -30862,7 +31002,7 @@ entity
 }
 entity
 {
-	"id" "3039"
+	"id" "3053"
 	"classname" "info_overlay"
 	"origin" "388 68 0"
 	"targetname" "e8_lights"
@@ -30886,7 +31026,7 @@ entity
 }
 entity
 {
-	"id" "3040"
+	"id" "3054"
 	"classname" "info_overlay"
 	"origin" "676 580 0"
 	"targetname" "e8_lights"
@@ -30910,7 +31050,7 @@ entity
 }
 entity
 {
-	"id" "3041"
+	"id" "3055"
 	"classname" "info_overlay"
 	"origin" "452 324 0"
 	"targetname" "e8_lights"
@@ -30934,7 +31074,7 @@ entity
 }
 entity
 {
-	"id" "3042"
+	"id" "3056"
 	"classname" "func_brush"
 	"origin" "896 580 80"
 	"targetname" "e8_lights"
@@ -30943,10 +31083,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3043"
+		"id" "3057"
 		side
 		{
-			"id" "3044"
+			"id" "3058"
 			"plane" "(896 596 64) (896 564 64) (896 564 96)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -30957,7 +31097,7 @@ entity
 		}
 		side
 		{
-			"id" "3045"
+			"id" "3059"
 			"plane" "(892 596 96) (892 564 96) (892 564 64)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -30968,7 +31108,7 @@ entity
 		}
 		side
 		{
-			"id" "3046"
+			"id" "3060"
 			"plane" "(896 596 96) (892 596 96) (892 596 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -30979,7 +31119,7 @@ entity
 		}
 		side
 		{
-			"id" "3047"
+			"id" "3061"
 			"plane" "(896 564 64) (892 564 64) (892 564 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -30990,7 +31130,7 @@ entity
 		}
 		side
 		{
-			"id" "3048"
+			"id" "3062"
 			"plane" "(892 596 96) (896 596 96) (896 564 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31001,7 +31141,7 @@ entity
 		}
 		side
 		{
-			"id" "3049"
+			"id" "3063"
 			"plane" "(892 564 64) (896 564 64) (896 596 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31014,7 +31154,7 @@ entity
 }
 entity
 {
-	"id" "3050"
+	"id" "3064"
 	"classname" "prop_static"
 	"origin" "892 580 80"
 	"angles" "0 180 0"
@@ -31024,7 +31164,7 @@ entity
 }
 entity
 {
-	"id" "3051"
+	"id" "3065"
 	"classname" "info_overlay"
 	"origin" "284 156 0"
 	"targetname" "e9_lights"
@@ -31048,7 +31188,7 @@ entity
 }
 entity
 {
-	"id" "3052"
+	"id" "3066"
 	"classname" "info_overlay"
 	"origin" "0 156 32"
 	"targetname" "e9_lights"
@@ -31072,7 +31212,7 @@ entity
 }
 entity
 {
-	"id" "3053"
+	"id" "3067"
 	"classname" "info_overlay"
 	"origin" "140 156 0"
 	"targetname" "e9_lights"
@@ -31096,7 +31236,7 @@ entity
 }
 entity
 {
-	"id" "3054"
+	"id" "3068"
 	"classname" "info_overlay"
 	"origin" "284 220 0"
 	"targetname" "e9_lights"
@@ -31120,7 +31260,7 @@ entity
 }
 entity
 {
-	"id" "3055"
+	"id" "3069"
 	"classname" "func_brush"
 	"origin" "0 156 80"
 	"targetname" "e9_lights"
@@ -31129,10 +31269,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3056"
+		"id" "3070"
 		side
 		{
-			"id" "3057"
+			"id" "3071"
 			"plane" "(4 172 64) (4 140 64) (4 140 96)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -31143,7 +31283,7 @@ entity
 		}
 		side
 		{
-			"id" "3058"
+			"id" "3072"
 			"plane" "(0 172 96) (0 140 96) (0 140 64)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -31154,7 +31294,7 @@ entity
 		}
 		side
 		{
-			"id" "3059"
+			"id" "3073"
 			"plane" "(4 172 96) (0 172 96) (0 172 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31165,7 +31305,7 @@ entity
 		}
 		side
 		{
-			"id" "3060"
+			"id" "3074"
 			"plane" "(4 140 64) (0 140 64) (0 140 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31176,7 +31316,7 @@ entity
 		}
 		side
 		{
-			"id" "3061"
+			"id" "3075"
 			"plane" "(0 172 96) (4 172 96) (4 140 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31187,7 +31327,7 @@ entity
 		}
 		side
 		{
-			"id" "3062"
+			"id" "3076"
 			"plane" "(0 140 64) (4 140 64) (4 172 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31200,7 +31340,7 @@ entity
 }
 entity
 {
-	"id" "3063"
+	"id" "3077"
 	"classname" "prop_static"
 	"origin" "4 156 80"
 	"angles" "0 0 0"
@@ -31210,7 +31350,7 @@ entity
 }
 entity
 {
-	"id" "3064"
+	"id" "3078"
 	"classname" "info_overlay"
 	"origin" "284 540 0"
 	"targetname" "e9_lights"
@@ -31234,7 +31374,7 @@ entity
 }
 entity
 {
-	"id" "3065"
+	"id" "3079"
 	"classname" "info_overlay"
 	"origin" "540 540 0"
 	"targetname" "e9_lights"
@@ -31258,7 +31398,7 @@ entity
 }
 entity
 {
-	"id" "3066"
+	"id" "3080"
 	"classname" "info_overlay"
 	"origin" "412 540 0"
 	"targetname" "e9_lights"
@@ -31282,7 +31422,7 @@ entity
 }
 entity
 {
-	"id" "3067"
+	"id" "3081"
 	"classname" "info_overlay"
 	"origin" "284 412 0"
 	"targetname" "e9_lights"
@@ -31306,7 +31446,7 @@ entity
 }
 entity
 {
-	"id" "3068"
+	"id" "3082"
 	"classname" "info_overlay"
 	"origin" "540 656 0"
 	"targetname" "e9_lights"
@@ -31330,7 +31470,7 @@ entity
 }
 entity
 {
-	"id" "3069"
+	"id" "3083"
 	"classname" "info_overlay"
 	"origin" "364 620 0"
 	"targetname" "e9_lights"
@@ -31354,7 +31494,7 @@ entity
 }
 entity
 {
-	"id" "3070"
+	"id" "3084"
 	"classname" "info_overlay"
 	"origin" "896 620 32"
 	"targetname" "e9_lights"
@@ -31378,7 +31518,7 @@ entity
 }
 entity
 {
-	"id" "3071"
+	"id" "3085"
 	"classname" "info_overlay"
 	"origin" "632 620 0"
 	"targetname" "e9_lights"
@@ -31402,7 +31542,7 @@ entity
 }
 entity
 {
-	"id" "3072"
+	"id" "3086"
 	"classname" "info_overlay"
 	"origin" "364 492 0"
 	"targetname" "e9_lights"
@@ -31426,7 +31566,7 @@ entity
 }
 entity
 {
-	"id" "3073"
+	"id" "3087"
 	"classname" "func_brush"
 	"origin" "896 620 80"
 	"targetname" "e9_lights"
@@ -31435,10 +31575,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3074"
+		"id" "3088"
 		side
 		{
-			"id" "3075"
+			"id" "3089"
 			"plane" "(896 636 64) (896 604 64) (896 604 96)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -31449,7 +31589,7 @@ entity
 		}
 		side
 		{
-			"id" "3076"
+			"id" "3090"
 			"plane" "(892 636 96) (892 604 96) (892 604 64)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -31460,7 +31600,7 @@ entity
 		}
 		side
 		{
-			"id" "3077"
+			"id" "3091"
 			"plane" "(896 636 96) (892 636 96) (892 636 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31471,7 +31611,7 @@ entity
 		}
 		side
 		{
-			"id" "3078"
+			"id" "3092"
 			"plane" "(896 604 64) (892 604 64) (892 604 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31482,7 +31622,7 @@ entity
 		}
 		side
 		{
-			"id" "3079"
+			"id" "3093"
 			"plane" "(892 636 96) (896 636 96) (896 604 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31493,7 +31633,7 @@ entity
 		}
 		side
 		{
-			"id" "3080"
+			"id" "3094"
 			"plane" "(892 604 64) (896 604 64) (896 636 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31506,7 +31646,7 @@ entity
 }
 entity
 {
-	"id" "3081"
+	"id" "3095"
 	"classname" "prop_static"
 	"origin" "892 620 80"
 	"angles" "0 180 0"
@@ -31516,7 +31656,7 @@ entity
 }
 entity
 {
-	"id" "3082"
+	"id" "3096"
 	"classname" "info_overlay"
 	"origin" "156 540 0"
 	"targetname" "e12_lights"
@@ -31540,7 +31680,7 @@ entity
 }
 entity
 {
-	"id" "3083"
+	"id" "3097"
 	"classname" "info_overlay"
 	"origin" "156 896 28"
 	"targetname" "e12_lights"
@@ -31564,7 +31704,7 @@ entity
 }
 entity
 {
-	"id" "3084"
+	"id" "3098"
 	"classname" "info_overlay"
 	"origin" "284 896 28"
 	"targetname" "e12_lights"
@@ -31588,7 +31728,7 @@ entity
 }
 entity
 {
-	"id" "3085"
+	"id" "3099"
 	"classname" "info_overlay"
 	"origin" "896 540 32"
 	"targetname" "e12_lights"
@@ -31612,7 +31752,7 @@ entity
 }
 entity
 {
-	"id" "3086"
+	"id" "3100"
 	"classname" "info_overlay"
 	"origin" "220 896 28"
 	"targetname" "e12_lights"
@@ -31636,7 +31776,7 @@ entity
 }
 entity
 {
-	"id" "3087"
+	"id" "3101"
 	"classname" "info_overlay"
 	"origin" "156 896 12"
 	"targetname" "e12_lights"
@@ -31660,7 +31800,7 @@ entity
 }
 entity
 {
-	"id" "3088"
+	"id" "3102"
 	"classname" "info_overlay"
 	"origin" "284 896 92"
 	"targetname" "e12_lights"
@@ -31684,7 +31824,7 @@ entity
 }
 entity
 {
-	"id" "3089"
+	"id" "3103"
 	"classname" "info_overlay"
 	"origin" "528 540 0"
 	"targetname" "e12_lights"
@@ -31708,7 +31848,7 @@ entity
 }
 entity
 {
-	"id" "3090"
+	"id" "3104"
 	"classname" "info_overlay"
 	"origin" "156 720 0"
 	"targetname" "e12_lights"
@@ -31732,7 +31872,7 @@ entity
 }
 entity
 {
-	"id" "3091"
+	"id" "3105"
 	"classname" "func_brush"
 	"origin" "896 540 80"
 	"targetname" "e12_lights"
@@ -31741,10 +31881,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3092"
+		"id" "3106"
 		side
 		{
-			"id" "3093"
+			"id" "3107"
 			"plane" "(896 556 64) (896 524 64) (896 524 96)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -31755,7 +31895,7 @@ entity
 		}
 		side
 		{
-			"id" "3094"
+			"id" "3108"
 			"plane" "(892 556 96) (892 524 96) (892 524 64)"
 			"material" "SIGNAGE/SIGNAGE_DOORSTATE"
 			"rotation" "0"
@@ -31766,7 +31906,7 @@ entity
 		}
 		side
 		{
-			"id" "3095"
+			"id" "3109"
 			"plane" "(896 556 96) (892 556 96) (892 556 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31777,7 +31917,7 @@ entity
 		}
 		side
 		{
-			"id" "3096"
+			"id" "3110"
 			"plane" "(896 524 64) (892 524 64) (892 524 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31788,7 +31928,7 @@ entity
 		}
 		side
 		{
-			"id" "3097"
+			"id" "3111"
 			"plane" "(892 556 96) (896 556 96) (896 524 96)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31799,7 +31939,7 @@ entity
 		}
 		side
 		{
-			"id" "3098"
+			"id" "3112"
 			"plane" "(892 524 64) (896 524 64) (896 556 64)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31812,7 +31952,7 @@ entity
 }
 entity
 {
-	"id" "3099"
+	"id" "3113"
 	"classname" "prop_static"
 	"origin" "892 540 80"
 	"angles" "0 180 0"
@@ -31822,14 +31962,14 @@ entity
 }
 entity
 {
-	"id" "3121"
+	"id" "3135"
 	"classname" "func_detail"
 	solid
 	{
-		"id" "3100"
+		"id" "3114"
 		side
 		{
-			"id" "3101"
+			"id" "3115"
 			"plane" "(5 565 187) (5 563 187) (5 563 197)"
 			"material" "SIGNAGE/CLOCK/CLOCK_DOTS"
 			"rotation" "0"
@@ -31840,7 +31980,7 @@ entity
 		}
 		side
 		{
-			"id" "3102"
+			"id" "3116"
 			"plane" "(0 565 197) (0 563 197) (0 563 187)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -31851,7 +31991,7 @@ entity
 		}
 		side
 		{
-			"id" "3103"
+			"id" "3117"
 			"plane" "(5 565 197) (0 565 197) (0 565 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31862,7 +32002,7 @@ entity
 		}
 		side
 		{
-			"id" "3104"
+			"id" "3118"
 			"plane" "(5 563 187) (0 563 187) (0 563 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31873,7 +32013,7 @@ entity
 		}
 		side
 		{
-			"id" "3105"
+			"id" "3119"
 			"plane" "(0 565 197) (5 565 197) (5 563 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31884,7 +32024,7 @@ entity
 		}
 		side
 		{
-			"id" "3106"
+			"id" "3120"
 			"plane" "(0 563 187) (5 563 187) (5 565 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31896,10 +32036,10 @@ entity
 	}
 	solid
 	{
-		"id" "3107"
+		"id" "3121"
 		side
 		{
-			"id" "3108"
+			"id" "3122"
 			"plane" "(5 577 187) (5 575 187) (5 575 197)"
 			"material" "SIGNAGE/CLOCK/CLOCK_DOTS"
 			"rotation" "0"
@@ -31910,7 +32050,7 @@ entity
 		}
 		side
 		{
-			"id" "3109"
+			"id" "3123"
 			"plane" "(0 577 197) (0 575 197) (0 575 187)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -31921,7 +32061,7 @@ entity
 		}
 		side
 		{
-			"id" "3110"
+			"id" "3124"
 			"plane" "(5 577 197) (0 577 197) (0 577 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31932,7 +32072,7 @@ entity
 		}
 		side
 		{
-			"id" "3111"
+			"id" "3125"
 			"plane" "(5 575 187) (0 575 187) (0 575 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31943,7 +32083,7 @@ entity
 		}
 		side
 		{
-			"id" "3112"
+			"id" "3126"
 			"plane" "(0 577 197) (5 577 197) (5 575 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31954,7 +32094,7 @@ entity
 		}
 		side
 		{
-			"id" "3113"
+			"id" "3127"
 			"plane" "(0 575 187) (5 575 187) (5 577 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -31966,10 +32106,10 @@ entity
 	}
 	solid
 	{
-		"id" "3114"
+		"id" "3128"
 		side
 		{
-			"id" "3115"
+			"id" "3129"
 			"plane" "(5 589 187) (5 587 187) (5 587 197)"
 			"material" "SIGNAGE/CLOCK/CLOCK_DOTS"
 			"rotation" "0"
@@ -31980,7 +32120,7 @@ entity
 		}
 		side
 		{
-			"id" "3116"
+			"id" "3130"
 			"plane" "(0 589 197) (0 587 197) (0 587 187)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -31991,7 +32131,7 @@ entity
 		}
 		side
 		{
-			"id" "3117"
+			"id" "3131"
 			"plane" "(5 589 197) (0 589 197) (0 589 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32002,7 +32142,7 @@ entity
 		}
 		side
 		{
-			"id" "3118"
+			"id" "3132"
 			"plane" "(5 587 187) (0 587 187) (0 587 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32013,7 +32153,7 @@ entity
 		}
 		side
 		{
-			"id" "3119"
+			"id" "3133"
 			"plane" "(0 589 197) (5 589 197) (5 587 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32024,7 +32164,7 @@ entity
 		}
 		side
 		{
-			"id" "3120"
+			"id" "3134"
 			"plane" "(0 587 187) (5 587 187) (5 589 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32037,7 +32177,7 @@ entity
 }
 entity
 {
-	"id" "3122"
+	"id" "3136"
 	"classname" "func_brush"
 	"origin" "0 558 192"
 	"targetname" "e4_minutes"
@@ -32046,10 +32186,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3123"
+		"id" "3137"
 		side
 		{
-			"id" "3124"
+			"id" "3138"
 			"plane" "(5 563 187) (5 553 187) (5 553 197)"
 			"material" "SIGNAGE/CLOCK/CLOCK_MINUTES"
 			"rotation" "0"
@@ -32060,7 +32200,7 @@ entity
 		}
 		side
 		{
-			"id" "3125"
+			"id" "3139"
 			"plane" "(0 563 197) (0 553 197) (0 553 187)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -32071,7 +32211,7 @@ entity
 		}
 		side
 		{
-			"id" "3126"
+			"id" "3140"
 			"plane" "(5 563 197) (0 563 197) (0 563 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32082,7 +32222,7 @@ entity
 		}
 		side
 		{
-			"id" "3127"
+			"id" "3141"
 			"plane" "(5 553 187) (0 553 187) (0 553 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32093,7 +32233,7 @@ entity
 		}
 		side
 		{
-			"id" "3128"
+			"id" "3142"
 			"plane" "(0 563 197) (5 563 197) (5 553 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32104,7 +32244,7 @@ entity
 		}
 		side
 		{
-			"id" "3129"
+			"id" "3143"
 			"plane" "(0 553 187) (5 553 187) (5 563 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32117,7 +32257,7 @@ entity
 }
 entity
 {
-	"id" "3130"
+	"id" "3144"
 	"classname" "func_brush"
 	"origin" "0 570 192"
 	"targetname" "e4_seconds"
@@ -32126,10 +32266,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3131"
+		"id" "3145"
 		side
 		{
-			"id" "3132"
+			"id" "3146"
 			"plane" "(5 575 187) (5 565 187) (5 565 197)"
 			"material" "SIGNAGE/CLOCK/CLOCK_SECONDS"
 			"rotation" "0"
@@ -32140,7 +32280,7 @@ entity
 		}
 		side
 		{
-			"id" "3133"
+			"id" "3147"
 			"plane" "(0 575 197) (0 565 197) (0 565 187)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -32151,7 +32291,7 @@ entity
 		}
 		side
 		{
-			"id" "3134"
+			"id" "3148"
 			"plane" "(5 575 197) (0 575 197) (0 575 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32162,7 +32302,7 @@ entity
 		}
 		side
 		{
-			"id" "3135"
+			"id" "3149"
 			"plane" "(5 565 187) (0 565 187) (0 565 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32173,7 +32313,7 @@ entity
 		}
 		side
 		{
-			"id" "3136"
+			"id" "3150"
 			"plane" "(0 575 197) (5 575 197) (5 565 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32184,7 +32324,7 @@ entity
 		}
 		side
 		{
-			"id" "3137"
+			"id" "3151"
 			"plane" "(0 565 187) (5 565 187) (5 575 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32197,7 +32337,7 @@ entity
 }
 entity
 {
-	"id" "3138"
+	"id" "3152"
 	"classname" "func_brush"
 	"origin" "0 582 192"
 	"targetname" "e4_centiseconds"
@@ -32206,10 +32346,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3139"
+		"id" "3153"
 		side
 		{
-			"id" "3140"
+			"id" "3154"
 			"plane" "(5 587 187) (5 577 187) (5 577 197)"
 			"material" "SIGNAGE/CLOCK/CLOCK_CENTISECONDS"
 			"rotation" "0"
@@ -32220,7 +32360,7 @@ entity
 		}
 		side
 		{
-			"id" "3141"
+			"id" "3155"
 			"plane" "(0 587 197) (0 577 197) (0 577 187)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -32231,7 +32371,7 @@ entity
 		}
 		side
 		{
-			"id" "3142"
+			"id" "3156"
 			"plane" "(5 587 197) (0 587 197) (0 587 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32242,7 +32382,7 @@ entity
 		}
 		side
 		{
-			"id" "3143"
+			"id" "3157"
 			"plane" "(5 577 187) (0 577 187) (0 577 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32253,7 +32393,7 @@ entity
 		}
 		side
 		{
-			"id" "3144"
+			"id" "3158"
 			"plane" "(0 587 197) (5 587 197) (5 577 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32264,7 +32404,7 @@ entity
 		}
 		side
 		{
-			"id" "3145"
+			"id" "3159"
 			"plane" "(0 577 187) (5 577 187) (5 587 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32277,7 +32417,7 @@ entity
 }
 entity
 {
-	"id" "3146"
+	"id" "3160"
 	"classname" "func_brush"
 	"origin" "0 594 192"
 	"targetname" "e4_milliseconds"
@@ -32286,10 +32426,10 @@ entity
 	"spawnflags" "2"
 	solid
 	{
-		"id" "3147"
+		"id" "3161"
 		side
 		{
-			"id" "3148"
+			"id" "3162"
 			"plane" "(5 599 187) (5 589 187) (5 589 197)"
 			"material" "SIGNAGE/CLOCK/CLOCK_MILLISECONDS"
 			"rotation" "0"
@@ -32300,7 +32440,7 @@ entity
 		}
 		side
 		{
-			"id" "3149"
+			"id" "3163"
 			"plane" "(0 599 197) (0 589 197) (0 589 187)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -32311,7 +32451,7 @@ entity
 		}
 		side
 		{
-			"id" "3150"
+			"id" "3164"
 			"plane" "(5 599 197) (0 599 197) (0 599 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32322,7 +32462,7 @@ entity
 		}
 		side
 		{
-			"id" "3151"
+			"id" "3165"
 			"plane" "(5 589 187) (0 589 187) (0 589 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32333,7 +32473,7 @@ entity
 		}
 		side
 		{
-			"id" "3152"
+			"id" "3166"
 			"plane" "(0 599 197) (5 599 197) (5 589 197)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32344,7 +32484,7 @@ entity
 		}
 		side
 		{
-			"id" "3153"
+			"id" "3167"
 			"plane" "(0 589 187) (5 589 187) (5 599 187)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32357,7 +32497,7 @@ entity
 }
 entity
 {
-	"id" "3154"
+	"id" "3168"
 	"classname" "info_overlay"
 	"origin" "320 0 192"
 	"targetname" "e12_lights"
@@ -32381,14 +32521,14 @@ entity
 }
 entity
 {
-	"id" "3176"
+	"id" "3190"
 	"classname" "func_detail"
 	solid
 	{
-		"id" "3155"
+		"id" "3169"
 		side
 		{
-			"id" "3156"
+			"id" "3170"
 			"plane" "(896 465 110) (896 449 110) (896 449 126)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -32399,7 +32539,7 @@ entity
 		}
 		side
 		{
-			"id" "3157"
+			"id" "3171"
 			"plane" "(892 465 126) (892 449 126) (892 449 110)"
 			"material" "SIGNAGE/SIGNAGE_ARROW"
 			"rotation" "0"
@@ -32410,7 +32550,7 @@ entity
 		}
 		side
 		{
-			"id" "3158"
+			"id" "3172"
 			"plane" "(896 465 126) (892 465 126) (892 465 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32421,7 +32561,7 @@ entity
 		}
 		side
 		{
-			"id" "3159"
+			"id" "3173"
 			"plane" "(896 449 110) (892 449 110) (892 449 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32432,7 +32572,7 @@ entity
 		}
 		side
 		{
-			"id" "3160"
+			"id" "3174"
 			"plane" "(892 465 126) (896 465 126) (896 449 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32443,7 +32583,7 @@ entity
 		}
 		side
 		{
-			"id" "3161"
+			"id" "3175"
 			"plane" "(892 449 110) (896 449 110) (896 465 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32455,10 +32595,10 @@ entity
 	}
 	solid
 	{
-		"id" "3162"
+		"id" "3176"
 		side
 		{
-			"id" "3163"
+			"id" "3177"
 			"plane" "(896 447 110) (896 431 110) (896 431 126)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -32469,7 +32609,7 @@ entity
 		}
 		side
 		{
-			"id" "3164"
+			"id" "3178"
 			"plane" "(892 447 126) (892 431 126) (892 431 110)"
 			"material" "SIGNAGE/SIGNAGE_EXIT"
 			"rotation" "0"
@@ -32480,7 +32620,7 @@ entity
 		}
 		side
 		{
-			"id" "3165"
+			"id" "3179"
 			"plane" "(896 447 126) (892 447 126) (892 447 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32491,7 +32631,7 @@ entity
 		}
 		side
 		{
-			"id" "3166"
+			"id" "3180"
 			"plane" "(896 431 110) (892 431 110) (892 431 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32502,7 +32642,7 @@ entity
 		}
 		side
 		{
-			"id" "3167"
+			"id" "3181"
 			"plane" "(892 447 126) (896 447 126) (896 431 126)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32513,7 +32653,7 @@ entity
 		}
 		side
 		{
-			"id" "3168"
+			"id" "3182"
 			"plane" "(892 431 110) (896 431 110) (896 447 110)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32525,10 +32665,10 @@ entity
 	}
 	solid
 	{
-		"id" "3169"
+		"id" "3183"
 		side
 		{
-			"id" "3170"
+			"id" "3184"
 			"plane" "(896 467 109) (896 429 109) (896 429 127)"
 			"material" "TOOLS/TOOLSNODRAW"
 			"uaxis" "[0 1 0 0] 0.25"
@@ -32539,7 +32679,7 @@ entity
 		}
 		side
 		{
-			"id" "3171"
+			"id" "3185"
 			"plane" "(893 467 127) (893 429 127) (893 429 109)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"rotation" "0"
@@ -32550,7 +32690,7 @@ entity
 		}
 		side
 		{
-			"id" "3172"
+			"id" "3186"
 			"plane" "(896 467 127) (893 467 127) (893 467 109)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32561,7 +32701,7 @@ entity
 		}
 		side
 		{
-			"id" "3173"
+			"id" "3187"
 			"plane" "(896 429 109) (893 429 109) (893 429 127)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32572,7 +32712,7 @@ entity
 		}
 		side
 		{
-			"id" "3174"
+			"id" "3188"
 			"plane" "(893 467 127) (896 467 127) (896 429 127)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32583,7 +32723,7 @@ entity
 		}
 		side
 		{
-			"id" "3175"
+			"id" "3189"
 			"plane" "(893 429 109) (896 429 109) (896 467 109)"
 			"material" "SIGNAGE/SIGNAGE_BORDER"
 			"uaxis" "[1 0 0 0] 0.25"
@@ -32596,115 +32736,115 @@ entity
 }
 entity
 {
-	"id" "3177"
+	"id" "3191"
 	"classname" "env_cubemap"
 	"origin" "-192 64 64"
 }
 entity
 {
-	"id" "3178"
+	"id" "3192"
 	"classname" "env_cubemap"
 	"origin" "64 64 64"
 }
 entity
 {
-	"id" "3179"
+	"id" "3193"
 	"classname" "env_cubemap"
 	"origin" "64 320 64"
 }
 entity
 {
-	"id" "3180"
+	"id" "3194"
 	"classname" "env_cubemap"
 	"origin" "64 576 64"
 }
 entity
 {
-	"id" "3181"
+	"id" "3195"
 	"classname" "env_cubemap"
 	"origin" "64 832 64"
 }
 entity
 {
-	"id" "3182"
+	"id" "3196"
 	"classname" "env_cubemap"
 	"origin" "320 64 64"
 }
 entity
 {
-	"id" "3183"
+	"id" "3197"
 	"classname" "env_cubemap"
 	"origin" "320 320 64"
 }
 entity
 {
-	"id" "3184"
+	"id" "3198"
 	"classname" "env_cubemap"
 	"origin" "320 576 64"
 }
 entity
 {
-	"id" "3185"
+	"id" "3199"
 	"classname" "env_cubemap"
 	"origin" "320 832 64"
 }
 entity
 {
-	"id" "3186"
+	"id" "3200"
 	"classname" "env_cubemap"
 	"origin" "448 -192 64"
 }
 entity
 {
-	"id" "3187"
+	"id" "3201"
 	"classname" "env_cubemap"
 	"origin" "576 64 64"
 }
 entity
 {
-	"id" "3188"
+	"id" "3202"
 	"classname" "env_cubemap"
 	"origin" "576 320 64"
 }
 entity
 {
-	"id" "3189"
+	"id" "3203"
 	"classname" "env_cubemap"
 	"origin" "576 576 64"
 }
 entity
 {
-	"id" "3190"
+	"id" "3204"
 	"classname" "env_cubemap"
 	"origin" "576 832 64"
 }
 entity
 {
-	"id" "3191"
+	"id" "3205"
 	"classname" "env_cubemap"
 	"origin" "832 64 64"
 }
 entity
 {
-	"id" "3192"
+	"id" "3206"
 	"classname" "env_cubemap"
 	"origin" "832 320 64"
 }
 entity
 {
-	"id" "3193"
+	"id" "3207"
 	"classname" "env_cubemap"
 	"origin" "832 576 64"
 }
 entity
 {
-	"id" "3194"
+	"id" "3208"
 	"classname" "env_cubemap"
 	"origin" "832 832 64"
 }
 entity
 {
-	"id" "3195"
+	"id" "3209"
 	"classname" "env_soundscape"
 	"origin" "-192 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32713,7 +32853,7 @@ entity
 }
 entity
 {
-	"id" "3196"
+	"id" "3210"
 	"classname" "env_soundscape"
 	"origin" "64 64 96"
 	"soundscape" "portal_testchmb.turret_danger"
@@ -32722,7 +32862,7 @@ entity
 }
 entity
 {
-	"id" "3197"
+	"id" "3211"
 	"classname" "env_soundscape"
 	"origin" "64 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32731,7 +32871,7 @@ entity
 }
 entity
 {
-	"id" "3198"
+	"id" "3212"
 	"classname" "env_soundscape"
 	"origin" "64 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32740,7 +32880,7 @@ entity
 }
 entity
 {
-	"id" "3199"
+	"id" "3213"
 	"classname" "env_soundscape"
 	"origin" "64 704 96"
 	"soundscape" "portal_testchmb.turret_danger"
@@ -32749,7 +32889,7 @@ entity
 }
 entity
 {
-	"id" "3200"
+	"id" "3214"
 	"classname" "env_soundscape"
 	"origin" "64 832 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32758,7 +32898,7 @@ entity
 }
 entity
 {
-	"id" "3201"
+	"id" "3215"
 	"classname" "env_soundscape"
 	"origin" "320 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32767,7 +32907,7 @@ entity
 }
 entity
 {
-	"id" "3202"
+	"id" "3216"
 	"classname" "env_soundscape"
 	"origin" "320 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32776,7 +32916,7 @@ entity
 }
 entity
 {
-	"id" "3203"
+	"id" "3217"
 	"classname" "env_soundscape"
 	"origin" "320 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32785,7 +32925,7 @@ entity
 }
 entity
 {
-	"id" "3204"
+	"id" "3218"
 	"classname" "env_soundscape"
 	"origin" "320 704 96"
 	"soundscape" "portal_testchmb.fire_pit"
@@ -32794,7 +32934,7 @@ entity
 }
 entity
 {
-	"id" "3205"
+	"id" "3219"
 	"classname" "env_soundscape"
 	"origin" "320 832 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32803,7 +32943,7 @@ entity
 }
 entity
 {
-	"id" "3206"
+	"id" "3220"
 	"classname" "env_soundscape"
 	"origin" "320 832 224"
 	"soundscape" "portal_testchmb.energy_ball"
@@ -32812,7 +32952,7 @@ entity
 }
 entity
 {
-	"id" "3207"
+	"id" "3221"
 	"classname" "env_soundscape"
 	"origin" "448 -192 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32821,7 +32961,7 @@ entity
 }
 entity
 {
-	"id" "3208"
+	"id" "3222"
 	"classname" "env_soundscape"
 	"origin" "448 -64 96"
 	"soundscape" "portal_testchmb.cleanser"
@@ -32830,7 +32970,7 @@ entity
 }
 entity
 {
-	"id" "3209"
+	"id" "3223"
 	"classname" "env_soundscape"
 	"origin" "576 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32839,7 +32979,7 @@ entity
 }
 entity
 {
-	"id" "3210"
+	"id" "3224"
 	"classname" "env_soundscape"
 	"origin" "576 64 224"
 	"soundscape" "portal_testchmb.energy_ball"
@@ -32848,7 +32988,7 @@ entity
 }
 entity
 {
-	"id" "3211"
+	"id" "3225"
 	"classname" "env_soundscape"
 	"origin" "576 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32857,7 +32997,7 @@ entity
 }
 entity
 {
-	"id" "3212"
+	"id" "3226"
 	"classname" "env_soundscape"
 	"origin" "576 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32866,7 +33006,7 @@ entity
 }
 entity
 {
-	"id" "3213"
+	"id" "3227"
 	"classname" "env_soundscape"
 	"origin" "576 832 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32875,7 +33015,7 @@ entity
 }
 entity
 {
-	"id" "3214"
+	"id" "3228"
 	"classname" "env_soundscape"
 	"origin" "704 64 224"
 	"soundscape" "portal_testchmb.track_train"
@@ -32884,7 +33024,7 @@ entity
 }
 entity
 {
-	"id" "3215"
+	"id" "3229"
 	"classname" "env_soundscape"
 	"origin" "832 64 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32893,7 +33033,7 @@ entity
 }
 entity
 {
-	"id" "3216"
+	"id" "3230"
 	"classname" "env_soundscape"
 	"origin" "832 320 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32902,7 +33042,7 @@ entity
 }
 entity
 {
-	"id" "3217"
+	"id" "3231"
 	"classname" "env_soundscape"
 	"origin" "832 576 96"
 	"soundscape" "portal_testchmb.explore_space"
@@ -32911,7 +33051,7 @@ entity
 }
 entity
 {
-	"id" "3218"
+	"id" "3232"
 	"classname" "env_soundscape"
 	"origin" "832 704 96"
 	"soundscape" "portal_testchmb.goo_pit"
@@ -32920,7 +33060,7 @@ entity
 }
 entity
 {
-	"id" "3219"
+	"id" "3233"
 	"classname" "env_soundscape"
 	"origin" "832 832 96"
 	"soundscape" "portal_testchmb.explore_space"

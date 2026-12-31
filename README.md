@@ -86,6 +86,9 @@ A chamber gets its light from observation rooms and light holes, so it needs at 
 one of them. The rooms light more. The other mouse button chooses between three sizes
 of window, and between white and orange light.
 
+A song of the soundtrack of the game can play from the moment the player goes through the
+entrance door. It is chosen below the palette, after the portal gun of the start.
+
 At the end of a compilation, Portal opens for some seconds in a small window. It takes the
 pictures that metal and glass reflect, and closes on its own.
 

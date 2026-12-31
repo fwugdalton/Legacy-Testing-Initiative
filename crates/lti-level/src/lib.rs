@@ -12,6 +12,7 @@ mod grid;
 mod level;
 mod lights;
 mod link;
+mod music;
 mod project;
 mod sculpt;
 mod validate;
@@ -26,5 +27,6 @@ pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, s
 pub use level::{Face, Level, Squares, Surface};
 pub use lights::{Light, Line, MAX_DOTS, Plate};
 pub use link::{Connection, MAX_BUTTONS};
+pub use music::Song;
 pub use project::{FORMAT_NAME, FORMAT_VERSION, ProjectError};
 pub use validate::Problem;

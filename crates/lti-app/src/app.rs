@@ -10,8 +10,8 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, 
 use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
     Cell, CubeType, Document, Element, ElementKind, Face, Facing, Hazard, Level, MAX_LIFT,
-    MAX_NUMBER, MAX_PANE, MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface,
-    Trace,
+    MAX_NUMBER, MAX_PANE, MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, Song, StartingGun,
+    Surface, Trace,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -88,6 +88,8 @@ enum Action {
     Copy,
     Paste,
     StartingGun(StartingGun),
+    /// Chooses what plays when the player enters the chamber.
+    Music(Option<Song>),
     Play,
     ChooseFolder,
     Language(Language),
@@ -666,6 +668,7 @@ impl App {
             // The answer arrives as an event, see `clipboard`.
             Action::Paste => self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
             Action::StartingGun(gun) => self.edit(|level| level.starting_gun = gun),
+            Action::Music(music) => self.edit(|level| level.music = music),
             Action::Play => self.play(),
             Action::ChooseFolder => {
                 self.ask(|dialog| dialog.pick_folder().map(Picked::PortalFolder));
@@ -1003,6 +1006,13 @@ impl App {
                 chosen = Some(Action::StartingGun(gun));
             }
         }
+        ui.add_space(10.0);
+        let songs = std::iter::once(None).chain(Song::ALL.map(Some));
+        let name = |song: Option<Song>| {
+            song.map_or_else(|| texts.get("music-none"), |song| song.title().to_owned())
+        };
+        let music = self.choose(ui, "level-music", self.document.level().music, songs, name);
+        chosen = chosen.or(music.map(Action::Music));
         chosen
     }
 

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::element::{Element, ElementKind, StartingGun};
 use crate::grid::{Cell, Facing, Side};
 use crate::link::Connection;
+use crate::music::Song;
 
 /// Tells whether portals can be placed on a face.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -63,6 +64,8 @@ pub struct Level {
     pub name: String,
     /// Portal gun the player has at the start.
     pub starting_gun: StartingGun,
+    /// What plays when the player enters the chamber.
+    pub music: Option<Song>,
     /// Cells that hold air. Everything else is solid.
     open: BTreeSet<Cell>,
     /// Faces whose surface differs from the default.

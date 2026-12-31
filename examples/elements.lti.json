@@ -3,6 +3,7 @@
   "version": 4,
   "name": "Every element",
   "starting_gun": "blue",
+  "music": "self_esteem_fund",
   "open_cells": [
     "-2 0 0",
     "-1 0 0",

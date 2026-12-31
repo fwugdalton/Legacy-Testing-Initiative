@@ -11,6 +11,7 @@ use crate::element::{
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
+use crate::music::Song;
 
 /// Value of the `format` field, used to recognize our own files.
 pub const FORMAT_NAME: &str = "legacy-testing-initiative";
@@ -28,8 +29,9 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 /// to version 6, portals on walls were always upright, whatever `facing` said. Up to version
 /// 7, toxic goo was in a hole of its own under each floor that had it. Version 9 added the
 /// walls with a hole, and version 10 the other fields of emancipation grids.
-/// Version 11 added flip panels and diagonal walls.
-pub const FORMAT_VERSION: u32 = 11;
+/// Version 11 added flip panels and diagonal walls, and version 12 the
+/// music.
+pub const FORMAT_VERSION: u32 = 12;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -67,6 +69,8 @@ struct Project {
     player_start: Option<PlayerStart>,
     #[serde(default)]
     starting_gun: StartingGun,
+    #[serde(default)]
+    music: Option<Song>,
     open_cells: Vec<Cell>,
     surfaces: Vec<PaintedFace>,
     #[serde(default)]
@@ -240,6 +244,7 @@ impl Level {
             name: self.name.clone(),
             player_start: None,
             starting_gun: self.starting_gun,
+            music: self.music,
             open_cells: self.open_cells().collect(),
             surfaces: self
                 .painted_faces()
@@ -301,6 +306,7 @@ impl Level {
         let project = Project::deserialize(value)?;
         let mut level = Self::new(project.name);
         level.starting_gun = project.starting_gun;
+        level.music = project.music;
         if let Some(PlayerStart { cell, facing }) = project.player_start {
             let kind = ElementKind::Start;
             let side = Side::Down;
@@ -466,6 +472,7 @@ mod tests {
             Surface::NoPortal,
         );
         level.starting_gun = StartingGun::Blue;
+        level.music = Some(Song::DegreesKelvin);
         let [button, door] = [0, 1].map(|x| Face {
             cell: Cell::new(x, 0, 0),
             side: Side::Down,

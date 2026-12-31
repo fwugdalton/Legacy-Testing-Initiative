@@ -660,6 +660,16 @@ fn elements_are_placed_turned_copied_and_deleted() {
 
     session.button("Blue portal only");
     assert_eq!(session.level().starting_gun, StartingGun::Blue);
+
+    let list = egui::accesskit::Role::ComboBox;
+    let node = session.harness.get_by_role_and_label(list, "Music");
+    node.scroll_to_me();
+    session.frames(3);
+    let node = session.harness.get_by_role_and_label(list, "Music");
+    node.click();
+    session.frames(3);
+    session.button("Still Alive");
+    assert_eq!(session.level().music, Some(Song::StillAlive));
 }
 
 #[test]

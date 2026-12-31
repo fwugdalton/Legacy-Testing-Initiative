@@ -1,0 +1,21 @@
+[package]
+name = "lti-assets"
+description = "Reads textures from the Portal installation: VPK, VMT and VTF"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+lti-compile.workspace = true
+lti-level.workspace = true
+lti-vmf.workspace = true
+tempfile.workspace = true

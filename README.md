@@ -1,21 +1,20 @@
-# Super GLaDOS Maker
+# Legacy Testing Initiative
 
 A simple and intuitive level maker for Portal 1 that resembles the Perpetual
 Testing Initiative editor from the second game.
 
-> Super GLaDOS Maker is a fan project. It is not affiliated with, endorsed by or
+> Legacy Testing Initiative is a fan project. It is not affiliated with, endorsed by or
 > sponsored by Valve. Portal and Source are trademarks of Valve Corporation.
 > This repository contains no Valve files: the program reads everything it needs
 > from your own copy of the game.
 
 ## Status
 
-Stage 5 of 7: connections. You can shape a room, choose which faces accept
-portals, add the entrance, the exit, doors, floor buttons, cubes, cube droppers
-and portal gun pedestals, choose which button opens which door, and play the
-result in Portal. A line of lights goes from each button to a sign beside the
-door it opens. While the button is down, the line changes color and the sign
-changes from a cross to a check mark.
+In development. You can shape a room, choose which
+faces accept portals, add the puzzle elements of Portal 1, choose which button
+opens which door, and play the result in Portal. A line of lights goes from each
+button to a sign beside the door it opens. While the button is down, the line
+changes color and the sign changes from a cross to a check mark.
 
 ## Requirements
 
@@ -30,7 +29,7 @@ changes from a cross to a check mark.
 ## The editor
 
 ```sh
-cargo run --release -p sgm-app
+cargo run --release -p lti-app
 ```
 
 | Mouse or key | Effect |
@@ -66,19 +65,19 @@ stays down.
 A chamber gets its light from observation rooms, so it needs at least one. The
 other mouse button on their window chooses between three sizes.
 
-`examples/elements.sgm.json` is a chamber with one of each element, and
-`examples/connections.sgm.json` has a door that needs four buttons and an exit
+`examples/elements.lti.json` is a chamber with one of each element, and
+`examples/connections.lti.json` has a door that needs four buttons and an exit
 that needs two. The other files there try out one element each, such as
-`pedestal-button.sgm.json`.
+`pedestal-button.lti.json`.
 
-Installed maps always start with `sgm_`, so original maps are never replaced.
+Installed maps always start with `lti_`, so original maps are never replaced.
 
 ## The command line
 
 ```sh
-cargo run -p sgm-cli -- new-room my-room.sgm.json --size 4x4x2 --metal east
-cargo run -p sgm-cli -- build my-room.sgm.json
-cargo run -p sgm-cli -- play sgm_my_room
+cargo run -p lti-cli -- new-room my-room.lti.json --size 4x4x2 --metal east
+cargo run -p lti-cli -- build my-room.lti.json
+cargo run -p lti-cli -- play lti_my_room
 ```
 
 `build` accepts `--final` for full quality lighting, `--portal <folder>` when the
@@ -89,13 +88,13 @@ the game folder untouched.
 
 | Crate | Purpose |
 | --- | --- |
-| `sgm-level` | Block grid, surfaces, elements, sculpting, undo, validation and project file |
-| `sgm-vmf` | Converts a level into a VMF, with the entities of each element |
-| `sgm-assets` | Reads textures and models from the game: VPK, VMT, VTF and MDL |
-| `sgm-compile` | Finds and runs `vbsp`, `vvis` and `vrad`, reads their logs, opens the game |
-| `sgm-render` | Camera, picking, meshes and WGSL shaders |
-| `sgm-app` | The desktop editor. Texts are in `crates/sgm-app/locales` |
-| `sgm-cli` | The `sgm` command |
+| `lti-level` | Block grid, surfaces, elements, sculpting, undo, validation and project file |
+| `lti-vmf` | Converts a level into a VMF, with the entities of each element |
+| `lti-assets` | Reads textures and models from the game: VPK, VMT, VTF and MDL |
+| `lti-compile` | Finds and runs `vbsp`, `vvis` and `vrad`, reads their logs, opens the game |
+| `lti-render` | Camera, picking, meshes and WGSL shaders |
+| `lti-app` | The desktop editor. Texts are in `crates/lti-app/locales` |
+| `lti-cli` | The `lti` command |
 
 ## Development
 
@@ -107,7 +106,7 @@ cargo test --workspace
 # changing it, and saves pictures of the editor in target/pictures.
 cargo test --workspace -- --ignored
 # After an intended change in the generated VMF. Review the diff.
-UPDATE_GOLDEN=1 cargo test -p sgm-vmf
+UPDATE_GOLDEN=1 cargo test -p lti-vmf
 ```
 
 ## License

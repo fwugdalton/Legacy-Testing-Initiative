@@ -1,0 +1,1346 @@
+//! The window: open level, menus, tools and panels.
+
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
+use lti_compile::{InstallError, MapName, PortalInstall, Profile};
+use lti_level::{
+    Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER, MAX_PANE,
+    MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface,
+};
+
+use crate::autosave::{Autosave, INTERVAL, Recovered};
+use crate::library::Library;
+use crate::messages;
+use crate::play::{Job, Request};
+use crate::settings::Settings;
+use crate::texts::{Language, Texts};
+use crate::viewport::Viewport;
+
+/// Extension of the project files.
+const EXTENSION: &str = "lti.json";
+
+/// Extension of the project files before the program was renamed. They can still be opened.
+const OLD_EXTENSION: &str = "sgm.json";
+
+/// Size of the room a new level starts with, in blocks.
+const NEW_ROOM: [u8; 3] = [6, 6, 3];
+
+/// Choices for how long a pedestal button stays down. Zero means forever.
+pub const SECONDS: [u8; 9] = [0, 3, 5, 10, 15, 20, 30, 45, 60];
+
+/// Everything the user can ask for, from a menu, a button or the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    Quit,
+    Undo,
+    Redo,
+    Escape,
+    Frame,
+    Push,
+    Pull,
+    Paint(Surface),
+    /// Switches between the two surfaces.
+    TogglePaint,
+    /// Puts an element on the selected face.
+    Place(ElementKind),
+    /// Turns the selected elements.
+    Turn,
+    /// Sets how long the selected buttons stay down.
+    Seconds(u8),
+    /// Changes the number of the chamber.
+    Number(u8),
+    /// Sets how many blocks the selected lifts go up and the panels come out, or how wide
+    /// the windows are.
+    Height(u8),
+    /// Sets whether the selected lifts are of concrete.
+    Concrete(bool),
+    /// Sets how steep the selected angled panels and ramps are, in degrees.
+    Tilt(u8),
+    /// Turns the selected angled panels into ramps, or the other way around.
+    Kind(ElementKind),
+    /// Removes the selected elements.
+    Delete,
+    /// Waits for a click on what to connect to the selected element.
+    Connect,
+    Copy,
+    Paste,
+    StartingGun(StartingGun),
+    Play,
+    ChooseFolder,
+    Language(Language),
+    FullQuality(bool),
+}
+
+/// Shortcut that uses Ctrl, or Command on other systems.
+const fn command(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::COMMAND, key)
+}
+
+/// Shortcut with a single key.
+const fn plain(key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(Modifiers::NONE, key)
+}
+
+/// Shortcuts that work anywhere. The ones with more modifiers come first,
+/// because they would also match the simpler ones.
+const GLOBAL_SHORTCUTS: [(KeyboardShortcut, Action); 6] = [
+    (
+        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S),
+        Action::SaveAs,
+    ),
+    (command(Key::S), Action::Save),
+    (command(Key::N), Action::New),
+    (command(Key::O), Action::Open),
+    (command(Key::Q), Action::Quit),
+    (plain(Key::F9), Action::Play),
+];
+
+/// Shortcuts that would get in the way of typing.
+const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 12] = [
+    (
+        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
+        Action::Redo,
+    ),
+    (command(Key::Z), Action::Undo),
+    (command(Key::Y), Action::Redo),
+    (plain(Key::Escape), Action::Escape),
+    (plain(Key::F), Action::Frame),
+    (plain(Key::Plus), Action::Push),
+    (plain(Key::Equals), Action::Push),
+    (plain(Key::Minus), Action::Pull),
+    (plain(Key::P), Action::TogglePaint),
+    (plain(Key::R), Action::Turn),
+    (plain(Key::Delete), Action::Delete),
+    (plain(Key::C), Action::Connect),
+];
+
+/// Something that would lose unsaved changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Departure {
+    New,
+    Open,
+    Quit,
+}
+
+/// Answer of a file dialog.
+enum Picked {
+    Open(PathBuf),
+    Save(PathBuf),
+    PortalFolder(PathBuf),
+}
+
+/// The whole program.
+pub struct App {
+    ctx: egui::Context,
+    texts: Texts,
+    settings: Settings,
+    /// Folder for settings, automatic copies and the Wine prefix.
+    data: Option<PathBuf>,
+    install: Result<PortalInstall, InstallError>,
+
+    document: Document,
+    /// File of the open level, once it has one.
+    project: Option<PathBuf>,
+    /// Text of the name field, which only changes the level when it is ready.
+    name: String,
+    /// Grows with every change of the level.
+    revision: u64,
+    problems: Vec<Problem>,
+    viewport: Viewport,
+
+    autosave: Option<Autosave>,
+    recovered: Vec<Recovered>,
+    /// File dialog in progress. It runs in another thread.
+    dialog: Option<Receiver<Picked>>,
+    /// Waiting for the user to decide about unsaved changes.
+    confirming: Option<Departure>,
+    /// What to do after the level is saved.
+    after_saving: Option<Departure>,
+    /// The window may close without more questions.
+    quitting: bool,
+    job: Option<Job>,
+    /// Error shown at the top of the window.
+    notice: Option<String>,
+    title: String,
+    /// Open the game after compiling. Tests turn this off.
+    launch_game: bool,
+}
+
+impl App {
+    /// Prepares the program. `data` is the folder for its own files.
+    pub fn new(cc: &eframe::CreationContext<'_>, data: Option<PathBuf>) -> Self {
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        let settings = data.as_deref().map(Settings::load).unwrap_or_default();
+        let texts = Texts::new(settings.language.unwrap_or_else(Language::of_system));
+        let copies = data.as_ref().map(|folder| folder.join("autosave"));
+        // Looked up before starting our own session.
+        let recovered = copies
+            .as_deref()
+            .map(Autosave::recoverable)
+            .unwrap_or_default();
+        let mut notice = None;
+        let autosave = copies.and_then(|folder| {
+            Autosave::start(&folder)
+                .map_err(|error| {
+                    notice = Some(texts.with("error-autosave", "reason", error.to_string()));
+                })
+                .ok()
+        });
+        let mut app = Self {
+            ctx: cc.egui_ctx.clone(),
+            install: find_portal(&settings),
+            document: Document::new(new_level(&texts)),
+            texts,
+            settings,
+            data,
+            project: None,
+            name: String::new(),
+            revision: 0,
+            problems: Vec::new(),
+            viewport: Viewport::new(cc.wgpu_render_state.clone()),
+            autosave,
+            recovered,
+            dialog: None,
+            confirming: None,
+            after_saving: None,
+            quitting: false,
+            job: None,
+            notice,
+            title: String::new(),
+            launch_game: true,
+        };
+        app.load_library();
+        app.replace(app.document.clone(), None);
+        app
+    }
+
+    /// Shows an error at the top of the window.
+    fn complain(&mut self, id: &str, reason: String) {
+        self.notice = Some(self.texts.with(id, "reason", reason));
+    }
+
+    /// Reads the textures and the models of the game, if it was found.
+    fn load_library(&mut self) {
+        match &self.install {
+            Ok(install) => match Library::read(install) {
+                Ok(library) => {
+                    self.viewport.set_library(library);
+                    self.viewport.refresh(self.document.level());
+                }
+                Err(error) => self.complain("error-textures", error.to_string()),
+            },
+            Err(error) => self.notice = Some(messages::install(&self.texts, error)),
+        }
+    }
+
+    // ----- Open level -----
+
+    /// Starts working on another document.
+    fn replace(&mut self, document: Document, project: Option<PathBuf>) {
+        self.document = document;
+        self.project = project;
+        self.viewport.select([].into());
+        self.changed();
+        self.viewport.frame(self.document.level());
+        if let Some(autosave) = &mut self.autosave {
+            autosave.clear(self.revision);
+        }
+        self.remember_project();
+    }
+
+    /// Tells the automatic copy which file is open.
+    fn remember_project(&mut self) {
+        if let Some(autosave) = &mut self.autosave
+            && let Err(error) = autosave.set_project(self.project.as_deref())
+        {
+            self.complain("error-autosave", error.to_string());
+        }
+    }
+
+    /// Updates everything that depends on the content of the level.
+    fn changed(&mut self) {
+        self.revision += 1;
+        self.problems = self.document.level().validate();
+        self.name.clone_from(&self.document.level().name);
+        self.viewport.refresh(self.document.level());
+    }
+
+    /// Changes the level, recording the change for undo.
+    fn edit(&mut self, change: impl FnOnce(&mut Level)) {
+        if self.document.edit(change) {
+            self.changed();
+        }
+    }
+
+    /// Opens a project file.
+    pub fn open(&mut self, path: PathBuf) {
+        match Level::load(&path) {
+            Ok(level) => self.replace(Document::new(level), Some(path)),
+            Err(error) => {
+                let reason = messages::project(&self.texts, &error);
+                self.complain("error-open", reason);
+            }
+        }
+    }
+
+    /// Saves to the given file and continues with what was waiting for it.
+    fn save_to(&mut self, path: PathBuf) {
+        let path = with_extension(path);
+        if let Err(error) = self.document.level().save(&path) {
+            let reason = messages::project(&self.texts, &error);
+            self.complain("error-save", reason);
+            self.after_saving = None;
+            return;
+        }
+        self.document.mark_saved();
+        self.project = Some(path);
+        if let Some(autosave) = &mut self.autosave {
+            autosave.clear(self.revision);
+        }
+        self.remember_project();
+        if let Some(departure) = self.after_saving.take() {
+            self.depart(departure);
+        }
+    }
+
+    /// Saves to the current file, or asks for one.
+    fn save(&mut self) {
+        match self.project.clone() {
+            Some(path) => self.save_to(path),
+            None => self.ask_where_to_save(),
+        }
+    }
+
+    /// Leaves the current level, asking first if there are unsaved changes.
+    fn leave(&mut self, departure: Departure) {
+        if self.document.is_modified() {
+            self.confirming = Some(departure);
+        } else {
+            self.depart(departure);
+        }
+    }
+
+    /// Leaves the current level without asking.
+    fn depart(&mut self, departure: Departure) {
+        match departure {
+            Departure::New => {
+                self.replace(Document::new(new_level(&self.texts)), None);
+            }
+            Departure::Open => self.ask(|dialog| dialog.pick_file().map(Picked::Open)),
+            Departure::Quit => {
+                self.quitting = true;
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    // ----- File dialogs -----
+
+    /// Opens a file dialog in another thread, so the window keeps responding.
+    fn ask(&mut self, pick: impl FnOnce(rfd::FileDialog) -> Option<Picked> + Send + 'static) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("Legacy Testing Initiative", &[EXTENSION, OLD_EXTENSION]);
+        if let Some(folder) = self.project.as_deref().and_then(Path::parent) {
+            dialog = dialog.set_directory(folder);
+        }
+        let (sender, receiver) = mpsc::channel();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            if let Some(picked) = pick(dialog) {
+                // Fails only if the program is closing.
+                let _ = sender.send(picked);
+            }
+            // The end of the channel tells that nothing was chosen.
+            drop(sender);
+            ctx.request_repaint();
+        });
+        self.dialog = Some(receiver);
+    }
+
+    /// Asks for the file of a level that has none.
+    fn ask_where_to_save(&mut self) {
+        let name = file_name(&self.document.level().name);
+        self.ask(move |dialog| dialog.set_file_name(name).save_file().map(Picked::Save));
+    }
+
+    /// Takes the answer of the file dialog, if there is one.
+    fn poll_dialog(&mut self) {
+        let Some(dialog) = &self.dialog else { return };
+        let picked = match dialog.try_recv() {
+            Ok(picked) => picked,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.dialog = None;
+                self.after_saving = None;
+                return;
+            }
+        };
+        self.dialog = None;
+        match picked {
+            Picked::Open(path) => self.open(path),
+            Picked::Save(path) => self.save_to(path),
+            Picked::PortalFolder(path) => {
+                self.settings.portal_folder = Some(path);
+                self.save_settings();
+                self.notice = None;
+                self.install = find_portal(&self.settings);
+                self.load_library();
+            }
+        }
+    }
+
+    /// Writes the settings to disk.
+    fn save_settings(&mut self) {
+        if let Some(folder) = &self.data
+            && let Err(error) = self.settings.save(folder)
+        {
+            self.complain("error-settings", error.to_string());
+        }
+    }
+
+    // ----- Actions -----
+
+    /// Tells whether an action makes sense now.
+    fn is_available(&self, action: Action) -> bool {
+        let selection = self.viewport.selection();
+        match action {
+            Action::Undo => self.document.can_undo(),
+            Action::Redo => self.document.can_redo(),
+            Action::Push | Action::Pull | Action::Paint(_) | Action::TogglePaint | Action::Copy => {
+                !selection.is_empty()
+            }
+            Action::Paste => selection.len() == 1,
+            Action::Turn | Action::Delete => {
+                let level = self.document.level();
+                selection.iter().any(|face| level.element(*face).is_some())
+            }
+            Action::Connect => {
+                let selected = self.selected_face();
+                let element = selected.and_then(|face| self.document.level().element(face));
+                element.is_some_and(|Element { kind, .. }| kind.is_activator() || kind.is_target())
+            }
+            Action::Play => {
+                self.job.is_none() && !self.problems.iter().any(|problem| problem.is_blocking())
+            }
+            _ => true,
+        }
+    }
+
+    /// The selected face, if it is the only one.
+    fn selected_face(&self) -> Option<Face> {
+        let selection = self.viewport.selection();
+        selection.first().filter(|_| selection.len() == 1).copied()
+    }
+
+    /// Places an element on each of the selected faces with room for it. Explains it
+    /// if none has.
+    fn place(&mut self, kind: ElementKind) {
+        let selected = self.viewport.selection().clone();
+        if selected.is_empty() {
+            self.notice = Some(self.texts.get("elements-hint"));
+            return;
+        }
+        let mut placed = BTreeSet::new();
+        self.edit(|level| {
+            for face in selected {
+                let face = level.landing(face, kind);
+                // Looks at the ones it has just placed as well.
+                if level.can_place(face, kind, None) {
+                    level.place(face, level.suited(face, kind));
+                    placed.insert(face);
+                }
+            }
+        });
+        if placed.is_empty() {
+            self.notice = Some(self.texts.get(messages::fit(kind)));
+        } else {
+            self.viewport.select(placed);
+        }
+    }
+
+    /// Changes or removes the elements of the selected faces.
+    fn change_elements(&mut self, change: impl Fn(Element) -> Option<Element>) {
+        let faces = self.viewport.selection().clone();
+        self.edit(|level| {
+            for face in faces {
+                let element = level.element(face).and_then(&change);
+                level.set_element(face, element);
+            }
+        });
+    }
+
+    /// Pastes copied faces on the selected one.
+    fn paste(&mut self, text: &str) {
+        let Some(face) = self.selected_face() else {
+            return;
+        };
+        let mut pasted = [].into();
+        self.edit(|level| pasted = level.paste(text, face));
+        if !pasted.is_empty() {
+            self.viewport.select(pasted);
+        }
+    }
+
+    /// Does what the user asked for.
+    fn run(&mut self, action: Action) {
+        self.commit_name();
+        if !self.is_available(action) {
+            return;
+        }
+        match action {
+            Action::New => self.leave(Departure::New),
+            Action::Open => self.leave(Departure::Open),
+            Action::Quit => self.leave(Departure::Quit),
+            Action::Save => self.save(),
+            Action::SaveAs => self.ask_where_to_save(),
+            Action::Undo => {
+                self.document.undo();
+                self.changed();
+            }
+            Action::Redo => {
+                self.document.redo();
+                self.changed();
+            }
+            Action::Escape => self.viewport.escape(self.document.level()),
+            Action::Frame => self.viewport.frame(self.document.level()),
+            Action::Push => self.move_selection(1),
+            Action::Pull => self.move_selection(-1),
+            Action::Paint(surface) => self.paint(surface),
+            Action::TogglePaint => {
+                let level = self.document.level();
+                let any_portal = self
+                    .viewport
+                    .selection()
+                    .iter()
+                    .any(|face| level.surface(*face) == Surface::Portal);
+                self.paint(if any_portal {
+                    Surface::NoPortal
+                } else {
+                    Surface::Portal
+                });
+            }
+            Action::Place(kind) => self.place(kind),
+            Action::Turn => self.change_elements(|element| {
+                Some(Element {
+                    facing: element.facing.turned_left(),
+                    ..element
+                })
+            }),
+            Action::Seconds(seconds) => {
+                self.change_elements(|element| Some(Element { seconds, ..element }));
+            }
+            Action::Number(number) => {
+                self.change_elements(|element| Some(Element { number, ..element }));
+            }
+            Action::Height(height) => {
+                let faces = self.viewport.selection().clone();
+                self.edit(|level| {
+                    for face in faces {
+                        let element = level.element(face);
+                        let element = element.map(|element| level.resized(face, element, height));
+                        level.set_element(face, element);
+                    }
+                });
+            }
+            Action::Tilt(tilt) => {
+                self.change_elements(|element| Some(Element { tilt, ..element }));
+            }
+            Action::Kind(kind) => {
+                self.change_elements(|element| Some(Element { kind, ..element }));
+            }
+            Action::Concrete(concrete) => {
+                self.change_elements(|element| {
+                    Some(Element {
+                        concrete,
+                        ..element
+                    })
+                });
+            }
+            Action::Delete => self.change_elements(|_| None),
+            Action::Connect => {
+                if let Some(face) = self.selected_face() {
+                    self.viewport.connect(face);
+                }
+            }
+            Action::Copy => {
+                let selection = self.viewport.selection();
+                if let Some(text) = self.document.level().copy(selection) {
+                    self.ctx.copy_text(text);
+                }
+            }
+            // The answer arrives as an event, see `clipboard`.
+            Action::Paste => self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+            Action::StartingGun(gun) => self.edit(|level| level.starting_gun = gun),
+            Action::Play => self.play(),
+            Action::ChooseFolder => {
+                self.ask(|dialog| dialog.pick_folder().map(Picked::PortalFolder));
+            }
+            Action::Language(language) => {
+                self.texts = Texts::new(language);
+                self.settings.language = Some(language);
+                self.save_settings();
+            }
+            Action::FullQuality(full) => {
+                self.settings.full_quality = full;
+                self.save_settings();
+            }
+        }
+    }
+
+    /// Pushes or pulls the selected faces by one block.
+    fn move_selection(&mut self, steps: i32) {
+        let faces = self.viewport.selection().clone();
+        let mut moved = faces.clone();
+        self.edit(|level| (moved, _) = level.move_faces(&faces, steps));
+        self.viewport.select(moved);
+    }
+
+    /// Changes the surface of the selected faces.
+    fn paint(&mut self, surface: Surface) {
+        let faces = self.viewport.selection().clone();
+        self.edit(|level| {
+            for face in faces {
+                level.set_surface(face, surface);
+            }
+        });
+    }
+
+    /// Applies the name field to the level.
+    fn commit_name(&mut self) {
+        let name = self.name.trim().to_owned();
+        if name.is_empty() {
+            self.name.clone_from(&self.document.level().name);
+        } else {
+            self.edit(|level| level.name = name);
+        }
+    }
+
+    /// Compiles the level and opens the game.
+    fn play(&mut self) {
+        let install = match &self.install {
+            Ok(install) => install.clone(),
+            Err(error) => {
+                self.notice = Some(messages::install(&self.texts, error));
+                return;
+            }
+        };
+        // The button is disabled while there are problems, so this only fails
+        // if the two checks ever disagree. Then the list shows why.
+        let vmf = match lti_vmf::export(self.document.level()) {
+            Ok(vmf) => vmf,
+            Err(error) => {
+                self.problems = error.0;
+                return;
+            }
+        };
+        let request = Request {
+            vmf,
+            map: MapName::from_level(&self.document.level().name),
+            install,
+            data: self.data.clone().unwrap_or_else(std::env::temp_dir),
+            profile: if self.settings.full_quality {
+                Profile::Final
+            } else {
+                Profile::Fast
+            },
+            launch: self.launch_game,
+        };
+        self.job = Some(Job::start(request, &self.ctx));
+    }
+
+    // ----- Window -----
+
+    /// Tells whether a dialog is covering the window.
+    fn is_blocked(&self) -> bool {
+        self.job.is_some() || self.confirming.is_some() || !self.recovered.is_empty()
+    }
+
+    /// Finds the action of the keys that were pressed.
+    fn shortcut(&self, ctx: &egui::Context) -> Option<Action> {
+        if self.is_blocked() {
+            return None;
+        }
+        let typing = ctx.text_edit_focused();
+        let edit: &[_] = if typing { &[] } else { &EDIT_SHORTCUTS };
+        ctx.input_mut(|input| {
+            GLOBAL_SHORTCUTS
+                .iter()
+                .chain(edit)
+                .find(|(shortcut, _)| input.consume_shortcut(shortcut))
+                .map(|(_, action)| *action)
+        })
+    }
+
+    /// Handles the clipboard, which the system reports as events and not keys.
+    fn clipboard(&mut self, ctx: &egui::Context) {
+        if self.is_blocked() || ctx.text_edit_focused() {
+            return;
+        }
+        for event in ctx.input(|input| input.events.clone()) {
+            match event {
+                egui::Event::Copy => self.run(Action::Copy),
+                egui::Event::Paste(text) => self.paste(&text),
+                _ => {}
+            }
+        }
+    }
+
+    /// Menu item or button for an action, with its shortcut.
+    fn button(&self, ui: &mut egui::Ui, text: &str, action: Action) -> Option<Action> {
+        let mut button = egui::Button::new(self.texts.get(text));
+        let shortcut = GLOBAL_SHORTCUTS
+            .iter()
+            .chain(&EDIT_SHORTCUTS)
+            .find(|(_, other)| *other == action)
+            .map(|(shortcut, _)| ui.format_shortcut(shortcut));
+        let in_menu = egui::containers::menu::is_in_menu(ui);
+        if let Some(shortcut) = shortcut.as_ref().filter(|_| in_menu) {
+            button = button.shortcut_text(shortcut);
+        }
+        let mut response = ui.add_enabled(self.is_available(action), button);
+        if !in_menu {
+            let hint = match action {
+                Action::Push => Some("hint-push"),
+                Action::Pull => Some("hint-pull"),
+                Action::Paint(Surface::Portal) => Some("hint-portal-surface"),
+                Action::Paint(Surface::NoPortal) => Some("hint-no-portal-surface"),
+                Action::Connect => Some("hint-connect"),
+                Action::Play => Some("hint-play"),
+                _ => None,
+            };
+            let hint: Vec<_> = hint.map(|id| self.texts.get(id)).into_iter().collect();
+            let lines = [hint, shortcut.into_iter().collect()].concat();
+            if !lines.is_empty() {
+                let lines = lines.join("\n");
+                response = response
+                    .on_hover_text(&lines)
+                    .on_disabled_hover_text(&lines);
+            }
+        }
+        response.clicked().then_some(action)
+    }
+
+    /// Menus at the top of the window.
+    fn menus(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut chosen = None;
+        let mut section = |ui: &mut egui::Ui, title: &str, items: &[(&str, Action)]| {
+            ui.menu_button(self.texts.get(title), |ui| {
+                for (text, action) in items {
+                    chosen = chosen.or(self.button(ui, text, *action));
+                }
+            });
+        };
+        section(
+            ui,
+            "menu-file",
+            &[
+                ("action-new", Action::New),
+                ("action-open", Action::Open),
+                ("action-save", Action::Save),
+                ("action-save-as", Action::SaveAs),
+                ("action-quit", Action::Quit),
+            ],
+        );
+        section(
+            ui,
+            "menu-edit",
+            &[
+                ("action-undo", Action::Undo),
+                ("action-redo", Action::Redo),
+                ("action-clear-selection", Action::Escape),
+                ("action-copy", Action::Copy),
+                ("action-paste", Action::Paste),
+                ("action-turn", Action::Turn),
+                ("action-connect", Action::Connect),
+                ("action-delete", Action::Delete),
+            ],
+        );
+        section(ui, "menu-view", &[("action-frame", Action::Frame)]);
+        ui.menu_button(self.texts.get("menu-settings"), |ui| {
+            ui.menu_button(self.texts.get("language"), |ui| {
+                for language in Language::ALL {
+                    let current = language == self.texts.language();
+                    if ui.radio(current, language.name()).clicked() {
+                        chosen = Some(Action::Language(language));
+                    }
+                }
+            });
+            ui.menu_button(self.texts.get("quality"), |ui| {
+                for (text, full) in [("quality-fast", false), ("quality-final", true)] {
+                    let current = self.settings.full_quality == full;
+                    if ui.radio(current, self.texts.get(text)).clicked() {
+                        chosen = Some(Action::FullQuality(full));
+                    }
+                }
+            });
+            chosen = chosen.or(self.button(ui, "action-portal-folder", Action::ChooseFolder));
+        });
+        chosen
+    }
+
+    /// Row of tools below the menus.
+    fn tools(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut chosen = None;
+        let groups: [&[(&str, Action)]; 4] = [
+            &[("action-undo", Action::Undo), ("action-redo", Action::Redo)],
+            &[("action-push", Action::Push), ("action-pull", Action::Pull)],
+            &[
+                ("action-portal-surface", Action::Paint(Surface::Portal)),
+                ("action-no-portal-surface", Action::Paint(Surface::NoPortal)),
+            ],
+            &[
+                ("action-turn", Action::Turn),
+                ("action-connect", Action::Connect),
+                ("action-delete", Action::Delete),
+            ],
+        ];
+        for group in groups {
+            for (text, action) in group {
+                chosen = chosen.or(self.button(ui, text, *action));
+            }
+            ui.separator();
+        }
+        chosen.or(self.button(ui, "action-play", Action::Play))
+    }
+
+    /// Panel with the elements, to drag into the view or to click.
+    fn palette(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let texts = &self.texts;
+        let mut chosen = None;
+        ui.add_space(6.0);
+        ui.heading(texts.get("panel-elements"));
+        // A ramp comes from the menu of an angled panel.
+        let kinds = ElementKind::ALL.into_iter();
+        for kind in kinds.filter(|kind| *kind != ElementKind::Ramp) {
+            let button = egui::Button::new(texts.get(messages::element(kind)))
+                .sense(egui::Sense::click_and_drag())
+                .min_size(egui::vec2(ui.available_width(), 26.0));
+            let response = ui.add(button).on_hover_text(texts.get(messages::fit(kind)));
+            response.dnd_set_drag_payload(kind);
+            if response.clicked() {
+                chosen = Some(Action::Place(kind));
+            }
+        }
+        ui.weak(texts.get("elements-hint"));
+        ui.add_space(10.0);
+        ui.heading(texts.get("starting-gun"));
+        let current = self.document.level().starting_gun;
+        for (text, gun) in [
+            ("gun-none", StartingGun::None),
+            ("gun-blue", StartingGun::Blue),
+            ("gun-full", StartingGun::Full),
+        ] {
+            if ui.radio(current == gun, texts.get(text)).clicked() {
+                chosen = Some(Action::StartingGun(gun));
+            }
+        }
+        chosen
+    }
+
+    /// Choice of a length in blocks.
+    fn blocks(&self, ui: &mut egui::Ui, text: &str, current: u8, max: u8) -> Option<Action> {
+        let name = |blocks| self.texts.with("lift-blocks", "blocks", blocks);
+        self.choose(ui, text, current, 1..=max, name)
+            .map(Action::Height)
+    }
+
+    /// List to choose from, with a label. Returns what was chosen, if it is new.
+    fn choose<T: Copy + PartialEq>(
+        &self,
+        ui: &mut egui::Ui,
+        text: &str,
+        current: T,
+        options: impl IntoIterator<Item = T>,
+        name: impl Fn(T) -> String,
+    ) -> Option<T> {
+        let mut chosen = None;
+        let label = ui.label(self.texts.get(text));
+        egui::ComboBox::from_id_salt(text)
+            .selected_text(name(current))
+            .show_ui(ui, |ui| {
+                for option in options {
+                    let is_current = option == current;
+                    if ui.selectable_label(is_current, name(option)).clicked() && !is_current {
+                        chosen = Some(option);
+                    }
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        chosen
+    }
+
+    /// Settings and connections of the selected element.
+    fn selected_element(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let texts = &self.texts;
+        let level = self.document.level();
+        // Glass and grates usually come in rows, which change together.
+        let mut selected = self.viewport.selection().iter();
+        let first = level.element(*selected.next()?);
+        if let Some(Element { kind, height, .. }) = first
+            && kind.is_pane()
+            && selected.all(|face| level.element(*face).is_some_and(|e| e.kind.is_pane()))
+        {
+            return self.blocks(ui, "pane-length", height, MAX_PANE);
+        }
+        let face = self.selected_face()?;
+        let element = level.element(face)?;
+        let Element {
+            kind,
+            seconds,
+            height,
+            number,
+            ..
+        } = element;
+        let mut tilt = || {
+            // A ramp does not go further than this.
+            let most = Element {
+                tilt: 90,
+                ..element
+            }
+            .slope();
+            let options = (MIN_TILT..=most).step_by(5);
+            let name = |tilt| format!("{tilt}°");
+            self.choose(ui, "panel-tilt", element.slope(), options, name)
+                .map(Action::Tilt)
+        };
+        if kind == ElementKind::Ramp {
+            return tilt();
+        }
+        if kind == ElementKind::Entrance {
+            let options = 0..=MAX_NUMBER;
+            let name = |number| format!("{number:02}");
+            return self
+                .choose(ui, "sign-number", number, options, name)
+                .map(Action::Number);
+        }
+        if kind == ElementKind::ObservationRoom {
+            let name = |blocks| texts.get(messages::window(blocks));
+            return self
+                .choose(ui, "window-size", height, 0..=MAX_WINDOW, name)
+                .map(Action::Height);
+        }
+        if !kind.is_target() && !kind.is_activator() {
+            return None;
+        }
+        let mut chosen = None;
+        if kind == ElementKind::AngledPanel {
+            chosen = tilt();
+        }
+        if kind == ElementKind::PedestalButton {
+            let name = |seconds| match seconds {
+                0 => texts.get("button-forever"),
+                _ => texts.with("button-seconds", "seconds", seconds),
+            };
+            chosen = self
+                .choose(ui, "button-time", seconds, SECONDS, name)
+                .map(Action::Seconds);
+        }
+        if kind == ElementKind::Countdown {
+            let name = |seconds| texts.with("button-seconds", "seconds", seconds);
+            let options = SECONDS.into_iter().filter(|seconds| *seconds > 0);
+            chosen = self
+                .choose(ui, "countdown-time", seconds, options, name)
+                .map(Action::Seconds);
+        }
+        if let ElementKind::Lift | ElementKind::Panel = kind {
+            let text = match kind {
+                ElementKind::Lift => "lift-height",
+                _ => "panel-reach",
+            };
+            chosen = self.blocks(ui, text, height, MAX_LIFT);
+        }
+        let count = level.connected(face).count();
+        ui.label(texts.with("connection-count", "count", count));
+        if kind.is_target() {
+            ui.label(texts.get(match (kind, level.buttons(face).count()) {
+                (ElementKind::Stairs, 0) => "stairs-up",
+                (ElementKind::Stairs, _) => "stairs-all",
+                (ElementKind::BluePortal | ElementKind::OrangePortal, 0) => "portal-open",
+                (ElementKind::BluePortal | ElementKind::OrangePortal, _) => "portal-all",
+                (ElementKind::Platform, 0) => "platform-always",
+                (ElementKind::Platform, _) => "platform-all",
+                (ElementKind::Lift, 0) => "lift-step",
+                (ElementKind::Lift, _) => "lift-all",
+                (ElementKind::Panel, 0) => "panel-out",
+                (ElementKind::Panel, _) => "panel-all",
+                (ElementKind::AngledPanel, 0) => "angled-panel-up",
+                (ElementKind::AngledPanel, _) => "angled-panel-all",
+                (ElementKind::Incinerator, 0) => "incinerator-open",
+                (ElementKind::Incinerator, _) => "incinerator-all",
+                (ElementKind::RocketTurret, 0) => "rocket-turret-on",
+                (ElementKind::RocketTurret, _) => "rocket-turret-all",
+                (ElementKind::Countdown, 0) => "countdown-always",
+                (ElementKind::Countdown, _) => "countdown-all",
+                (_, 0) => "door-open",
+                _ => "door-all",
+            }));
+        }
+        if kind == ElementKind::Incinerator {
+            ui.label(texts.get("incinerator-burns"));
+        }
+        if kind == ElementKind::Countdown {
+            ui.label(texts.get("countdown-ends"));
+        }
+        if self.viewport.connecting().is_some() {
+            ui.colored_label(ui.visuals().warn_fg_color, texts.get("connect-hint"));
+        }
+        chosen
+    }
+
+    /// Menu of the lift, the angled panel, the ramp or the observation room that was
+    /// clicked with the other mouse button.
+    fn context_menu(&self, response: &egui::Response) -> Option<Action> {
+        let element = self.document.level().element(self.selected_face()?)?;
+        let options = match element.kind {
+            ElementKind::Lift => vec![
+                ("lift-glass", Action::Concrete(false), !element.concrete),
+                ("lift-concrete", Action::Concrete(true), element.concrete),
+            ],
+            ElementKind::AngledPanel | ElementKind::Ramp => {
+                let kinds = [ElementKind::AngledPanel, ElementKind::Ramp].into_iter();
+                let option = |kind| {
+                    (
+                        messages::element(kind),
+                        Action::Kind(kind),
+                        element.kind == kind,
+                    )
+                };
+                kinds.map(option).collect()
+            }
+            ElementKind::ObservationRoom => {
+                let option = |blocks| {
+                    let current = element.height == blocks;
+                    (messages::window(blocks), Action::Height(blocks), current)
+                };
+                (0..=MAX_WINDOW).map(option).collect()
+            }
+            _ => return None,
+        };
+        let mut chosen = None;
+        egui::Popup::context_menu(response).show(|ui| {
+            for (text, action, current) in options {
+                if ui.radio(current, self.texts.get(text)).clicked() && !current {
+                    chosen = Some(action);
+                }
+            }
+        });
+        chosen
+    }
+
+    /// Panel with information about the level.
+    fn side_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let texts = &self.texts;
+        ui.add_space(6.0);
+        ui.heading(texts.get("panel-level"));
+        let label = ui.label(texts.get("level-name"));
+        let field = ui
+            .text_edit_singleline(&mut self.name)
+            .labelled_by(label.id);
+        let cells = self.document.level().open_cells().len();
+        ui.weak(texts.with("level-size", "cells", cells));
+
+        ui.add_space(10.0);
+        ui.heading(texts.get("panel-selection"));
+        ui.label(match self.viewport.selection().len() {
+            0 => texts.get("selection-none"),
+            faces => texts.with("selection-count", "faces", faces),
+        });
+        let chosen = self.selected_element(ui);
+
+        ui.add_space(10.0);
+        ui.heading(texts.get("panel-problems"));
+        if self.problems.is_empty() {
+            ui.label(texts.get("problems-none"));
+        }
+        for problem in &self.problems {
+            let mut text = egui::RichText::new(messages::problem(texts, *problem));
+            if problem.is_blocking() {
+                text = text.color(ui.visuals().warn_fg_color);
+            }
+            match problem {
+                // Clicking shows where the problem is.
+                Problem::OutOfBounds(cell)
+                | Problem::Misplaced(Face { cell, .. }, _)
+                | Problem::Unconnected(Face { cell, .. }, _)
+                | Problem::UnpairedPortal(Face { cell, .. }, _)
+                | Problem::Unreachable(cell) => {
+                    if ui.link(text).clicked() {
+                        self.viewport.look_at(*cell);
+                    }
+                }
+                Problem::Empty
+                | Problem::MissingStart
+                | Problem::MissingExit
+                | Problem::Dark
+                | Problem::TooFewLaunchers
+                | Problem::TooManyOpenPortals
+                | Problem::TooManyLights => {
+                    ui.label(text);
+                }
+            }
+        }
+
+        ui.add_space(10.0);
+        ui.heading(texts.get("panel-controls"));
+        for id in [
+            "control-select",
+            "control-add",
+            "control-wall",
+            "control-move",
+            "control-carry",
+            "control-turn",
+            "control-arrows",
+            "control-connect",
+            "control-keys",
+            "control-copy",
+            "control-style",
+            "control-orbit",
+            "control-pan",
+            "control-zoom",
+        ] {
+            ui.label(texts.get(id));
+        }
+        ui.add_space(10.0);
+        ui.weak(texts.get("disclaimer"));
+        if field.lost_focus() {
+            self.commit_name();
+        }
+        chosen
+    }
+
+    /// Question about unsaved changes.
+    fn show_confirmation(&mut self, ctx: &egui::Context) {
+        let Some(departure) = self.confirming else {
+            return;
+        };
+        let texts = &self.texts;
+        let name = self.document.level().name.as_str();
+        let mut save = false;
+        let mut discard = false;
+        let mut cancel = false;
+        let response = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(texts.get("confirm-title"));
+            ui.label(texts.with("confirm-text", "name", name));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                save = ui.button(texts.get("confirm-save")).clicked();
+                discard = ui.button(texts.get("confirm-discard")).clicked();
+                cancel = ui.button(texts.get("cancel")).clicked();
+            });
+        });
+        if save {
+            self.confirming = None;
+            self.after_saving = Some(departure);
+            self.save();
+        } else if discard {
+            self.confirming = None;
+            self.depart(departure);
+        } else if cancel || response.should_close() {
+            self.confirming = None;
+        }
+    }
+
+    /// Offer to bring back work lost in a crash.
+    fn show_recovery(&mut self, ctx: &egui::Context) {
+        let Some(found) = self.recovered.first() else {
+            return;
+        };
+        let texts = &self.texts;
+        let mut accept = false;
+        let mut discard = false;
+        egui::Modal::new(egui::Id::unique("recover")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(texts.get("recover-title"));
+            ui.label(texts.with("recover-text", "name", found.level.name.as_str()));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                accept = ui.button(texts.get("recover-accept")).clicked();
+                discard = ui.button(texts.get("recover-discard")).clicked();
+            });
+        });
+        if discard {
+            self.recovered.remove(0).discard();
+        } else if accept {
+            let found = self.recovered.remove(0);
+            let document = Document::unsaved(found.level.clone());
+            self.replace(document, found.project.clone());
+            // The old copy goes away only after a new one exists.
+            if let Some(autosave) = &mut self.autosave {
+                match autosave.copy(self.document.level(), self.revision) {
+                    Ok(()) => found.discard(),
+                    Err(error) => {
+                        let reason = messages::project(&self.texts, &error);
+                        self.complain("error-autosave", reason);
+                    }
+                }
+            }
+            // Other sessions stay on disk and are offered the next time.
+            self.recovered.clear();
+        }
+    }
+
+    /// Keeps the title of the window up to date.
+    fn update_title(&mut self, ctx: &egui::Context) {
+        let title = format!(
+            "{}{} - {}",
+            self.document.level().name,
+            if self.document.is_modified() { "*" } else { "" },
+            self.texts.get("app-title"),
+        );
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    /// Makes the automatic copy when it is time.
+    fn update_autosave(&mut self, ctx: &egui::Context) {
+        if !self.document.is_modified() {
+            return;
+        }
+        if let Some(autosave) = &mut self.autosave
+            && let Err(error) = autosave.update(self.document.level(), self.revision)
+        {
+            let reason = messages::project(&self.texts, &error);
+            self.complain("error-autosave", reason);
+        }
+        // The window only redraws when something happens, so it must be woken
+        // up for the next copy.
+        ctx.request_repaint_after(INTERVAL);
+    }
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_dialog();
+        if ctx.input(|input| input.viewport().close_requested())
+            && !self.quitting
+            && self.document.is_modified()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.confirming = Some(Departure::Quit);
+        }
+        self.update_autosave(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let mut action = self.shortcut(&ctx);
+        egui::Panel::top("tools").show(ui, |ui| {
+            let chosen = egui::MenuBar::new().ui(ui, |ui| self.menus(ui)).inner;
+            action = action.or(chosen);
+            let chosen = ui.horizontal_wrapped(|ui| self.tools(ui)).inner;
+            action = action.or(chosen);
+            ui.add_space(4.0);
+            if let Some(notice) = self.notice.clone() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(ui.visuals().error_fg_color, notice);
+                    if ui.small_button(self.texts.get("close")).clicked() {
+                        self.notice = None;
+                    }
+                });
+            }
+        });
+        egui::Panel::right("information")
+            .default_size(270.0)
+            .show(ui, |ui| {
+                let chosen = egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
+                action = action.or(chosen.inner);
+            });
+        egui::Panel::left("elements")
+            .default_size(200.0)
+            .show(ui, |ui| {
+                let chosen = egui::ScrollArea::vertical().show(ui, |ui| self.palette(ui));
+                action = action.or(chosen.inner);
+            });
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            let (changed, response) = self.viewport.show(ui, &mut self.document);
+            if changed {
+                self.changed();
+            }
+            action = action.or(self.context_menu(&response));
+        });
+        if let Some(action) = action {
+            self.run(action);
+        }
+        self.clipboard(&ctx);
+
+        self.show_recovery(&ctx);
+        self.show_confirmation(&ctx);
+        if let Some(job) = &mut self.job
+            && !job.show(&ctx, &self.texts)
+        {
+            self.job = None;
+        }
+        self.update_title(&ctx);
+    }
+}
+
+/// Finds Portal where the settings say, or through Steam.
+fn find_portal(settings: &Settings) -> Result<PortalInstall, InstallError> {
+    match &settings.portal_folder {
+        Some(folder) => PortalInstall::at(folder),
+        None => PortalInstall::detect(),
+    }
+}
+
+/// The level a new project starts with: a room with a way in, a way out and light.
+fn new_level(texts: &Texts) -> Level {
+    let mut level = Level::room(texts.get("untitled"), NEW_ROOM);
+    level.starting_gun = StartingGun::Full;
+    for (kind, cell, side) in [
+        (ElementKind::Entrance, Cell::new(0, 2, 0), Side::West),
+        (ElementKind::Exit, Cell::new(3, 5, 0), Side::North),
+        // Its light.
+        (ElementKind::ObservationRoom, Cell::new(5, 2, 1), Side::East),
+    ] {
+        let facing = Facing::East;
+        level.place(Face { cell, side }, Element::new(kind, facing));
+    }
+    level
+}
+
+/// Adds the extension of our projects if the user did not type it.
+fn with_extension(path: PathBuf) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if name.to_lowercase().ends_with(&format!(".{EXTENSION}")) {
+        return path;
+    }
+    // Avoids "level.json.lti.json" when the dialog adds half of it.
+    let base = name.strip_suffix(".json").unwrap_or(&name);
+    let base = base.strip_suffix(".lti").unwrap_or(base);
+    path.with_file_name(format!("{base}.{EXTENSION}"))
+}
+
+/// Suggests a file name for a level, without characters systems refuse.
+fn file_name(level: &str) -> String {
+    let name: String = level
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let path = Path::new(&name);
+    let base = path.file_name().unwrap_or(OsStr::new("level"));
+    format!("{}.{EXTENSION}", base.to_string_lossy())
+}
+
+#[cfg(test)]
+mod tests;

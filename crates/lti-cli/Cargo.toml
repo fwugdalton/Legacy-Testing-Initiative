@@ -1,0 +1,23 @@
+[package]
+name = "lti-cli"
+description = "Command line front end: generate, compile and play a level"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "lti"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+ctrlc.workspace = true
+lti-compile.workspace = true
+lti-level.workspace = true
+lti-vmf.workspace = true

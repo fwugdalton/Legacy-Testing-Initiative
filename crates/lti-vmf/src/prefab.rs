@@ -1,0 +1,3128 @@
+//! Builds each element out of the pieces the original maps use.
+//!
+//! Portal has no single entity for a button or an elevator. The entities, sizes
+//! and delays below were read from the original maps: `testchmb_a_02` for the
+//! button, the door, the elevator and the dropper, `testchmb_a_08_advanced` for
+//! the end of the level, `testchmb_a_07` for the pedestal, and `testchmb_a_10`
+//! and `testchmb_a_13` for the pedestal button, and `testchmb_a_10` for the
+//! emancipation grid. The launcher and the catcher of energy balls come from
+//! `testchmb_a_04` and `testchmb_a_08`, the stairs from `testchmb_a_09`, and the
+//! fixed portals from `testchmb_a_00` and `testchmb_a_01`, the platforms from
+//! `testchmb_a_04`, and the lifts from `testchmb_a_03` and `testchmb_a_13`. The
+//! observation rooms come from `testchmb_a_00` and `testchmb_a_02`.
+//!
+//! Positions are relative to the middle of the face, with X pointing where the
+//! element looks. For elements on walls, X goes into the wall and zero is the
+//! height of the floor.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use lti_level::{
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Light, MAX_BUTTONS, MAX_NUMBER,
+    Side, StartingGun, Surface,
+};
+
+use crate::brush::Brush;
+use crate::export::{Ids, entity, prism, side_node, side_points, solid, soundscape};
+use crate::keyvalues::Node;
+use crate::lights::{DIGITS, Sign, changing, first_frames};
+use crate::material;
+
+/// Start of the name of every cube, so that one filter recognizes them all.
+const CUBE: &str = "box";
+
+/// Name of the filter that only lets cubes through.
+const CUBE_FILTER: &str = "filter_boxes";
+
+/// Name of the filter that only lets rockets through.
+const ROCKET_FILTER: &str = "filter_rockets";
+
+/// Start of the names of the turrets, which begins like the one of the cubes.
+const TURRET: &str = "boxturret";
+
+/// Names of the filters that tell cubes and turrets apart.
+const APART_FILTERS: [&str; 2] = ["filter_cubes", "filter_turrets"];
+
+/// Name of the filter that only lets energy balls through.
+const BALL_FILTER: &str = "filter_balls";
+
+/// End of the name of the lights that go from a button to what it opens.
+pub const LIGHTS: &str = "lights";
+
+/// The two halves of every door.
+const LEAVES: [&str; 2] = ["left", "right"];
+
+/// Where a door keeps the buttons it waits for. Their number is the largest one
+/// that [`Level::toggle_connection`] accepts.
+const BRANCHES: [&str; MAX_BUTTONS] = [
+    "Branch01", "Branch02", "Branch03", "Branch04", "Branch05", "Branch06", "Branch07", "Branch08",
+    "Branch09", "Branch10", "Branch11", "Branch12", "Branch13", "Branch14", "Branch15", "Branch16",
+];
+
+/// Color and brightness of the lamps in elevators, from the original maps.
+const LAMP: [(&str, &str); 4] = [
+    ("_light", "183 204 218 60"),
+    ("_lightHDR", "183 204 218 40"),
+    ("_lightscaleHDR", "1"),
+    ("_quadratic_attn", "1"),
+];
+
+/// Distance the exit elevator goes up. The shaft ends right above it.
+const RIDE: i32 = 184;
+
+/// Half of the wall around a door, by the corners of its pieces: distance to the
+/// middle and height. The round frame of the door covers the inner edge.
+const ARCH: [&[[i32; 2]]; 3] = [
+    &[[44, 0], [64, 0], [64, 44]],
+    &[[64, 44], [64, 92], [42, 92]],
+    &[[42, 92], [64, 92], [64, 128], [0, 128], [0, 108]],
+];
+
+/// Number of steps of the stairs.
+const STEPS: i32 = 8;
+
+/// Length and height of a step. Together they go up one block in two.
+const STEP: [i32; 2] = [32, 16];
+
+/// How far below the floor the grate and the lamp in that pit are.
+const PIT_DEPTHS: [i32; 2] = [112, 240];
+
+/// Corners of the round parts of an incinerator, for a radius of 64.
+const OCTAGON: [[i32; 2]; 8] = [
+    [64, 27],
+    [27, 64],
+    [-27, 64],
+    [-64, 27],
+    [-64, -27],
+    [-27, -64],
+    [27, -64],
+    [64, -27],
+];
+
+/// Signs with the number of a chamber, by number.
+pub const CHAMBER_SIGNS: [&str; MAX_NUMBER as usize + 1] = [
+    "models/props_animsigns/signage_num00.mdl",
+    "models/props_animsigns/signage_num01.mdl",
+    "models/props_animsigns/signage_num02.mdl",
+    "models/props_animsigns/signage_num03.mdl",
+    "models/props_animsigns/signage_num04.mdl",
+    "models/props_animsigns/signage_num05.mdl",
+    "models/props_animsigns/signage_num06.mdl",
+    "models/props_animsigns/signage_num07.mdl",
+    "models/props_animsigns/signage_num08.mdl",
+    "models/props_animsigns/signage_num09.mdl",
+    "models/props_animsigns/signage_num10.mdl",
+    "models/props_animsigns/signage_num11.mdl",
+    "models/props_animsigns/signage_num12.mdl",
+    "models/props_animsigns/signage_num13.mdl",
+    "models/props_animsigns/signage_num14.mdl",
+    "models/props_animsigns/signage_num15.mdl",
+    "models/props_animsigns/signage_num16.mdl",
+    "models/props_animsigns/signage_num17.mdl",
+    "models/props_animsigns/signage_num18.mdl",
+    "models/props_animsigns/signage_num19.mdl",
+];
+
+/// Look of the sign of a chamber with its lamps on and all its pictures gray. In the
+/// second one, the lamps are off and it is blank.
+pub const CHAMBER_SIGN_SKIN: usize = 4;
+
+/// What is along a side wall of an observation room: model, place and direction. The
+/// place is how far it is from the window, from the wall and from the floor.
+const FURNITURE: [(&str, [i32; 3], i32); 5] = [
+    ("models/props/lab_desk02/lab_desk02.mdl", [88, 24, 38], 90),
+    (
+        "models/props/lab_monitor_pose01/lab_monitor_pose01.mdl",
+        [66, 23, 80],
+        -90,
+    ),
+    (
+        "models/props/lab_monitor_pose01/lab_monitor_pose01.mdl",
+        [114, 23, 80],
+        -90,
+    ),
+    ("models/props_bts/bts_chair_static.mdl", [77, 58, 20], 135),
+    ("models/props_bts/bts_chair_static.mdl", [40, 94, 20], 165),
+];
+
+/// Light of an observation room that shines through its window, for each size: how
+/// bright it is without and with HDR, its pitch and its cone.
+const WINDOW_LIGHTS: [(i32, i32, i32, i32); 3] = [
+    (1500, 800, -27, 40),
+    (1200, 1200, -27, 40),
+    (1000, 800, -23, 30),
+];
+
+/// Keeps the lights of the observation rooms almost as bright from afar. It is what
+/// makes them reach the whole chamber without a glare around the window.
+const ROOM_ATTENUATION: [(&str, i32); 3] = [
+    ("_constant_attn", 200_000),
+    ("_linear_attn", 0),
+    ("_quadratic_attn", 1),
+];
+
+/// How the sign of a chamber flickers when it turns on: which look it has after how
+/// many tenths of a second.
+const FLICKER: [(usize, i32); 5] = [(4, 3), (3, 4), (4, 6), (3, 8), (4, 9)];
+
+/// Pictures that turn on in the sign of a chamber: their place in its two rows of
+/// five, their material, and the elements any of which turns them on. The sign has
+/// none for the last two, so they take the places of the fountain and of the cake.
+pub const ICONS: [(i32, &str, &[ElementKind]); 8] = [
+    (
+        0,
+        "SIGNAGE/SIGNAGE_OVERLAY_BOXDISPENSER",
+        &[ElementKind::CubeDropper],
+    ),
+    (
+        1,
+        "SIGNAGE/SIGNAGE_OVERLAY_BOXHURT",
+        &[
+            ElementKind::Cube,
+            ElementKind::CompanionCube,
+            ElementKind::CubeDropper,
+        ],
+    ),
+    (
+        2,
+        "SIGNAGE/SIGNAGE_OVERLAY_ENERGYBALL",
+        &[ElementKind::BallLauncher],
+    ),
+    (
+        3,
+        "SIGNAGE/SIGNAGE_OVERLAY_CATCHER",
+        &[ElementKind::BallCatcher],
+    ),
+    (4, "SIGNAGE/SIGNAGE_OVERLAY_TOXIC", &[ElementKind::Goo]),
+    (
+        7,
+        "SIGNAGE/SIGNAGE_OVERLAY_TURRET",
+        &[ElementKind::Turret, ElementKind::RocketTurret],
+    ),
+    (
+        8,
+        "SIGNAGE/SIGNAGE_OVERLAY_INCINERATOR",
+        &[ElementKind::Incinerator],
+    ),
+    (
+        9,
+        "SIGNAGE/SIGNAGE_OVERLAY_COMPANIONCUBE",
+        &[ElementKind::CompanionCube],
+    ),
+];
+
+/// Where the pictures of the sign of a chamber are: the left of each column and the
+/// bottom of each row, from the middle of the sign.
+const ICON_PLACES: ([i32; 5], [i32; 2]) = ([-28, -13, 1, 16, 30], [-53, -67]);
+
+/// Edge of each of those pictures.
+const ICON_SIZE: i32 = 13;
+
+/// Room between the elevator and the chamber, by two corners.
+const LOBBY: [[i32; 3]; 2] = [[32, -176, 0], [176, 176, 240]];
+
+/// Half of the outline of a pillar, which has eight sides.
+const PILLAR: [[i32; 2]; 8] = [
+    [6, 2],
+    [2, 6],
+    [-2, 6],
+    [-6, 2],
+    [-6, -2],
+    [-2, -6],
+    [2, -6],
+    [6, -2],
+];
+
+/// A flat piece of wall that is part of an element.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Panel {
+    /// Corners in Source units. The outline is convex.
+    pub corners: Vec<[i32; 3]>,
+    /// Direction it faces.
+    pub side: Side,
+    /// What covers it.
+    pub surface: Surface,
+}
+
+/// What an element looks like, for showing it outside the game.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Look {
+    /// Models of the game.
+    pub models: Vec<Model>,
+    /// Pieces of wall.
+    pub panels: Vec<Panel>,
+    /// Flat pictures.
+    pub signs: Vec<Sign>,
+    /// Bars around the glass of a window, by their two corners.
+    pub bars: Vec<[[i32; 3]; 2]>,
+    /// Glass of a window.
+    pub glass: Option<[[i32; 3]; 2]>,
+}
+
+/// A model that is part of an element, placed in the world.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    /// Path inside the game.
+    pub path: &'static str,
+    /// Which set of textures to use.
+    pub skin: usize,
+    /// Position in Source units.
+    pub origin: [i32; 3],
+    /// Pitch, yaw and roll, in degrees.
+    pub angles: [i32; 3],
+}
+
+/// Everything the elements of a level add to the map.
+#[derive(Default)]
+pub struct Parts {
+    /// Boxes to dig out of the solid blocks, by their two corners, and what covers
+    /// their sides.
+    pub holes: Vec<([[i32; 3]; 2], Surface)>,
+    /// Solids of the world that people can enter.
+    pub liquids: Vec<Brush>,
+    /// Entities.
+    pub entities: Vec<Node>,
+    /// What can be seen of those entities.
+    look: Look,
+}
+
+/// Start of the names of the entities of each element.
+pub fn names(level: &Level) -> BTreeMap<Face, String> {
+    let faces = level.elements().enumerate();
+    faces
+        .map(|(index, (face, _))| (face, format!("e{index}")))
+        .collect()
+}
+
+/// Builds every element of a level.
+pub fn build(level: &Level, ids: &mut Ids) -> Parts {
+    let mut parts = Parts::default();
+    let names = names(level);
+    for (face, element) in level.elements() {
+        let others = level.buttons(face);
+        let buttons: Vec<_> = others
+            .map(|other| format!("{}_pressed", names[&other]))
+            .collect();
+        // Only one portal of each color can be open.
+        let rivals = level.elements().filter(|(other, rival)| {
+            element.kind.is_portal() && rival.kind == element.kind && *other != face
+        });
+        Builder {
+            rivals: rivals
+                .map(|(other, _)| format!("{}_portal", names[&other]))
+                .collect(),
+            ids: &mut *ids,
+            parts: &mut parts,
+            origin: origin(face),
+            side: face.side,
+            edge: element.edge(face),
+            reach: reach(level, face),
+            yaw: yaw(level, face, element),
+            wall: level.surface(face),
+            tiles: tiles(level, face, element),
+            icons: icons(level),
+            prefix: names[&face].clone(),
+        }
+        .element(element, level.starting_gun, &buttons);
+    }
+    goo(level, &mut parts, ids);
+    glass_and_grates(level, &mut parts, ids);
+    if level.elements().any(|(_, e)| needs_filter(e.kind)) {
+        parts.entities.push(
+            entity("filter_activator_name", [0; 3], ids)
+                .with("targetname", CUBE_FILTER)
+                .with("filtername", format_args!("{CUBE}*"))
+                .with("Negated", "Allow entities that match criteria"),
+        );
+    }
+    if level
+        .elements()
+        .any(|(_, e)| e.kind == ElementKind::Incinerator)
+    {
+        for (filter, name) in APART_FILTERS.into_iter().zip([CUBE, TURRET]) {
+            parts.entities.push(
+                entity("filter_activator_name", [0; 3], ids)
+                    .with("targetname", filter)
+                    .with("filtername", format_args!("{name}_*"))
+                    .with("Negated", "Allow entities that match criteria"),
+            );
+        }
+    }
+    let has_balls = |kind| matches!(kind, ElementKind::BallLauncher | ElementKind::BallCatcher);
+    if level.elements().any(|(_, e)| has_balls(e.kind)) {
+        parts.entities.push(
+            entity("filter_combineball_type", [0; 3], ids)
+                .with("targetname", BALL_FILTER)
+                .with("Negated", "Allow entities that match criteria")
+                // The ones from launchers.
+                .with("balltype", 3),
+        );
+    }
+    parts
+}
+
+/// Pictures of the elements a level has.
+fn icons(level: &Level) -> Vec<(i32, &'static str)> {
+    let used = ICONS
+        .into_iter()
+        .filter(|(_, _, kinds)| level.elements().any(|(_, e)| kinds.contains(&e.kind)));
+    used.map(|(place, material, _)| (place, material)).collect()
+}
+
+/// Returns what one element looks like.
+#[must_use]
+pub fn look(level: &Level, face: Face, element: Element) -> Look {
+    let mut parts = Parts::default();
+    Builder {
+        rivals: Vec::new(),
+        ids: &mut Ids::default(),
+        parts: &mut parts,
+        origin: origin(face),
+        side: face.side,
+        edge: element.edge(face),
+        reach: reach(level, face),
+        yaw: yaw(level, face, element),
+        wall: level.surface(face),
+        tiles: tiles(level, face, element),
+        icons: icons(level),
+        prefix: String::new(),
+    }
+    .element(element, StartingGun::None, &[]);
+    parts.look
+}
+
+/// Blocks filled by an emancipation grid: how far each one is to the left and up,
+/// in Source units.
+fn tiles(level: &Level, face: Face, element: Element) -> Vec<[i32; 2]> {
+    if element.kind != ElementKind::EmancipationGrid {
+        return Vec::new();
+    }
+    let [dx, dy, _] = element.facing.turned_left().side().normal();
+    let cells = level.grid(face, element.facing).unwrap_or_default();
+    let distance = |Cell { x, y, z }: Cell| {
+        let left = (x - face.cell.x) * dx + (y - face.cell.y) * dy;
+        [left, z - face.cell.z].map(|blocks| blocks * BLOCK_SIZE)
+    };
+    cells.into_iter().map(distance).collect()
+}
+
+/// Distance from a face to the one across from it, in Source units.
+fn reach(level: &Level, face: Face) -> i32 {
+    let (from, to) = (face.cell, level.across_from(face).cell);
+    let blocks = (from.x - to.x).abs() + (from.y - to.y).abs() + (from.z - to.z).abs();
+    (blocks + 1) * BLOCK_SIZE
+}
+
+/// Tells whether the element reacts to cubes only.
+const fn needs_filter(kind: ElementKind) -> bool {
+    matches!(
+        kind,
+        ElementKind::FloorButton
+            | ElementKind::CubeDropper
+            | ElementKind::Goo
+            | ElementKind::Incinerator
+    )
+}
+
+/// Destroys the cube that touches a trigger.
+fn destroy() -> Vec<(&'static str, String)> {
+    vec![
+        // The ones from a dropper ask for another one.
+        output("OnStartTouch", "!activator", "FireUser1", 0),
+        ("OnStartTouch", "!activator,Kill,,0.1,-1".to_owned()),
+    ]
+}
+
+/// Creates solids that become part of the world, which is why they have no origin.
+pub fn detail(solids: Vec<Node>, ids: &mut Ids) -> Node {
+    Node::new("entity")
+        .with("id", ids.next())
+        .with("classname", "func_detail")
+        .with_children(solids)
+}
+
+/// Glass or a grate on one side of a block, in Source units.
+pub struct Pane {
+    /// Which of them it is.
+    pub kind: ElementKind,
+    /// Side of the block it is on.
+    pub edge: Side,
+    /// The part one sees through.
+    pub middle: [[i32; 3]; 2],
+    /// Bars around it, where it does not continue in the next block.
+    pub frame: Vec<[[i32; 3]; 2]>,
+}
+
+/// Cuts a slice off one side of a box and returns it.
+fn cut(area: &mut [[i32; 3]; 2], side: Side, thickness: i32) -> [[i32; 3]; 2] {
+    let mut slice = *area;
+    for (axis, direction) in side.normal().into_iter().enumerate() {
+        if direction > 0 {
+            area[1][axis] -= thickness;
+            slice[0][axis] = area[1][axis];
+        } else if direction < 0 {
+            area[0][axis] += thickness;
+            slice[1][axis] = area[0][axis];
+        }
+    }
+    slice
+}
+
+/// All the glass and the grates of a level. The ones side by side are joined, with one
+/// frame around them, as in the original maps. Each list is one of those groups.
+#[must_use]
+pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
+    let elements = level.elements().filter(|(_, e)| e.kind.is_pane());
+    let all: BTreeSet<(ElementKind, Side, Cell)> = elements
+        .flat_map(|(face, element)| {
+            let blocks = element.blocks(face);
+            blocks.map(move |cell| (element.kind, element.edge(face), cell))
+        })
+        .collect();
+    // Where the same glass or grate may continue.
+    let around = |(kind, edge, cell): (ElementKind, Side, Cell)| {
+        Side::ALL
+            .into_iter()
+            .filter(move |side| *side != edge && *side != edge.opposite())
+            .map(move |side| (side, (kind, edge, cell.neighbor(side))))
+    };
+    let pane = |place: (ElementKind, Side, Cell)| {
+        let (kind, edge, cell) = place;
+        let min = [cell.x, cell.y, cell.z].map(|part| part * BLOCK_SIZE);
+        let mut middle = cut(&mut [min, min.map(|part| part + BLOCK_SIZE)], edge, 4);
+        let ends = around(place).filter(|(_, next)| !all.contains(next));
+        let frame = ends.map(|(side, _)| cut(&mut middle, side, 4)).collect();
+        Pane {
+            kind,
+            edge,
+            middle: cut(&mut middle, edge, 1),
+            frame,
+        }
+    };
+    let mut left = all.clone();
+    let mut groups = Vec::new();
+    while let Some(first) = left.pop_first() {
+        let mut group = vec![first];
+        let mut index = 0;
+        while let Some(place) = group.get(index).copied() {
+            group.extend(around(place).filter_map(|(_, next)| left.take(&next)));
+            index += 1;
+        }
+        groups.push(group.into_iter().map(pane).collect());
+    }
+    groups
+}
+
+/// Builds the glass and the grates. Glass breaks when a rocket hits it, and only then:
+/// turrets do not break the glass one hides behind.
+fn glass_and_grates(level: &Level, parts: &mut Parts, ids: &mut Ids) {
+    let mut fixed = Vec::new();
+    let mut has_glass = false;
+    for (index, group) in panes(level).into_iter().enumerate() {
+        let (mut glass, mut near) = (Vec::new(), Vec::new());
+        let middle = |[min, max]: [[i32; 3]; 2]| {
+            [0, 1, 2].map(|axis: usize| i32::midpoint(min[axis], max[axis]))
+        };
+        let at = group.first().map_or([0; 3], |pane| middle(pane.middle));
+        for pane in group {
+            let [mut min, mut max] = pane.middle;
+            let frame = pane.frame.into_iter();
+            let frame = frame.map(|[min, max]| Brush::plain(min, max, material::PANE_FRAME));
+            fixed.extend(frame.map(|brush| solid(&brush, ids)));
+            let is_glass = pane.kind == ElementKind::Glass;
+            let mut brush = Brush::plain(min, max, material::NODRAW);
+            for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+                if side == pane.edge || side == pane.edge.opposite() {
+                    *material = if is_glass {
+                        material::GLASS
+                    } else {
+                        material::GRATE
+                    };
+                }
+            }
+            if !is_glass {
+                fixed.push(solid(&brush, ids));
+                continue;
+            }
+            glass.push(solid(&brush, ids));
+            for (axis, part) in pane.edge.normal().into_iter().enumerate() {
+                min[axis] -= 16 * part.abs();
+                max[axis] += 16 * part.abs();
+            }
+            near.push(solid(&Brush::plain(min, max, material::TRIGGER), ids));
+        }
+        if glass.is_empty() {
+            continue;
+        }
+        has_glass = true;
+        let name = format!("window_{index}");
+        let window = entity("func_breakable", at, ids)
+            .with("targetname", &name)
+            // Only breaks when it is told to.
+            .with("spawnflags", 1)
+            .with("material", 0)
+            .with("health", 1)
+            .with_children(glass);
+        let hit = entity("trigger_once", at, ids)
+            // Everything, because rockets are none of the other choices.
+            .with("spawnflags", 64)
+            .with("StartDisabled", 0)
+            .with("filtername", ROCKET_FILTER)
+            .with_children(near);
+        // The rocket has to explode on the glass first, or it would fly through.
+        let shatter = ("OnStartTouch", format!("{name},Break,,0.1,-1"));
+        parts.entities.extend([window, connect(hit, [shatter])]);
+    }
+    if !fixed.is_empty() {
+        parts.entities.push(detail(fixed, ids));
+    }
+    if has_glass {
+        parts.entities.push(
+            entity("filter_activator_class", [0; 3], ids)
+                .with("targetname", ROCKET_FILTER)
+                .with("filterclass", "rocket_turret_projectile")
+                .with("Negated", 0),
+        );
+    }
+}
+
+/// Fills the pools of toxic goo, which kills people and destroys cubes.
+fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
+    // How far below the floor the surface and the bottom are, and how deep a cube
+    // sinks before it is destroyed.
+    let (top, bottom, sunk) = (16, 112, 48);
+    let is_goo = |cell: Cell| {
+        let side = Side::Down;
+        level
+            .element(Face { cell, side })
+            .map(|element| element.kind)
+            == Some(ElementKind::Goo)
+    };
+    let (mut deadly, mut destroying) = (Vec::new(), Vec::new());
+    let mut misty = BTreeSet::new();
+    for (face, _) in level.elements().filter(|(_, e)| e.kind == ElementKind::Goo) {
+        let [x, y, z] = origin(face);
+        let half = BLOCK_SIZE / 2;
+        // A thin wall around the pool closes it even if there is another pit or a
+        // room beside it.
+        let edge = |side| {
+            if is_goo(face.cell.neighbor(side)) {
+                half
+            } else {
+                half - 2
+            }
+        };
+        let min = [x - edge(Side::West), y - edge(Side::South), z - bottom];
+        let [east, north] = [x + edge(Side::East), y + edge(Side::North)];
+        parts
+            .holes
+            .push(([min, [east, north, z]], Surface::NoPortal));
+        let mut liquid = Brush::plain(min, [east, north, z - top], material::NODRAW);
+        liquid.sides[4] = material::GOO;
+        parts.liquids.push(liquid);
+        for (depth, solids) in [(top, &mut deadly), (top + sunk, &mut destroying)] {
+            let area = Brush::plain(min, [east, north, z - depth], material::TRIGGER);
+            solids.push(solid(&area, ids));
+        }
+        // Mist over two by two blocks, which is its size.
+        let Cell {
+            x: column,
+            y: row,
+            z: floor,
+        } = face.cell;
+        let square = [(0, 0), (1, 0), (0, 1), (1, 1)]
+            .map(|(dx, dy)| Cell::new(column + dx, row + dy, floor));
+        if square
+            .iter()
+            .all(|cell| is_goo(*cell) && !misty.contains(cell))
+        {
+            misty.extend(square);
+            let at = [x + half, y + half, z - top];
+            let mist = entity("info_particle_system", at, ids)
+                .with("angles", "0 0 0")
+                .with("effect_name", "water_mist_256")
+                .with("start_active", 1);
+            parts.entities.push(mist);
+        }
+    }
+    if deadly.is_empty() {
+        return;
+    }
+    let hurt = entity("trigger_hurt", [0; 3], ids)
+        .with("spawnflags", 1)
+        .with("StartDisabled", 0)
+        .with("damage", 100)
+        .with("damagecap", 20)
+        .with("damagemodel", 0)
+        // Radiation, as in the original maps.
+        .with("damagetype", 1_048_576)
+        .with("nodmgforce", 1)
+        .with_children(deadly);
+    let cubes = entity("trigger_multiple", [0; 3], ids)
+        .with("spawnflags", 8)
+        .with("StartDisabled", 0)
+        .with("wait", 1)
+        .with("filtername", CUBE_FILTER)
+        .with_children(destroying);
+    let quality = entity("water_lod_control", [0; 3], ids)
+        .with("cheapwaterstartdistance", 1000)
+        .with("cheapwaterenddistance", 2000);
+    parts
+        .entities
+        .extend([hurt, connect(cubes, destroy()), quality]);
+}
+
+/// Middle of a face in Source units. For walls, at the height of the floor.
+fn origin(face: Face) -> [i32; 3] {
+    let [dx, dy, dz] = face.side.normal();
+    let Cell { x, y, z } = face.cell;
+    let half = BLOCK_SIZE / 2;
+    [
+        x * BLOCK_SIZE + half + dx * half,
+        y * BLOCK_SIZE + half + dy * half,
+        z * BLOCK_SIZE + dz.max(0) * BLOCK_SIZE,
+    ]
+}
+
+/// Direction of the X axis of an element, in degrees.
+fn yaw(level: &Level, face: Face, element: Element) -> i32 {
+    match (face.side, element.kind) {
+        (Side::East, _) => 0,
+        (Side::North, _) => 90,
+        (Side::West, _) => 180,
+        (Side::South, _) => 270,
+        (_, ElementKind::Door) => level.door_facing(face.cell, element.facing).yaw(),
+        (side, kind) if kind.turns_on(side) => element.facing.yaw(),
+        // Turrets look at any direction, and add it themselves.
+        _ => Facing::East.yaw(),
+    }
+}
+
+/// Color of the beam of a platform that does not move.
+const DIM_BEAM: &str = "38 50 68";
+
+/// One line of the connections of an entity: when `event` happens, `target`
+/// receives `input` after `delay` seconds.
+///
+/// `input` may include a parameter, separated by a comma.
+fn output(event: &'static str, target: &str, input: &str, delay: i32) -> (&'static str, String) {
+    let comma = if input.contains(',') { "" } else { "," };
+    (event, format!("{target},{input}{comma},{delay},-1"))
+}
+
+/// Adds connections to an entity.
+fn connect(node: Node, outputs: impl IntoIterator<Item = (&'static str, String)>) -> Node {
+    let connections = outputs
+        .into_iter()
+        .fold(Node::new("connections"), |node, (event, action)| {
+            node.with(event, action)
+        });
+    node.with_children([connections])
+}
+
+/// Glass seen from above and from below, for the inside of a frame.
+const fn pane([min, max]: [[i32; 3]; 2]) -> Brush {
+    let mut brush = Brush::plain(min, max, material::NODRAW);
+    brush.sides[4] = material::GLASS;
+    brush.sides[5] = material::GLASS;
+    brush
+}
+
+/// Writes a wall of a pit. The texture gets brighter towards the lamp, at the side
+/// `deep`, and has to end there.
+fn glow(brush: &Brush, deep: Side, ids: &mut Ids) -> Node {
+    let id = ids.next();
+    let axis_of = |side: Side| side.normal().iter().position(|part| *part != 0);
+    let end = [0, 1, 2]
+        .map(|axis| {
+            (deep.normal()[axis] * brush.min[axis]).max(deep.normal()[axis] * brush.max[axis])
+        })
+        .into_iter()
+        .sum::<i32>();
+    let sides = Side::ALL.map(|side| {
+        let points = side_points(brush, side);
+        if axis_of(side) == axis_of(deep) {
+            return side_node(points, side, material::PLATE, ids);
+        }
+        let across = [0, 1, 2]
+            .map(|axis| i32::from(Some(axis) != axis_of(side) && Some(axis) != axis_of(deep)));
+        let axis = |[x, y, z]: [i32; 3], shift: i32| {
+            format!("[{x} {y} {z} {shift}] {}", material::TEXTURE_SCALE)
+        };
+        side_node(points, side, material::PIT_GLOW, ids)
+            .replace("uaxis", axis(across, 0))
+            // There are four pixels in a unit.
+            .replace("vaxis", axis(deep.normal(), -4 * end))
+    });
+    Node::new("solid").with("id", id).with_children(sides)
+}
+
+/// Direction that is square to two others.
+fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// Slab with orange stripes around it, [`material::HAZARD_HEIGHT`] thick. Only its
+/// front has the surface.
+fn slab([min, max]: [[i32; 3]; 2], front: Side, surface: Surface) -> Brush {
+    let mut brush = Brush::plain(min, max, material::HAZARD);
+    for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+        if side == front {
+            *material = material::for_surface(surface, side);
+        } else if side == front.opposite() {
+            *material = material::PLATE;
+        }
+    }
+    brush
+}
+
+/// Creates the pieces of one element.
+struct Builder<'a> {
+    ids: &'a mut Ids,
+    parts: &'a mut Parts,
+    origin: [i32; 3],
+    /// Side of the open space it is on.
+    side: Side,
+    /// Edge of the face the element looks at.
+    edge: Side,
+    /// Distance to the face across from it.
+    reach: i32,
+    yaw: i32,
+    /// Surface of the face the element is on.
+    wall: Surface,
+    /// Blocks it fills, from [`tiles`].
+    tiles: Vec<[i32; 2]>,
+    /// Pictures on the sign of the chamber, from [`ICONS`]: place and material.
+    icons: Vec<(i32, &'static str)>,
+    /// Names of the other portals of the same color.
+    rivals: Vec<String>,
+    /// Start of the names of the entities, unique for each element.
+    prefix: String,
+}
+
+impl Builder<'_> {
+    /// Creates everything an element needs. `buttons` are the states of the
+    /// buttons connected to it.
+    fn element(&mut self, element: Element, gun: StartingGun, buttons: &[String]) {
+        if element.kind == ElementKind::Stairs {
+            // The doors that move the steps are closed when these are up.
+            self.obey(buttons, &["step*"], ["Close", "Open"]);
+        } else if element.kind == ElementKind::Panel {
+            self.obey(buttons, &["panel"], ["Close", "Open"]);
+        } else if element.kind == ElementKind::AngledPanel {
+            self.obey(buttons, &["panel"], ["Open", "Close"]);
+        } else if element.kind.is_portal() {
+            self.obey_portal(buttons);
+        } else if element.kind == ElementKind::Platform {
+            self.obey_platform(buttons);
+        } else if element.kind == ElementKind::Incinerator {
+            self.obey_incinerator(buttons);
+        } else if element.kind == ElementKind::RocketTurret {
+            let rocket = self.name("rocket");
+            // Once the player is there.
+            let delay = i32::from(buttons.is_empty());
+            let on = format!("{rocket},Enable,,{delay},-1");
+            self.listen(buttons, &[on], &[format!("{rocket},Disable,,0,-1")]);
+        } else if element.kind == ElementKind::Countdown {
+            // Goes on to the end, whatever happens to the buttons.
+            let delay = i32::from(buttons.is_empty());
+            let on = format!("{},Trigger,,{delay},-1", self.name("start"));
+            self.listen(buttons, &[on], &[]);
+        } else if element.kind == ElementKind::Lift {
+            // Without buttons, it goes up when somebody steps on it.
+            if !buttons.is_empty() {
+                self.obey(buttons, &["piston"], ["Close", "Open"]);
+            }
+        } else if element.kind.is_target() {
+            self.obey(buttons, &LEAVES, ["Open", "Close"]);
+        }
+        match element.kind {
+            ElementKind::Start => self.player([0, 0, 1], 0, gun),
+            ElementKind::Entrance => self.entrance(element, gun),
+            ElementKind::Exit => self.exit(),
+            ElementKind::Door => {
+                self.door(0, [Surface::Portal; 2]);
+            }
+            ElementKind::FloorButton => self.button(),
+            ElementKind::PedestalButton => self.pedestal_button(element.seconds),
+            ElementKind::Cube => self.cube([0, 0, 21], 0, Vec::new()),
+            ElementKind::CompanionCube => self.cube([0, 0, 21], 1, Vec::new()),
+            ElementKind::CubeDropper => self.dropper(),
+            ElementKind::BlueGunPedestal => self.pedestal(false),
+            ElementKind::FullGunPedestal => self.pedestal(true),
+            ElementKind::EmancipationGrid => self.grid(),
+            ElementKind::BallLauncher => self.launcher(),
+            ElementKind::BallCatcher => self.catcher(),
+            ElementKind::Stairs => self.stairs(),
+            ElementKind::BluePortal => self.portal(false),
+            ElementKind::OrangePortal => self.portal(true),
+            ElementKind::Platform => self.platform(),
+            ElementKind::Lift => self.lift(element, buttons.is_empty()),
+            ElementKind::Panel => self.panel(element.height),
+            // The ones side by side are built together.
+            // These are not made one by one.
+            ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
+            ElementKind::AngledPanel => self.angled_panel(element.slope()),
+            ElementKind::Ramp => self.ramp(element.slope()),
+            ElementKind::Countdown => self.countdown(element),
+            ElementKind::Incinerator => self.incinerator(),
+            ElementKind::Turret => self.turret(element.yaw()),
+            ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
+            ElementKind::SecurityCamera => self.camera(),
+            ElementKind::ObservationRoom => self.observation_room(element),
+        }
+    }
+
+    // ----- Pieces -----
+
+    /// Name of an entity of this element.
+    fn name(&self, name: &str) -> String {
+        format!("{}_{name}", self.prefix)
+    }
+
+    /// Takes a position to the world.
+    fn at(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
+        let (x, y) = match self.yaw {
+            90 => (-y, x),
+            180 => (-x, -y),
+            270 => (y, -x),
+            _ => (x, y),
+        };
+        [self.origin[0] + x, self.origin[1] + y, self.origin[2] + z]
+    }
+
+    /// Position at some distance from the middle of the face, for elements that
+    /// go on any surface. `a` and `b` are the distances along it.
+    const fn off(&self, distance: i32, a: i32, b: i32) -> [i32; 3] {
+        match self.side {
+            Side::Down => [b, a, distance],
+            Side::Up => [b, a, -distance],
+            _ => [-distance, a, BLOCK_SIZE / 2 + b],
+        }
+    }
+
+    /// Box in front of the middle of the face, between two distances. It extends
+    /// by `half` to all sides.
+    const fn block(&self, from: i32, to: i32, half: i32) -> [[i32; 3]; 2] {
+        [self.off(from, -half, -half), self.off(to, half, half)]
+    }
+
+    /// Angles of something that looks away from the face.
+    const fn outwards(&self) -> [i32; 3] {
+        match self.side {
+            Side::Down => [-90, 0, 0],
+            Side::Up => [90, 0, 0],
+            _ => [0, 180, 0],
+        }
+    }
+
+    /// Takes a box to the world.
+    fn area(&self, a: [i32; 3], b: [i32; 3]) -> [[i32; 3]; 2] {
+        let (a, b) = (self.at(a), self.at(b));
+        [
+            [0, 1, 2].map(|axis| a[axis].min(b[axis])),
+            [0, 1, 2].map(|axis| a[axis].max(b[axis])),
+        ]
+    }
+
+    /// Digs a box out of the solid blocks. Its sides are of metal.
+    fn dig(&mut self, a: [i32; 3], b: [i32; 3]) {
+        let hole = self.area(a, b);
+        self.parts.holes.push((hole, Surface::NoPortal));
+    }
+
+    /// The same, but with sides of concrete, for the places people walk through.
+    fn dig_way(&mut self, a: [i32; 3], b: [i32; 3]) {
+        let hole = self.area(a, b);
+        self.parts.holes.push((hole, Surface::Portal));
+    }
+
+    /// Text of a direction, relative to the element.
+    fn angles(&self, [pitch, yaw, roll]: [i32; 3]) -> String {
+        format!("{pitch} {} {roll}", (yaw + self.yaw) % 360)
+    }
+
+    /// Creates a point entity.
+    fn point(&mut self, class: &'static str, at: [i32; 3]) -> Node {
+        entity(class, self.at(at), self.ids)
+    }
+
+    /// Creates an entity made of one box.
+    fn volume(
+        &mut self,
+        class: &'static str,
+        material: &'static str,
+        [a, b]: [[i32; 3]; 2],
+    ) -> Node {
+        let [min, max] = self.area(a, b);
+        let middle = [0, 1, 2].map(|axis| i32::midpoint(min[axis], max[axis]));
+        let node = entity(class, middle, self.ids);
+        node.with_children([solid(&Brush::plain(min, max, material), self.ids)])
+    }
+
+    /// Creates an entity with a model.
+    fn model(
+        &mut self,
+        class: &'static str,
+        path: &'static str,
+        skin: usize,
+        at: [i32; 3],
+        angles: [i32; 3],
+    ) -> Node {
+        self.parts.look.models.push(Model {
+            path,
+            skin,
+            origin: self.at(at),
+            angles: [angles[0], (angles[1] + self.yaw) % 360, angles[2]],
+        });
+        let angles = self.angles(angles);
+        self.point(class, at)
+            .with("angles", angles)
+            .with("model", path)
+            .with("skin", skin)
+            // Collides with the exact shape of the model.
+            .with("solid", 6)
+    }
+
+    /// Adds an entity to the map.
+    fn add(&mut self, node: Node) {
+        self.parts.entities.push(node);
+    }
+
+    /// Adds a model that never moves.
+    fn scenery(&mut self, path: &'static str, at: [i32; 3], yaw: i32) {
+        let node = self.model("prop_static", path, 0, at, [0, yaw, 0]);
+        self.add(node);
+    }
+
+    /// Adds a sound that other entities can play.
+    fn sound(&mut self, name: &str, message: &str, at: [i32; 3]) {
+        let node = self
+            .point("ambient_generic", at)
+            .with("targetname", self.name(name))
+            .with("message", message)
+            .with("health", 10)
+            .with("pitch", 100)
+            .with("pitchstart", 100)
+            .with("radius", 1250)
+            // Starts silent and plays only once.
+            .with("spawnflags", 48);
+        self.add(node);
+    }
+
+    /// Adds a background sound, see [`soundscape`].
+    fn background(&mut self, at: [i32; 3], sound: &str, radius: i32) {
+        let node = soundscape(self.at(at), sound, radius, self.ids);
+        self.add(node);
+    }
+
+    /// Adds a lamp.
+    fn lamp(&mut self, at: [i32; 3]) {
+        let node = self.point("light", at);
+        self.add(
+            LAMP.iter()
+                .fold(node, |node, (key, value)| node.with(key, value)),
+        );
+    }
+
+    /// Adds a volume that reacts to what enters it.
+    fn trigger(
+        &mut self,
+        class: &'static str,
+        area: [[i32; 3]; 2],
+        flags: i32,
+        settings: impl FnOnce(Node) -> Node,
+        outputs: Vec<(&'static str, String)>,
+    ) {
+        let node = self
+            .volume(class, material::TRIGGER, area)
+            .with("spawnflags", flags);
+        self.add(connect(settings(node), outputs));
+    }
+
+    // ----- Elements -----
+
+    /// The place where the player appears, with the portal gun at hand.
+    fn player(&mut self, at: [i32; 3], yaw: i32, gun: StartingGun) {
+        let angles = self.angles([0, yaw, 0]);
+        let node = self.point("info_player_start", at).with("angles", angles);
+        self.add(node);
+        if gun != StartingGun::None {
+            // Falls on the player, who takes it at once.
+            let node = self
+                .point("weapon_portalgun", [at[0], at[1], at[2] + 56])
+                .with("CanFirePortal1", 1)
+                .with("CanFirePortal2", i32::from(gun == StartingGun::Full));
+            self.add(node);
+        }
+    }
+
+    /// Shaft with an elevator, whose opening is at `x`.
+    fn elevator(&mut self, x: i32) {
+        self.dig_way([x + 64, -128, 0], [x + 320, 128, 192]);
+        let shaft = "models/props/elevatorshaft_wall/elevatorshaft_wall.mdl";
+        self.scenery(shaft, [x, 0, 96], 180);
+        let caps = "models/props/elevator_caps/elevator_caps.mdl";
+        self.scenery(caps, [x + 43, 0, 96], 180);
+        for (name, path) in [
+            ("cabin", "models/props/round_elevator_body.mdl"),
+            ("cabin_door", "models/props/round_elevator_doors.mdl"),
+        ] {
+            let name = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [x + 192, 0, 17], [0, 45, 0])
+                .with("targetname", name);
+            self.add(node);
+        }
+        self.sound("chime", "Portal.elevator_chime", [x + 152, 0, 70]);
+        self.lamp([x + 192, 0, 152]);
+        self.background([x + 192, 0, 80], "elevator_shaft", 128);
+    }
+
+    /// What opens the door of the elevator, `delay` seconds after `event`.
+    fn open_cabin(&self, event: &'static str, delay: i32) -> Vec<(&'static str, String)> {
+        let door = self.name("cabin_door");
+        vec![
+            output(event, &door, "SetAnimation,open", delay),
+            output(event, &door, "SetDefaultAnimation,", delay),
+            output(event, &door, "DisableCollision", delay),
+            output(event, &self.name("chime"), "PlaySound", delay),
+        ]
+    }
+
+    /// Elevator that brings the player, and a small room with the sign of the chamber,
+    /// whose door opens when somebody enters.
+    fn entrance(&mut self, element: Element, gun: StartingGun) {
+        let [near, far] = LOBBY;
+        self.dig_way([0, -64, 0], [near[0], 64, 128]);
+        self.dig_way(near, far);
+        self.show_lobby();
+        self.door(16, [self.wall, Surface::Portal]);
+        // Light goes through doors for the tools, and the sign has to be the only one here.
+        // The floor would vanish where this touches it.
+        let [min, max] = self.area([15, -64, 1], [17, 64, 128]);
+        let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
+        let blocker = solid(&blocker, self.ids);
+        self.detail(vec![blocker]);
+        self.chamber_sign(element.number);
+        self.background([(near[0] + far[0]) / 2, 0, 96], "tight_space", 256);
+
+        let x = far[0];
+        self.dig_way([x, -64, 0], [x + 64, 64, 128]);
+        self.elevator(x);
+        self.player([x + 192, 0, 24], 180, gun);
+        let node = self
+            .point("logic_auto", [x + 152, 0, 24])
+            .with("spawnflags", 1);
+        self.add(connect(node, self.open_cabin("OnMapSpawn", 2)));
+    }
+
+    /// Shows the inside of the room of the entrance outside the game, without its
+    /// ceiling, which would never be seen.
+    fn show_lobby(&mut self) {
+        let [[x0, y0, _], [x1, y1, top]] = LOBBY;
+        let mut pieces = vec![
+            ([x0, y0, 0], [x1, y1, 0]),
+            ([x0, y0, 0], [x1, y0, top]),
+            ([x0, y1, 0], [x1, y1, top]),
+            // The way to the chamber.
+            ([0, -64, 0], [x0, 64, 0]),
+        ];
+        for x in [x0, x1] {
+            // Around the openings.
+            pieces.extend([
+                ([x, y0, 0], [x, -64, top]),
+                ([x, 64, 0], [x, y1, top]),
+                ([x, -64, 128], [x, 64, top]),
+            ]);
+        }
+        self.show_inside(&pieces, [96, 0, 120], Surface::Portal);
+    }
+
+    /// Shows flat pieces of wall outside the game, each given by two of its corners.
+    /// They look at the point in the middle.
+    fn show_inside(&mut self, pieces: &[([i32; 3], [i32; 3])], middle: [i32; 3], surface: Surface) {
+        let middle = self.at(middle);
+        for (a, b) in pieces.iter().copied() {
+            let [min, max] = self.area(a, b);
+            let flat = (0..3).find(|axis| min[*axis] == max[*axis]).unwrap_or(2);
+            let inwards = (middle[flat] - min[flat]).signum();
+            let is = |side: &Side| side.normal()[flat] == inwards;
+            let side = Side::ALL.into_iter().find(is).unwrap_or(Side::Up);
+            let (a, b) = ((flat + 1) % 3, (flat + 2) % 3);
+            let corners = [(min, min), (max, min), (max, max), (min, max)];
+            let corners = corners.map(|(on_a, on_b)| {
+                let mut corner = min;
+                corner[a] = on_a[a];
+                corner[b] = on_b[b];
+                corner
+            });
+            self.parts.look.panels.push(Panel {
+                corners: corners.to_vec(),
+                side,
+                surface,
+            });
+        }
+    }
+
+    /// Room behind a window, which lights the chamber up.
+    fn observation_room(&mut self, element: Element) {
+        // The middle of the window and half of its width, and how far the room is.
+        let (middle, half, neck) = match (element.height, element.goes_right()) {
+            (0, _) => (0, 32, 48),
+            (1, _) => (0, 60, 16),
+            (_, false) => (64, 124, 16),
+            (_, true) => (-64, 124, 16),
+        };
+        // The walls stay inside the blocks of the element, so that it can be beside any
+        // other one.
+        let (left, right) = (middle + half.max(60), middle - half.max(60));
+        let (low, high, top, back) = (4, 124, 188, 240);
+        let hole = [[0, middle - half, low], [neck, middle + half, high]];
+        self.dig_way(hole[0], hole[1]);
+        self.dig_way([neck, right, low], [back, left, top]);
+        let mut lining = vec![(
+            [neck, right, low],
+            [back, left, low + 1],
+            material::ROOM_FLOOR,
+        )];
+        let heights = [(low + 1, BLOCK_SIZE), (BLOCK_SIZE, top - 1)];
+        for ((from, to), material) in heights.into_iter().zip(material::ROOM_WALLS) {
+            lining.extend([
+                ([neck, right, from], [back, right + 1, to], material),
+                ([neck, left - 1, from], [back, left, to], material),
+                ([back - 1, right + 1, from], [back, left - 1, to], material),
+            ]);
+        }
+        let [_, upper] = material::ROOM_WALLS;
+        lining.push(([neck, right, top - 1], [back, left, top], upper));
+
+        // The frame goes through the wall, and thin bars cross the glass.
+        let [near, far] = [middle - half, middle + half];
+        let (inner, below, above) = (2, low + 2, high - 2);
+        let mut bars = vec![
+            ([0, near, low], [neck, far, below]),
+            ([0, near, above], [neck, far, high]),
+            ([0, near, below], [neck, near + inner, above]),
+            ([0, far - inner, below], [neck, far, above]),
+        ];
+        let (near, far) = (near + inner, far - inner);
+        if element.height > 1 {
+            let bar = |y: i32| ([1, y - 1, below], [3, y + 1, above]);
+            bars.extend([-81, 0, 81].map(|y| bar(middle + y)));
+        } else {
+            bars.extend([48, 74, 100].map(|z| ([1, near, z], [3, far, z + 2])));
+        }
+        let glass = ([3, near, below], [4, far, above]);
+        let areas = bars.iter().map(|(a, b)| self.area(*a, *b)).collect();
+        self.parts.look.bars = areas;
+        self.parts.look.glass = Some(self.area(glass.0, glass.1));
+
+        let bars = bars.into_iter();
+        let bars = bars.map(|(a, b)| (a, b, material::WINDOW_FRAME));
+        let solids = lining.into_iter().chain(bars).map(|(a, b, material)| {
+            let [min, max] = self.area(a, b);
+            solid(&Brush::plain(min, max, material), self.ids)
+        });
+        let solids = solids.collect();
+        self.detail(solids);
+        let node = self
+            .volume("func_brush", material::GLASS, glass.into())
+            .with("spawnflags", 2);
+        self.add(node);
+
+        let moved = neck - 16;
+        let sides: &[i32] = if element.height > 1 { &[1, -1] } else { &[1] };
+        for side in sides {
+            // Along each of the side walls of a large room.
+            let wall = if *side > 0 { left } else { right };
+            for (path, [x, y, z], yaw) in FURNITURE {
+                self.scenery(path, [x + moved, wall - side * y, low + 1 + z], side * yaw);
+            }
+        }
+        // Shines through the window, down to the floor of the chamber. The other one is
+        // for the room itself.
+        let (bright, hdr, pitch, cone) = WINDOW_LIGHTS[usize::from(element.height.min(2))];
+        let spot = self
+            .point("light_spot", [88 + moved, middle, 105])
+            .with("angles", self.angles([pitch, 180, 0]))
+            .with("pitch", pitch)
+            .with("_inner_cone", 15)
+            .with("_cone", cone)
+            .with("_exponent", 1);
+        let lamp = self.point("light", [48 + moved, middle, 96]);
+        for (node, bright, hdr) in [(spot, bright, hdr), (lamp, 150, 150)] {
+            let node = node
+                .with("_light", format_args!("183 204 218 {bright}"))
+                .with("_lightHDR", format_args!("183 204 218 {hdr}"))
+                .with("_lightscaleHDR", 1);
+            let attenuation = ROOM_ATTENUATION.into_iter();
+            let node = attenuation.fold(node, |node, (key, value)| node.with(key, value));
+            self.add(node);
+        }
+
+        // What can be seen from the chamber: the wall around the window and the room.
+        let sides = |x0: i32, x1: i32, right: i32, left: i32, top: i32| {
+            [
+                ([x0, right, low], [x1, left, low]),
+                ([x0, right, top], [x1, left, top]),
+                ([x0, right, low], [x1, right, top]),
+                ([x0, left, low], [x1, left, top]),
+            ]
+        };
+        let mut pieces = sides(0, neck, middle - half, middle + half, high).to_vec();
+        pieces.extend(sides(neck, back, right, left, top));
+        pieces.push(([back, right, low], [back, left, top]));
+        self.show_inside(&pieces, [neck / 2, middle, 64], Surface::Portal);
+        let (start, end) = if element.height > 1 {
+            (middle - BLOCK_SIZE, middle + BLOCK_SIZE)
+        } else {
+            (-BLOCK_SIZE / 2, BLOCK_SIZE / 2)
+        };
+        let wall = [
+            ([0, start, 0], [0, end, low]),
+            ([0, start, high], [0, end, BLOCK_SIZE]),
+            ([0, start, low], [0, middle - half, high]),
+            ([0, middle + half, low], [0, end, high]),
+        ];
+        self.show_inside(&wall, [-64, middle, 64], self.wall);
+    }
+
+    /// Door, short corridor and elevator that ends the level.
+    fn exit(&mut self) {
+        self.dig_way([0, -64, 0], [192, 64, 128]);
+        self.dig_way([224, -96, 192], [416, 96, 368]);
+        self.door(16, [self.wall, Surface::Portal]);
+        self.elevator(128);
+        self.lamp([104, 0, 112]);
+
+        let opening = self.open_cabin("OnStartTouch", 0);
+        let corridor = [[48, -64, 0], [112, 64, 104]];
+        self.trigger("trigger_once", corridor, 1, |node| node, opening);
+
+        let train = self.name("train");
+        let door = self.name("cabin_door");
+        let leaving = vec![
+            output("OnStartTouch", &door, "SetAnimation,close", 0),
+            output("OnStartTouch", &door, "SetDefaultAnimation,idle_closed", 0),
+            output("OnStartTouch", &door, "EnableCollision", 0),
+            output("OnStartTouch", &self.name("barrier"), "Enable", 0),
+            output("OnStartTouch", &train, "StartForward", 3),
+            output("OnStartTouch", &self.name("departure"), "PlaySound", 3),
+            output("OnStartTouch", &self.name("shake"), "StartShake", 3),
+        ];
+        let cabin = [[320, -64, 16], [376, 64, 101]];
+        self.trigger("trigger_once", cabin, 1, |node| node, leaving);
+
+        // Keeps the player inside while the door closes.
+        let barrier = [[256, -48, 16], [272, 48, 144]];
+        let node = self
+            .volume("func_brush", material::INVISIBLE, barrier)
+            .with("targetname", self.name("barrier"))
+            .with("StartDisabled", 1)
+            .with("spawnflags", 2);
+        self.add(node);
+
+        // The elevator hangs from an invisible train on a vertical track.
+        let start = [320, 0, 88];
+        let floor = [[224, -96, 12], [416, 96, 16]];
+        let [x, y, z] = self.at(start);
+        let node = self
+            .volume("func_tracktrain", material::INVISIBLE, floor)
+            .replace("origin", format_args!("{x} {y} {z}"))
+            .with("targetname", self.name("train"))
+            .with("target", self.name("track_1"))
+            .with("startspeed", 65)
+            .with("speed", 0)
+            .with("wheels", 50)
+            .with("height", 0)
+            .with("bank", 0)
+            .with("dmg", 1)
+            .with("volume", "0.85")
+            .with("StopSound", "eli_lab.elevator_stop")
+            .with("orientationtype", 0)
+            .with("velocitytype", 0)
+            .with("spawnflags", 651);
+        self.add(node);
+        for name in ["cabin", "cabin_door"] {
+            self.attach(name, "train");
+        }
+        let node = self
+            .point("path_track", start)
+            .with("targetname", self.name("track_1"))
+            .with("target", self.name("track_2"))
+            .with("orientationtype", 1)
+            .with("angles", "-90 0 0");
+        self.add(node);
+        let arrived = [
+            output("OnPass", &train, "Stop", 0),
+            output("OnPass", &self.name("arrival"), "PlaySound", 0),
+            output("OnPass", &self.name("fade"), "Fade", 0),
+            output("OnPass", &self.name("console"), "Command,disconnect", 3),
+        ];
+        let node = self
+            .point("path_track", [start[0], 0, start[2] + RIDE])
+            .with("targetname", self.name("track_2"))
+            .with("orientationtype", 1)
+            .with("angles", "-90 0 0");
+        self.add(connect(node, arrived));
+
+        self.sound("departure", "Portal.elevator_start", [280, 0, 70]);
+        self.sound("arrival", "Doors.FullClose11", [280, 0, 70]);
+        let node = self
+            .point("env_shake", [300, 0, 40])
+            .with("targetname", self.name("shake"))
+            .with("amplitude", 4)
+            .with("duration", 2)
+            .with("frequency", "2.5")
+            .with("radius", 500);
+        self.add(node);
+        let node = self
+            .point("env_fade", [300, 0, 60])
+            .with("targetname", self.name("fade"))
+            .with("duration", 2)
+            .with("holdtime", 2)
+            .with("rendercolor", "0 0 0")
+            .with("renderamt", 255);
+        self.add(node);
+        let node = self
+            .point("point_clientcommand", [300, 0, 80])
+            .with("targetname", self.name("console"));
+        self.add(node);
+    }
+
+    /// Makes an entity of this element move along with another one.
+    fn attach(&mut self, name: &str, parent: &str) {
+        let (name, parent) = (self.name(name), self.name(parent));
+        for node in &mut self.parts.entities {
+            if node.has("targetname", &name) {
+                *node = node.clone().with("parentname", &parent);
+            }
+        }
+    }
+
+    /// Wall that fills the space between the frame of a door, at `x`, and the
+    /// opening it is in. It has one surface for each side.
+    fn arch(&mut self, x: i32, surfaces: [Surface; 2]) {
+        let forward = match self.yaw {
+            90 => Side::North,
+            180 => Side::West,
+            270 => Side::South,
+            _ => Side::East,
+        };
+        let [front, back] = surfaces.map(|surface| material::for_surface(surface, forward));
+        let materials = [front, back, material::NODRAW];
+        let mut solids = Vec::new();
+        for (outline, mirror) in ARCH.iter().flat_map(|piece| [(piece, 1), (piece, -1)]) {
+            let ends = [x - 16, x + 16].map(|x| -> Vec<[i32; 3]> {
+                let corners = outline.iter();
+                corners.map(|[y, z]| self.at([x, y * mirror, *z])).collect()
+            });
+            solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+            let sides = [forward.opposite(), forward];
+            for ((corners, side), surface) in ends.into_iter().zip(sides).zip(surfaces) {
+                self.parts.look.panels.push(Panel {
+                    corners,
+                    side,
+                    surface,
+                });
+            }
+        }
+        self.detail(solids);
+    }
+
+    /// Adds solids that become part of the world, which is why they have no
+    /// origin.
+    fn detail(&mut self, solids: Vec<Node>) {
+        let node = detail(solids, self.ids);
+        self.add(node);
+    }
+
+    /// Sliding door in its frame, at `x`, with a surface for each side of the
+    /// wall around it.
+    fn door(&mut self, x: i32, surfaces: [Surface; 2]) {
+        self.arch(x, surfaces);
+        self.scenery(
+            "models/props/door_01_frame_wide_reference.mdl",
+            [x, 0, 0],
+            0,
+        );
+        // Invisible doors do the movement and carry the visible leaves.
+        for (name, path, side, direction) in [
+            (
+                LEAVES[0],
+                "models/props/door_01_lftdoor_reference.mdl",
+                1,
+                90,
+            ),
+            (
+                LEAVES[1],
+                "models/props/door_01_rtdoor_reference.mdl",
+                -1,
+                270,
+            ),
+        ] {
+            let area = [[x - 4, 0, 1], [x + 4, side * 56, 104]];
+            let movement = self.angles([0, direction, 0]);
+            let node = self
+                .volume("func_door", material::NODRAW, area)
+                .with("targetname", self.name(name))
+                .with("movedir", movement)
+                .with("speed", 250)
+                .with("lip", 12)
+                .with("wait", -1)
+                .with("dmg", 0)
+                .with("noise2", "Doors.FullClose8")
+                .with("spawnflags", 0);
+            self.add(node);
+            let parent = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [x, 0, 0], [0; 3])
+                .with("parentname", parent);
+            self.add(node);
+        }
+    }
+
+    /// Opens the portal while all of the buttons are down, which closes the others
+    /// of its color.
+    fn obey_portal(&mut self, buttons: &[String]) {
+        let portal = self.name("portal");
+        let close = |portal: &String| format!("{portal},SetActivatedState,0,0,-1");
+        let mut on: Vec<_> = self.rivals.iter().map(close).collect();
+        // Later, because two of the same color are never linked.
+        on.push(format!("{portal},SetActivatedState,1,0.1,-1"));
+        self.listen(buttons, &on, &[close(&portal)]);
+    }
+
+    /// Moves the platform while all of the buttons are down, and stops it where it is
+    /// when they are not.
+    fn obey_platform(&mut self, buttons: &[String]) {
+        let [train, go, beam] = ["train", "go", "beam"].map(|part| self.name(part));
+        self.listen(
+            buttons,
+            &[
+                format!("{go},Enable,,0,-1"),
+                // Later, because it does nothing before that.
+                format!("{go},Trigger,,0.1,-1"),
+                format!("{beam},Color,176 217 247,0,-1"),
+                format!("{beam},Width,10,0,-1"),
+            ],
+            &[
+                format!("{go},Disable,,0,-1"),
+                format!("{train},Stop,,0,-1"),
+                format!("{beam},Color,{DIM_BEAM},0,-1"),
+                format!("{beam},Width,4,0,-1"),
+            ],
+        );
+    }
+
+    /// Opens the hatch and lights the fire while all of the buttons are down.
+    fn obey_incinerator(&mut self, buttons: &[String]) {
+        let [lid, hatch, fire, sound] =
+            ["lid", "hatch", "fire", "creak"].map(|part| self.name(part));
+        let moves = |lids: &str, animation: &str, flames: &str| {
+            [
+                format!("{lid},{lids},,0,-1"),
+                format!("{hatch},SetAnimation,{animation},0,-1"),
+                format!("{fire},{flames},,0,-1"),
+                format!("{sound},PlaySound,,0,-1"),
+            ]
+        };
+        let (on, off) = (
+            moves("Open", "open", "Start"),
+            moves("Close", "close", "Stop"),
+        );
+        self.listen(buttons, &on, &off);
+    }
+
+    /// Sends the first input to some parts while all of the buttons are down, and
+    /// the second one while they are not.
+    fn obey(&mut self, buttons: &[String], parts: &[&str], [on, off]: [&str; 2]) {
+        let send = |input: &str| -> Vec<_> {
+            let parts = parts.iter().map(|part| self.name(part));
+            parts.map(|part| format!("{part},{input},,0,-1")).collect()
+        };
+        let (on, off) = (send(on), send(off));
+        self.listen(buttons, &on, &off);
+    }
+
+    /// Does the first actions when all of the buttons are down, and the second ones
+    /// when they are not.
+    fn listen(&mut self, buttons: &[String], on: &[String], off: &[String]) {
+        let when = |event, actions: &[String]| -> Vec<_> {
+            let actions = actions.iter();
+            actions.map(|action| (event, action.clone())).collect()
+        };
+        let node = if buttons.is_empty() {
+            // Nothing else would ever do it.
+            let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
+            connect(node, when("OnMapSpawn", on))
+        } else {
+            let outputs = [
+                when("OnAllTrue", on),
+                when("OnMixed", off),
+                when("OnAllFalse", off),
+            ];
+            let node = self.point("logic_branch_listener", [0, 0, 8]);
+            let node = node.with("targetname", self.name("listener"));
+            let node = (BRANCHES.iter().zip(buttons))
+                .fold(node, |node, (key, button)| node.with(key, button));
+            connect(node, outputs.into_iter().flatten())
+        };
+        self.add(node);
+    }
+
+    /// What everything that opens doors has: it remembers its own state for them,
+    /// and turns its lights on and off.
+    fn state(&mut self) {
+        let (pressed, toggle) = (self.name("pressed"), self.name("toggle"));
+        let node = self
+            .point("logic_branch", [0, 0, 24])
+            .with("targetname", &pressed)
+            .with("InitialValue", 0);
+        self.add(node);
+        let lights = self.name(LIGHTS);
+        let node = self
+            .point("env_texturetoggle", [0, 0, 32])
+            .with("targetname", &toggle)
+            .with("target", lights);
+        self.add(node);
+    }
+
+    /// What changes the state of [`Builder::state`] when something happens.
+    fn turn(&self, event: &'static str, on: bool) -> [(&'static str, String); 2] {
+        let on = i32::from(on);
+        let set = |name, input| output(event, &self.name(name), &format!("{input},{on}"), 0);
+        [set("pressed", "SetValue"), set("toggle", "SetTextureIndex")]
+    }
+
+    /// State and sounds of a button, and what the part that moves has to do.
+    fn press(&mut self) -> Vec<(&'static str, String)> {
+        self.sound("down", "Portal.button_down", [0, 0, 8]);
+        self.sound("up", "Portal.button_up", [0, 0, 8]);
+        self.state();
+        let mut outputs = vec![
+            output("OnOpen", &self.name("down"), "PlaySound", 0),
+            output("OnClose", &self.name("up"), "PlaySound", 0),
+        ];
+        outputs.extend(self.turn("OnOpen", true));
+        outputs.extend(self.turn("OnClose", false));
+        outputs
+    }
+
+    /// Large button that something has to hold down.
+    fn button(&mut self) {
+        self.scenery("models/props/button_base_reference.mdl", [0; 3], 90);
+        let plate = self.name("plate");
+        let outputs = self.press();
+        let node = self
+            .volume("func_door", material::NODRAW, [[-30, -29, 1], [30, 29, 10]])
+            .with("targetname", &plate)
+            .with("movedir", "90 0 0")
+            .with("speed", 25)
+            .with("lip", 0)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("spawnflags", 0);
+        self.add(connect(node, outputs));
+        let top = "models/props/button_top_reference.mdl";
+        let node = self
+            .model("prop_dynamic", top, 0, [0, 0, 2], [0; 3])
+            .with("parentname", &plate);
+        self.add(node);
+
+        // One volume for cubes and one for people. While one is busy the other
+        // is off, so the button does not go up when only one of them leaves.
+        let cubes = [[-4, -4, 15], [4, 4, 17]];
+        let people = [[-24, -24, 14], [24, 24, 16]];
+        for (name, other, area, flags) in [
+            ("cubes", "people", cubes, 76),
+            ("people", "cubes", people, 1),
+        ] {
+            let (name, other) = (self.name(name), self.name(other));
+            let outputs = vec![
+                output("OnStartTouch", &other, "Disable", 0),
+                output("OnStartTouch", &plate, "Open", 0),
+                output("OnEndTouchAll", &other, "Enable", 0),
+                output("OnEndTouchAll", &plate, "Close", 0),
+            ];
+            let settings = |node: Node| {
+                let node = node.with("targetname", name).with("wait", 1);
+                if flags == 1 {
+                    node
+                } else {
+                    node.with("filtername", CUBE_FILTER)
+                }
+            };
+            self.trigger("trigger_multiple", area, flags, settings, outputs);
+        }
+    }
+
+    /// Button that somebody presses by hand. It stays down for some seconds, or
+    /// forever if they are zero.
+    fn pedestal_button(&mut self, seconds: u8) {
+        let switch = self.name("switch");
+        let node = self
+            .model(
+                "prop_dynamic",
+                "models/props/switch001.mdl",
+                0,
+                [0; 3],
+                [0; 3],
+            )
+            .with("targetname", &switch);
+        self.add(node);
+        let mut outputs = self.press();
+        outputs.extend([
+            output("OnOpen", &switch, "SetAnimation,down", 0),
+            output("OnClose", &switch, "SetAnimation,up", 0),
+        ]);
+        if seconds > 0 {
+            let (timer, tick) = (self.name("timer"), self.name("tick"));
+            self.sound("tick", "Portal.room1_TickTock", [0, 0, 40]);
+            let node = self
+                .point("logic_timer", [0, 0, 56])
+                .with("targetname", &timer)
+                .with("StartDisabled", 1)
+                .with("UseRandomTime", 0)
+                .with("RefireTime", 1);
+            self.add(connect(node, [output("OnTimer", &tick, "PlaySound", 0)]));
+            outputs.extend([
+                output("OnOpen", &timer, "Enable", 0),
+                output("OnClose", &timer, "Disable", 0),
+            ]);
+        }
+        // An invisible door that does not move is what reacts to the use key and
+        // counts the time.
+        let wait = if seconds > 0 { i32::from(seconds) } else { -1 };
+        let node = self
+            .volume(
+                "func_door_rotating",
+                material::NODRAW,
+                [[-12, -16, 32], [12, 16, 64]],
+            )
+            .with("targetname", self.name("button"))
+            .with("angles", "0 0 0")
+            .with("distance", 0)
+            .with("speed", 500)
+            .with("wait", wait)
+            .with("lip", 0)
+            .with("dmg", 0)
+            // Silent, only moves with the use key.
+            .with("spawnflags", 4432);
+        self.add(connect(node, outputs));
+    }
+
+    /// Name of the cube of this element.
+    fn cube_name(&self) -> String {
+        format!("{CUBE}_{}", self.prefix)
+    }
+
+    /// A cube that can be carried. Skin 1 is the companion cube.
+    fn cube(&mut self, at: [i32; 3], skin: usize, outputs: Vec<(&'static str, String)>) {
+        let path = "models/props/metal_box.mdl";
+        let name = self.cube_name();
+        let node = self
+            .model("prop_physics", path, skin, at, [0; 3])
+            .with("targetname", name)
+            .with("spawnflags", 256)
+            .with("physdamagescale", "0.1")
+            .with("inertiaScale", "1.0");
+        self.add(connect(node, outputs));
+    }
+
+    /// Tube that drops a cube when the level starts, and prepares the next one.
+    fn dropper(&mut self) {
+        self.dig([-56, -56, 0], [56, 56, 248]);
+        let (cover, plug) = (self.name("cover"), self.name("plug"));
+        let (exit, maker) = (self.name("mouth"), self.name("maker"));
+        let relay = self.name("drop");
+        for (name, path) in [
+            ("tube", "models/props/box_dropper.mdl"),
+            ("cover", "models/props/box_dropper_cover.mdl"),
+        ] {
+            let name = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [0, 0, -92], [0; 3])
+                .with("targetname", name);
+            self.add(node);
+        }
+        // Holds the next cube while the cover closes.
+        let node = self
+            .volume(
+                "func_brush",
+                material::NODRAW,
+                [[-48, -48, -100], [48, 48, -96]],
+            )
+            .with("targetname", &plug)
+            .with("StartDisabled", 1);
+        self.add(node);
+
+        let node = self
+            .point("logic_relay", [0, 0, -80])
+            .with("targetname", &relay);
+        let outputs = [
+            output("OnTrigger", &cover, "SetAnimation,open", 0),
+            output("OnTrigger", &exit, "Enable", 0),
+            output("OnTrigger", &plug, "Disable", 0),
+        ];
+        self.add(connect(node, outputs));
+        let outputs = vec![
+            output("OnEndTouch", &maker, "ForceSpawn", 0),
+            output("OnEndTouch", &cover, "SetAnimation,close", 0),
+            output("OnEndTouch", &plug, "Enable", 0),
+            output("OnEndTouch", &plug, "Disable", 2),
+            output("OnEndTouch", "!self", "Disable", 0),
+            output("OnTrigger", "!activator", "Wake", 0),
+        ];
+        let area = [[-56, -56, -104], [56, 56, 32]];
+        let settings = |node: Node| {
+            node.with("targetname", &exit)
+                .with("filtername", CUBE_FILTER)
+                .with("StartDisabled", 1)
+                .with("wait", 1)
+        };
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
+
+        let template = self.name("template");
+        // Drops the next one when something destroys this one.
+        let outputs = vec![output("OnUser1", &relay, "Trigger", 0)];
+        self.cube([0, 0, 200], 0, outputs);
+        // Hidden above the ceiling, so the editor has nothing to show.
+        self.parts.look.models.pop();
+        let node = self
+            .point("point_template", [0, 0, 200])
+            .with("targetname", &template)
+            .with("Template01", self.cube_name())
+            // Keeps the name of the copies, which the filters look for.
+            .with("spawnflags", 2);
+        self.add(node);
+        let node = self
+            .point("env_entity_maker", [0, 0, 200])
+            .with("targetname", &maker)
+            .with("EntityTemplate", &template)
+            .with("angles", "0 0 0")
+            .with("spawnflags", 0);
+        self.add(node);
+        let node = self.point("logic_auto", [0, 0, -72]).with("spawnflags", 1);
+        let outputs = [
+            output("OnMapSpawn", &maker, "ForceSpawn", 0),
+            output("OnMapSpawn", &relay, "Trigger", 3),
+        ];
+        self.add(connect(node, outputs));
+    }
+
+    /// Pedestal that offers a portal gun.
+    fn pedestal(&mut self, full: bool) {
+        let lamp = self.name("light");
+        let stand = self.name("stand");
+        for (name, path, solid) in [
+            ("base", "models/props/pedestal_base_reference.mdl", true),
+            ("stand", "models/props/pedestal_center_reference.mdl", false),
+        ] {
+            let name = self.name(name);
+            let node = self
+                .model("prop_dynamic", path, 0, [0, 0, -4], [0; 3])
+                .replace("solid", if solid { 6 } else { 0 })
+                .with("targetname", name)
+                // The origin is under the floor, where there is no light.
+                .with("lightingorigin", &lamp);
+            self.add(node);
+        }
+        let node = self
+            .point("info_lighting_relative", [24, 0, 24])
+            .with("targetname", &lamp);
+        self.add(node);
+        let node = self
+            .model(
+                "weapon_portalgun",
+                "models/weapons/w_portalgun.mdl",
+                0,
+                [-14, 0, 43],
+                [0, 180, -90],
+            )
+            .with("CanFirePortal1", 1)
+            .with("CanFirePortal2", i32::from(full))
+            // Stays in the air until somebody takes it.
+            .with("spawnflags", 1);
+        self.add(node);
+        self.sound("opening", "Buttons.snd22", [0, 0, 8]);
+        let outputs = vec![
+            output("OnStartTouch", &stand, "SetAnimation,open", 0),
+            output("OnStartTouch", &self.name("opening"), "PlaySound", 0),
+        ];
+        let area = [[-96, -96, 0], [96, 96, 52]];
+        self.trigger("trigger_once", area, 1, |node| node, outputs);
+    }
+    /// Field that destroys cubes and portals, with a post at each end.
+    fn grid(&mut self) {
+        let tiles = std::mem::take(&mut self.tiles);
+        let mut solids = Vec::new();
+        for [y, z] in &tiles {
+            let [min, max] = self.area([-1, y - 64, *z], [1, y + 64, z + 128]);
+            solids.push(solid(&Brush::plain(min, max, material::TRIGGER), self.ids));
+            let node = self
+                .point("info_particle_system", [0, *y, z + 64])
+                .with("angles", self.angles([0, 270, 0]))
+                .with("effect_name", "portal_cleanser")
+                .with("start_active", 1);
+            self.add(node);
+            for (side, yaw) in [(-1, 0), (1, 180)] {
+                if !tiles.contains(&[y + side * BLOCK_SIZE, *z]) {
+                    let post = "models/props/portal_cleanser_1.mdl";
+                    self.scenery(post, [0, y + side * 54, z + 64], yaw);
+                }
+            }
+        }
+        let node = self
+            .point("trigger_portal_cleanser", [0, 0, 64])
+            // Players and everything else, except debris.
+            .with("spawnflags", 65)
+            .with("StartDisabled", 0)
+            .with_children(solids);
+        self.add(node);
+    }
+    /// Keeps portals from opening behind a machine.
+    fn no_portals(&mut self) {
+        let area = self.block(0, 2, 45);
+        let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
+        self.add(node);
+    }
+
+    /// Machine that fires an energy ball, and another one when it is gone. It
+    /// stops for good when a catcher takes its ball.
+    fn launcher(&mut self) {
+        let (housing, launcher) = (self.name("housing"), self.name("launcher"));
+        let tag = self.name("tag");
+        let angles = self.outwards();
+        let path = "models/props/combine_ball_launcher.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, self.off(0, 0, 0), angles)
+            .with("targetname", &housing)
+            .with("disableshadows", 1);
+        self.add(node);
+        self.no_portals();
+        let node = self
+            .point("point_energy_ball_launcher", self.off(44, 0, 0))
+            .with("targetname", &launcher)
+            .with("angles", self.angles(angles))
+            .with("ballcount", 1)
+            .with("minspeed", 200)
+            .with("maxspeed", 200)
+            .with("ballradius", 12)
+            .with("balltype", "Combine Energy Ball 1")
+            .with("ballrespawntime", 2)
+            .with("BallLifetime", 16)
+            .with("MinLifeAfterPortal", 6)
+            .with("spawnflags", 0);
+        let fired = [
+            output("OnPostSpawnBall", &housing, "SetAnimation,close", 0),
+            output("OnPostSpawnBall", &tag, "Enable", 0),
+        ];
+        self.add(connect(node, fired));
+        // Each ball learns how to stop the launcher it came from, and the catchers
+        // tell it to do so. It works only once for each ball, so balls that come
+        // back from somewhere else are left alone.
+        let lesson = format!("AddOutput,OnUser1 {launcher}:Disable::0:-1");
+        let outputs = vec![
+            output("OnTrigger", "!activator", &lesson, 0),
+            output("OnTrigger", "!self", "Disable", 0),
+        ];
+        let settings = |node: Node| {
+            node.with("targetname", &tag)
+                .with("filtername", BALL_FILTER)
+                .with("StartDisabled", 1)
+                .with("wait", 1)
+        };
+        let area = self.block(24, 120, 24);
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
+        let node = self
+            .point("light", self.off(8, 0, 0))
+            .with("_light", "218 76 26 200")
+            .with("_lightHDR", "218 76 26 50")
+            .with("_lightscaleHDR", 1)
+            .with("_quadratic_attn", 1);
+        self.add(node);
+    }
+
+    /// Machine that waits for an energy ball and never lets it go.
+    fn catcher(&mut self) {
+        // The ball flies into the wall, where the trigger takes it.
+        let [a, b] = self.block(-112, 0, 16);
+        self.dig(a, b);
+        for (from, to) in [
+            ([-64, -64], [64, -16]),
+            ([-64, 16], [64, 64]),
+            ([-64, -16], [-16, 16]),
+            ([16, -16], [64, 16]),
+        ] {
+            let corners = [
+                [from[0], from[1]],
+                [to[0], from[1]],
+                [to[0], to[1]],
+                [from[0], to[1]],
+            ];
+            let corners = corners.map(|[a, b]| self.at(self.off(0, a, b))).to_vec();
+            self.parts.look.panels.push(Panel {
+                corners,
+                side: self.side.opposite(),
+                surface: self.wall,
+            });
+        }
+        self.no_portals();
+        self.state();
+
+        let (housing, ball) = (self.name("housing"), self.name("ball"));
+        let (glow, trap) = (self.name("glow"), self.name("trap"));
+        let angles = self.outwards();
+        let path = "models/props/combine_ball_catcher.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, self.off(-1, 0, 0), angles)
+            .with("targetname", &housing)
+            // The shadow would be a black square on the wall.
+            .with("disableshadows", 1);
+        self.add(node);
+        // The ball it shows afterwards is a model, which takes the place that
+        // the housing has for it when the map starts.
+        let path = "models/effects/combineball.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, self.off(8, 0, 0), angles)
+            .replace("solid", 0)
+            .with("targetname", &ball)
+            .with("parentname", &housing)
+            .with("disableshadows", 1)
+            .with("StartDisabled", 1);
+        self.add(node);
+        // Only seen in the game.
+        self.parts.look.models.pop();
+        for (sprite, scale, mode) in [
+            ("materials/sprites/physring1.vmt", "1.5", 5),
+            ("materials/sprites/glow01.vmt", "2", 9),
+        ] {
+            let node = self
+                .point("env_sprite", self.off(8, 0, 0))
+                .with("targetname", &glow)
+                .with("parentname", &housing)
+                .with("model", sprite)
+                .with("scale", scale)
+                .with("rendermode", mode)
+                .with("renderfx", 15)
+                .with("rendercolor", "255 255 255")
+                .with("renderamt", 255)
+                .with("framerate", 30)
+                .with("HDRColorScale", "1.0")
+                .with("spawnflags", 0);
+            self.add(node);
+        }
+        let node = self
+            .point("logic_auto", self.off(24, 0, 0))
+            .with("spawnflags", 1);
+        let place = "SetParentAttachment,ball_attachment";
+        let outputs = [&ball, &glow].map(|part| output("OnMapSpawn", part, place, 0));
+        self.add(connect(node, outputs));
+
+        // Shows where the ball has to come from.
+        let beam = self.name("beam");
+        let node = self
+            .point("point_spotlight", self.off(8, 0, 0))
+            .with("targetname", &beam)
+            .with("angles", self.angles(angles))
+            .with("spotlightlength", self.reach)
+            .with("spotlightwidth", 32)
+            .with("rendercolor", "218 76 26")
+            .with("renderamt", 255)
+            .with("HDRColorScale", "1.0")
+            // On from the start, and without a light that moves.
+            .with("spawnflags", 3);
+        self.add(node);
+
+        let mut outputs = vec![
+            output("OnTrigger", "!activator", "FireUser1", 0),
+            // Later, so that the ball still has time to stop its launcher.
+            ("OnTrigger", "!activator,Kill,,0.1,-1".to_owned()),
+            output("OnTrigger", &beam, "LightOff", 0),
+            output("OnTrigger", &trap, "Disable", 0),
+            output("OnTrigger", &ball, "Enable", 0),
+            output("OnTrigger", &glow, "ShowSprite", 0),
+            output("OnTrigger", &housing, "SetAnimation,close", 0),
+            output("OnTrigger", &housing, "SetAnimation,closed", 2),
+        ];
+        outputs.extend(self.turn("OnTrigger", true));
+        let settings = |node: Node| {
+            node.with("targetname", &trap)
+                .with("filtername", BALL_FILTER)
+                .with("wait", 1)
+        };
+        let area = self.block(-77, 11, 39);
+        self.trigger("trigger_multiple", area, 8, settings, outputs);
+    }
+
+    /// Portal that is already there, between two metal plates. It starts closed, as
+    /// in the original maps.
+    fn portal(&mut self, is_orange: bool) {
+        let angles = self.outwards();
+        let frame = "models/props/autoportal_frame/autoportal_frame.mdl";
+        let plates = self.model("prop_static", frame, 0, self.off(12, 0, 0), angles);
+        self.add(plates);
+        // On walls it is close to the floor, so that one can walk through it.
+        let lower = if matches!(self.side, Side::Up | Side::Down) {
+            0
+        } else {
+            8
+        };
+        let node = self
+            .point("prop_portal", self.off(0, 0, -lower))
+            .with("targetname", self.name("portal"))
+            .with("angles", self.angles(angles))
+            .with("PortalTwo", i32::from(is_orange))
+            .with("Activated", 0);
+        self.add(node);
+    }
+
+    /// Platform that follows a beam of light to the other wall and back. It waits a
+    /// moment at each end.
+    fn platform(&mut self) {
+        // Heights from the original map, where the floor beside it is at zero.
+        let floor = BLOCK_SIZE;
+        let half = BLOCK_SIZE / 2;
+        let far = -self.reach;
+        let [train, go, beam, target] =
+            ["train", "go", "beam", "target"].map(|part| self.name(part));
+        // The glass one stands on. The model is only its frame, which is 7 units wide.
+        let glass = self.area([-half - 58, -58, floor + 1], [58 - half, 58, floor + 5]);
+        let glass = solid(&pane(glass), self.ids);
+        let node = self
+            .point("func_tracktrain", [-half, 0, floor + 4])
+            .with("targetname", &train)
+            .with("target", self.name("near"))
+            .with("startspeed", 50)
+            .with("speed", 0)
+            .with("wheels", 50)
+            .with("height", 0)
+            .with("dmg", 15)
+            // Never turns.
+            .with("orientationtype", 0)
+            .with("velocitytype", 0)
+            // The player cannot drive it.
+            .with("spawnflags", 2)
+            .with("volume", "0.85")
+            .with("MoveSound", "Portal.horizontal_lift_move")
+            .with("MoveSoundMinPitch", 80)
+            .with("MoveSoundMaxPitch", 100)
+            .with_children([glass]);
+        self.add(node);
+        let path = "models/props/light_rail_platform.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, [-half, 0, floor - 37], [0, 0, 0])
+            .with("parentname", &train);
+        self.add(node);
+        for (x, yaw) in [(0, 0), (far, 180)] {
+            let emitter = "models/props/light_rail_wall_emitter.mdl";
+            self.scenery(emitter, [x, 0, floor - 28], yaw);
+        }
+        let node = self
+            .point("env_beam", [-4, 0, floor - 26])
+            .with("targetname", &beam)
+            .with("LightningStart", &beam)
+            .with("LightningEnd", &target)
+            .with("texture", "materials/Effects/laser1.vmt")
+            .with("TextureScroll", 15)
+            .with("BoltWidth", 4)
+            .with("rendercolor", DIM_BEAM)
+            .with("renderamt", 255)
+            .with("life", 0)
+            // Visible from the start.
+            .with("spawnflags", 1);
+        self.add(node);
+        let node = self
+            .point("info_target", [far + 4, 0, floor - 26])
+            .with("targetname", target);
+        self.add(node);
+
+        // Only the relay of the way it goes next is on, so that a platform that was
+        // stopped halfway goes on the same way.
+        let relay = |builder: &mut Self, name: &str, is_off: bool, outputs: Vec<_>| {
+            let node = builder
+                .point("logic_relay", [-half, 0, floor + 16])
+                .with("targetname", name)
+                .with("StartDisabled", i32::from(is_off))
+                // Can be triggered again at once.
+                .with("spawnflags", 2);
+            builder.add(connect(node, outputs));
+        };
+        let ways = ["forward", "back"].map(|way| self.name(way));
+        let both = ways
+            .iter()
+            .map(|way| output("OnTrigger", way, "Trigger", 0));
+        relay(self, &go, true, both.collect());
+        for (way, input, is_off) in [
+            (&ways[0], "StartForward", false),
+            (&ways[1], "StartBackward", true),
+        ] {
+            let start = output("OnTrigger", &train, input, 0);
+            relay(self, way, is_off, vec![start]);
+        }
+        let [forward, back] = &ways;
+        for (name, next, x, leave, arrive) in [
+            ("near", Some("far"), -half, forward, back),
+            ("far", None, far + half, back, forward),
+        ] {
+            let mut outputs = vec![
+                output("OnPass", arrive, "Disable", 0),
+                output("OnPass", leave, "Enable", 0),
+                output("OnPass", &go, "Trigger", 3),
+            ];
+            let mut node = self
+                .point("path_track", [x, 0, floor + 4])
+                .with("targetname", self.name(name))
+                .with("orientationtype", 0);
+            if let Some(next) = next {
+                node = node.with("target", self.name(next));
+            } else {
+                // Not at the other end: that one may also say so when it leaves, and
+                // the path ends there anyway.
+                outputs.push(output("OnPass", &train, "Stop", 0));
+            }
+            self.add(connect(node, outputs));
+        }
+    }
+
+    /// Pit behind a lift or a panel, with a grate at the top and a lamp at the bottom.
+    /// The distances are the ones to the face. `light` is how strong it is, without
+    /// and with HDR.
+    fn pit(&mut self, top: i32, lamp: i32, light: [i32; 2]) {
+        let [pillar, _] = PIT_DEPTHS;
+        // What is around the pit holds the element when it is in.
+        let half = BLOCK_SIZE / 2 - 4;
+        let [a, b] = self.block(-lamp, top, half);
+        self.dig(a, b);
+        let mut pieces = vec![
+            (self.block(-16, -15, half), material::GRATE),
+            (self.block(-lamp, 1 - lamp, half), material::ORANGE_LAMP),
+        ];
+        if lamp > pillar {
+            // Fixed pillar where the one that moves hides.
+            pieces.push((self.block(-lamp, -pillar, 20), material::PIT_GLOW));
+        }
+        for (low, high, material) in [
+            (-16, top, material::PIT_FRAME),
+            (-lamp, -16, material::PIT_GLOW),
+        ] {
+            for end in [-half, half - 1] {
+                let along = [self.off(low, end, -half), self.off(high, end + 1, half)];
+                let across = [self.off(low, -half, end), self.off(high, half, end + 1)];
+                pieces.extend([(along, material), (across, material)]);
+            }
+        }
+        let solids = pieces.into_iter().map(|([a, b], material)| {
+            let [min, max] = self.area(a, b);
+            let brush = Brush::plain(min, max, material);
+            if material == material::PIT_GLOW {
+                glow(&brush, self.side, self.ids)
+            } else {
+                solid(&brush, self.ids)
+            }
+        });
+        let solids = solids.collect();
+        self.detail(solids);
+        let [ldr, hdr] = light;
+        let node = self
+            // Not too close to the grate.
+            .point("light", self.off((92 - lamp).min(-60), 0, -32))
+            .with("_light", format_args!("236 135 74 {ldr}"))
+            .with("_lightHDR", format_args!("255 156 83 {hdr}"))
+            .with("_lightscaleHDR", 1)
+            .with("_quadratic_attn", 1);
+        self.add(node);
+    }
+
+    /// Platform on a piston, which rests on the floor and goes up some blocks.
+    fn lift(&mut self, element: Element, reacts_to_weight: bool) {
+        let [pit, lamp] = PIT_DEPTHS;
+        self.pit(0, lamp, [100, 150]);
+        let half = BLOCK_SIZE / 2;
+        // As with the stairs, the tools see it up, with the glass level with the
+        // higher floor.
+        let top = i32::from(element.height) * BLOCK_SIZE;
+        let base = top - 8;
+        // The pillar comes out of the wider one in the pit.
+        let pillar = self.area([-16, -16, -pit], [16, 16, base]);
+        let piece = if element.concrete {
+            let floor = self.area([-half, -half, base], [half, half, top]);
+            self.show(floor, Side::Up, [Surface::Portal, Surface::NoPortal]);
+            slab(floor, Side::Up, Surface::Portal)
+        } else {
+            // The edges are hidden in the frame, which starts at 56.
+            pane(self.area([-57, -57, top - 4], [57, 57, top]))
+        };
+        let solids = [Brush::plain(pillar[0], pillar[1], material::PILLAR), piece]
+            .map(|brush| solid(&brush, self.ids));
+        let piston = self.name("piston");
+        let node = self
+            .point("func_door", [0, 0, top / 2])
+            .with("targetname", &piston)
+            // Down, starting there, until it covers the pit. The edge of the floor is
+            // under it, so the glass stays one unit below, inside the frame, and the concrete rests
+            // there and shows its stripes. The distance is the height of the whole
+            // thing without the lip.
+            .with("movedir", "90 0 0")
+            .with("spawnflags", 1)
+            .with("lip", if element.concrete { pit + 6 } else { pit - 1 })
+            .with("speed", 20)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("noise1", "apc_engine_start")
+            .with("noise2", "apc_engine_stop")
+            .with_children(solids);
+        self.add(node);
+        if !element.concrete {
+            // The rails of the model are at the sides of the way out.
+            let path = "models/props/lift_platform.mdl";
+            let node = self
+                .model("prop_dynamic", path, 0, [0, 0, base], [0, 90, 0])
+                .with("parentname", &piston);
+            self.add(node);
+        }
+        if reacts_to_weight {
+            let area = [[-56, -56, top], [56, 56, top + 92]];
+            let outputs = vec![
+                output("OnTrigger", &piston, "Close", 0),
+                output("OnEndTouch", &piston, "Open", 3),
+            ];
+            let settings = |node: Node| node.with("parentname", &piston).with("wait", 1);
+            // Only people.
+            self.trigger("trigger_multiple", area, 1, settings, outputs);
+        }
+    }
+
+    /// Pit behind a panel, with a weak light.
+    fn dim_pit(&mut self) {
+        let [depth, _] = PIT_DEPTHS;
+        self.pit(-material::HAZARD_HEIGHT, depth, [40, 60]);
+        // The lamp is close and would be too bright, so only that light shines. The
+        // tools take away what this touches, so it stays off the lamp.
+        let [a, b] = self.block(4 - depth, 5 - depth, BLOCK_SIZE / 2 - 4);
+        let [min, max] = self.area(a, b);
+        let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
+        let blocker = solid(&blocker, self.ids);
+        self.detail(vec![blocker]);
+    }
+
+    /// Panel on a piston that comes out of a wall, as in the original maps, or a
+    /// solid pillar that rises from the floor.
+    fn panel(&mut self, blocks: u8) {
+        let half = BLOCK_SIZE / 2;
+        let out = i32::from(blocks) * BLOCK_SIZE;
+        let thick = material::HAZARD_HEIGHT;
+        let front = self.side.opposite();
+        let wall = self.wall;
+        let [a, b] = self.block(-thick, 0, half);
+        self.dig(a, b);
+        // How far it goes into the solid blocks when it is out. As with the stairs,
+        // the tools see it out.
+        let (root, brushes) = if self.side == Side::Down {
+            let root = 24;
+            let [a, b] = self.block(-root, out, half);
+            let [min, max] = self.area(a, b);
+            self.show([min, max], front, [wall; 2]);
+            let mut brush = Brush::plain(min, max, material::NODRAW);
+            brush.sides = Side::ALL.map(|side| material::for_surface(wall, side));
+            (root, vec![brush])
+        } else {
+            let [root, _] = PIT_DEPTHS;
+            self.dim_pit();
+            let [a, b] = self.block(out - thick, out, half);
+            let plate = self.area(a, b);
+            self.show(plate, front, [wall, Surface::NoPortal]);
+            let [a, b] = self.block(-root, out - thick, 16);
+            let [min, max] = self.area(a, b);
+            let piston = Brush::plain(min, max, material::PILLAR);
+            (root, vec![slab(plate, front, wall), piston])
+        };
+        let solids: Vec<Node> = brushes.iter().map(|brush| solid(brush, self.ids)).collect();
+        let inwards = if self.side == Side::Down { 90 } else { 0 };
+        let inwards = self.angles([inwards, 0, 0]);
+        let name = self.name("panel");
+        // As in the original maps, a hidden door that nothing touches moves the part
+        // that people see and where portals go. The engine closes the portals on a
+        // surface that moves.
+        let core = self.block(-root, out - thick, 8);
+        let node = self
+            .volume("func_door", material::NODRAW, core)
+            .with("targetname", &name)
+            // In, starting there, until it is level with the surface around it. The
+            // distance is the size of the door without the lip.
+            .with("movedir", inwards)
+            .with("spawnflags", 1 + 4 + 8)
+            .with("lip", root - thick)
+            .with("speed", 50)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("noise1", "apc_engine_start")
+            .with("noise2", "apc_engine_stop");
+        self.add(node);
+        let node = self
+            .point("func_brush", self.off(out / 2, 0, 0))
+            .with("parentname", &name)
+            .with("StartDisabled", 0)
+            .with("Solidity", 0)
+            .with("spawnflags", 2)
+            .with_children(solids);
+        self.add(node);
+    }
+
+    /// Steps level with the floor, which rise over a pit with an orange lamp.
+    fn stairs(&mut self) {
+        let start = -BLOCK_SIZE / 2;
+        let [length, height] = STEP;
+        let [grate, lamp] = PIT_DEPTHS;
+        let end = start + STEPS * length;
+        self.dig([start, start, -grate], [end, -start, 0]);
+        // Only the blocks right under the floor have others around them, so the
+        // hole for the lamp needs its own walls.
+        let border = 4;
+        let [low, high] = [start + border, end - border];
+        self.dig([low, low, -lamp], [high, -low, -grate]);
+        // The lamp always shines for the tools, even through the steps. Its light
+        // stays under the blocker, and two that can be turned off replace it.
+        for (z, border, material) in [
+            (-grate, 0, material::GRATE),
+            (-lamp + border, border, material::BLOCK_LIGHT),
+            (-lamp, border, material::ORANGE_LAMP),
+        ] {
+            let [low, high] = [start + border, end - border];
+            let [min, max] = self.area([low, low, z], [high, -low, z + 1]);
+            let solid = solid(&Brush::plain(min, max, material), self.ids);
+            self.detail(vec![solid]);
+        }
+        // shortcut: the tools take 32 lights with different names, so a level
+        // with more stairs does not compile. Share names if somebody needs it.
+        let glow = self.name("glow");
+        for x in [0, BLOCK_SIZE] {
+            let node = self
+                .point("light", [x, 0, 40 - lamp])
+                .with("targetname", &glow)
+                .with("_light", "218 76 26 1200")
+                .with("_lightHDR", "218 76 26 600")
+                .with("_lightscaleHDR", 1)
+                .with("_quadratic_attn", 1)
+                // Off at the start.
+                .with("spawnflags", 1);
+            self.add(node);
+        }
+        for step in 1..=STEPS {
+            // The tools see them up, which is how the light has to be.
+            let front = start + (step - 1) * length;
+            let top = step * height;
+            let bottom = top - material::HAZARD_HEIGHT;
+            let tread = self.area([front, start, bottom], [front + length, -start, top]);
+            self.show(tread, Side::Up, [Surface::Portal, Surface::NoPortal]);
+
+            // Fills what is under the step, so that nothing gets there.
+            let filling = [[front, start, 0], [front + length, -start, bottom]];
+            let mut node = self
+                .volume("func_door", material::INVISIBLE, filling)
+                .with("targetname", self.name(&format!("step{step}")))
+                // Down, starting there. The distance is the height of the whole
+                // thing without the lip.
+                .with("movedir", "90 0 0")
+                .with("spawnflags", 1)
+                .with("lip", grate)
+                .with("speed", 100)
+                .with("wait", -1)
+                .with("dmg", 0);
+            if step == STEPS {
+                // One sound is enough for all of them. The light is off only while
+                // the steps cover the pit, or it would shine through them.
+                node = node
+                    .with("noise1", "apc_engine_start")
+                    .with("noise2", "apc_engine_stop");
+                let outputs = [
+                    output("OnClose", &glow, "TurnOn", 0),
+                    // The engine swaps this one with `OnFullyOpen` in doors that
+                    // start open, so it means that the steps are down.
+                    output("OnFullyClosed", &glow, "TurnOff", 0),
+                ];
+                node = connect(node, outputs);
+            }
+            let mut solids = vec![solid(&slab(tread, Side::Up, Surface::Portal), self.ids)];
+            // One pillar and two by turns, so that they are not all in a row.
+            let pillars: &[i32] = if step % 2 == 0 { &[-32, 32] } else { &[0] };
+            for y in pillars {
+                let ends = [-grate, bottom]
+                    .map(|z| PILLAR.map(|[dx, dy]| self.at([front + length / 2 + dx, y + dy, z])));
+                let materials = [material::NODRAW, material::NODRAW, material::PILLAR];
+                solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+            }
+            self.add(node.with_children(solids));
+        }
+    }
+
+    /// Hatch over a pit with fire, which kills people and destroys cubes. The first
+    /// cube it burns turns it on for good, like a button.
+    fn incinerator(&mut self) {
+        // From here on, everything is around the middle of the four blocks.
+        let half = BLOCK_SIZE / 2;
+        self.origin = self.at([half, half, 0]);
+        let [_, lamp] = PIT_DEPTHS;
+        let (hole, pit) = (66, 76);
+        self.dig([-hole, -hole, -16], [hole, hole, 0]);
+        self.dig([-pit, -pit, -lamp], [pit, pit, -16]);
+
+        // The hatch leans this way: height of its lower side at some distance from the
+        // middle. All of its parts are parallel to it.
+        let lean = |[x, y]: [i32; 2], up: i32| [x, y, 46 + up - x * 7 / 15];
+        let corner = |index: usize, [x, y]: [i32; 2]| {
+            let [a, b] = OCTAGON[index % OCTAGON.len()];
+            [a * x / 64, b * y / 64]
+        };
+
+        // Floor around the round hole.
+        let floor = material::for_surface(self.wall, Side::Up);
+        let mut solids = Vec::new();
+        for [x, y] in [[1, 1], [-1, 1], [-1, -1], [1, -1]] {
+            let ends = [0, -16].map(|z| {
+                [[hole, hole], [hole, 28], [28, hole]].map(|[a, b]| self.at([a * x, b * y, z]))
+            });
+            let materials = [floor, material::NODRAW, material::NODRAW];
+            solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+        }
+        // What stops people and cubes: the tube, and the edge of the hatch.
+        for index in 0..OCTAGON.len() {
+            let piece = |inner: [i32; 2], outer: [i32; 2]| {
+                [
+                    corner(index, inner),
+                    corner(index + 1, inner),
+                    corner(index + 1, outer),
+                    corner(index, outer),
+                ]
+            };
+            let tube = piece([64; 2], [72; 2]);
+            let edge = piece([64; 2], [88, 98]);
+            let bottoms = [tube.map(|[x, y]| [x, y, 0]), edge.map(|at| lean(at, 0))];
+            let tops = [tube.map(|at| lean(at, 8)), edge.map(|at| lean(at, 18))];
+            for (bottom, top) in bottoms.into_iter().zip(tops) {
+                let ends = [bottom, top].map(|end| end.map(|at| self.at(at)));
+                let materials = [material::INVISIBLE; 3];
+                solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+            }
+        }
+        // The pit. The light of the lamp stays in it even with the hatch closed.
+        for (low, high, half, material) in [
+            (-lamp, 1 - lamp, pit, material::ORANGE_LAMP),
+            (-20, -19, pit - 2, material::BLOCK_LIGHT),
+        ] {
+            let [min, max] = self.area([-half, -half, low], [half, half, high]);
+            solids.push(solid(&Brush::plain(min, max, material), self.ids));
+        }
+        for end in [-pit, pit - 1] {
+            for (a, b) in [
+                ([end, -pit, -lamp], [end + 1, pit, -16]),
+                ([-pit, end, -lamp], [pit, end + 1, -16]),
+            ] {
+                let [min, max] = self.area(a, b);
+                let wall = Brush::plain(min, max, material::PIT_GLOW);
+                solids.push(glow(&wall, Side::Down, self.ids));
+            }
+        }
+        self.detail(solids);
+
+        // The model has no solid shape, so two hidden doors under it hold what is on
+        // the hatch.
+        for side in [1, -1] {
+            let lid = [[-64, 0], [64, 0], [64, 48], [-64, 48]].map(|[x, y]| [x, y * side]);
+            let ends = [-4, 5].map(|up| lid.map(|at| self.at(lean(at, up))));
+            let materials = [material::NODRAW; 3];
+            let lid = prism([&ends[0], &ends[1]], materials, self.ids);
+            let away = self.angles([0, 180 - 90 * side, 0]);
+            let node = self
+                .point("func_door", [0, 24 * side, 46])
+                .with("targetname", self.name("lid"))
+                .with("movedir", away)
+                .with("speed", 500)
+                // Goes 64 units, all the way out of the hole.
+                .with("lip", 48 - 64)
+                .with("wait", -1)
+                .with("dmg", 20)
+                .with("spawnflags", 0)
+                .with_children([lid]);
+            self.add(node);
+        }
+        let hatch = self.name("hatch");
+        let path = "models/props_bts/glados_aperturedoor.mdl";
+        let node = self
+            .model("prop_dynamic", path, 0, [0, 0, 51], [0, 90, 0])
+            .replace("solid", 0)
+            .with("targetname", hatch);
+        self.add(node);
+        let fire = self.name("fire");
+        let node = self
+            .point("info_particle_system", [0, 0, 48])
+            .with("targetname", fire)
+            .with("angles", "0 0 0")
+            .with("effect_name", "fire_incinerator_door")
+            .with("start_active", 0);
+        self.add(node);
+        self.sound("creak", "Portalgun.pedestal_rotate", [0, 0, 48]);
+
+        // As in the original maps, cubes do not slide off the hatch, and the ones
+        // that sleep on it wake up to fall when it opens.
+        let near = [[-64, -64], [64, -64], [64, 64], [-64, 64]];
+        let push = self.angles([24, 180, 0]);
+        for class in ["trigger_push", "trigger_multiple"] {
+            let ends = [14, 22].map(|up| near.map(|at| self.at(lean(at, up))));
+            let area = prism([&ends[0], &ends[1]], [material::TRIGGER; 3], self.ids);
+            let node = self
+                .point(class, [0, 0, 64])
+                .with("spawnflags", 8)
+                .with("StartDisabled", 0)
+                .with("filtername", CUBE_FILTER);
+            let node = if class == "trigger_push" {
+                node.with("speed", 40).with("pushdir", &push)
+            } else {
+                let wake = output("OnTrigger", "!activator", "Wake", 0);
+                connect(node.with("wait", 1), [wake])
+            };
+            self.add(node.with_children([area]));
+        }
+        let area = [[-pit, -pit, -lamp], [pit, pit, -32]];
+        let settings = |node: Node| {
+            node.with("StartDisabled", 0)
+                .with("damage", 100)
+                .with("damagecap", 100)
+                .with("damagemodel", 0)
+                // Fire.
+                .with("damagetype", 8)
+                .with("nodmgforce", 1)
+        };
+        self.trigger("trigger_hurt", area, 1, settings, Vec::new());
+        self.state();
+        let mut burn = destroy();
+        burn.extend(self.turn("OnStartTouch", true));
+        // Turrets explode as soon as they fall in, where people can see it.
+        let blast = self.name("blast");
+        let node = self
+            .point("env_explosion", [0, 0, 16])
+            .with("targetname", &blast)
+            // Hurts nobody, works more than once and leaves no mark.
+            .with("spawnflags", 1 + 2 + 16)
+            .with("iMagnitude", 100)
+            .with("fireballsprite", "sprites/zerogxplode.spr");
+        self.add(node);
+        let explode = vec![
+            output("OnStartTouch", &blast, "Explode", 0),
+            output("OnStartTouch", "!activator", "Kill", 0),
+        ];
+        let [cubes, turrets] = APART_FILTERS;
+        for (top, filter, outputs) in [(48 - lamp, cubes, burn), (-32, turrets, explode)] {
+            let area = [[-pit, -pit, -lamp], [pit, pit, top]];
+            let settings = |node: Node| {
+                node.with("StartDisabled", 0)
+                    .with("wait", 1)
+                    .with("filtername", filter)
+            };
+            self.trigger("trigger_multiple", area, 8, settings, outputs);
+        }
+        // Portals would open in the floor under the hatch.
+        let area = [[-96, -96, 0], [96, 96, 2]];
+        let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
+        self.add(node);
+    }
+
+    /// Sentry turret. As in the original maps, it counts as a cube for buttons and
+    /// for what destroys cubes.
+    fn turret(&mut self, yaw: i32) {
+        let at = [0, 0, 1];
+        self.parts.look.models.push(Model {
+            path: "models/props/turret_01.mdl",
+            skin: 0,
+            origin: self.at(at),
+            angles: [0, yaw, 0],
+        });
+        let name = format!("{TURRET}_{}", self.prefix);
+        let node = self
+            .point("npc_portal_turret_floor", at)
+            .with("targetname", name)
+            .with("angles", format_args!("0 {yaw} 0"))
+            .with("spawnflags", 0)
+            .with("DamageForce", 1);
+        self.add(node);
+    }
+
+    /// Security camera. As in the original maps, it falls when a portal connected to
+    /// the other one opens behind it.
+    fn camera(&mut self) {
+        let (name, angles) = (self.name("camera"), self.outwards());
+        self.parts.look.models.push(Model {
+            path: "models/props/security_camera.mdl",
+            skin: 0,
+            origin: self.at(self.off(0, 0, 0)),
+            angles: [0, (angles[1] + self.yaw) % 360, 0],
+        });
+        let angles = self.angles(angles);
+        let node = self
+            .point("npc_security_camera", self.off(0, 0, 0))
+            .with("targetname", &name)
+            .with("angles", angles)
+            // Looks around from the start.
+            .with("spawnflags", 32)
+            .with("disableshadows", 1);
+        self.add(node);
+        let area = self.block(0, 4, 2);
+        let node = self
+            .volume("func_portal_detector", material::TRIGGER, area)
+            .with("spawnflags", 0);
+        let fall = output("OnStartTouchLinkedPortal", &name, "Ragdoll", 0);
+        self.add(connect(node, [fall]));
+    }
+
+    /// Turret that fires rockets, on a low platform as in the original maps. It is off
+    /// until something turns it on.
+    fn rocket_turret(&mut self, yaw: i32) {
+        let (half, top) = (BLOCK_SIZE / 2, material::HAZARD_HEIGHT);
+        let base = self.area([-half, -half, 0], [half, half, top]);
+        self.show(base, Side::Up, [self.wall, Surface::NoPortal]);
+        let base = solid(&slab(base, Side::Up, self.wall), self.ids);
+        self.detail(vec![base]);
+        // Portals would open under the turret.
+        let area = self.block(top, top + 2, 45);
+        let node = self.volume("func_noportal_volume", material::INVISIBLE, area);
+        self.add(node);
+        let at = [0, 0, top];
+        self.parts.look.models.push(Model {
+            path: "models/props_bts/rocket_sentry.mdl",
+            skin: 0,
+            origin: self.at(at),
+            angles: [0, yaw, 0],
+        });
+        let name = self.name("rocket");
+        let node = self
+            .point("npc_rocket_turret", at)
+            .with("targetname", name)
+            .with("angles", format_args!("0 {yaw} 0"))
+            .with("spawnflags", 1);
+        self.add(node);
+    }
+
+    /// Clock that counts down once. When it gets to zero, it opens what is connected
+    /// to it, for good. Its digits are written with the signs.
+    fn countdown(&mut self, element: Element) {
+        let node = self
+            .model(
+                "prop_dynamic",
+                "models/props/clock.mdl",
+                0,
+                [0, 0, 64],
+                [-90, 0, 0],
+            )
+            .with("disableshadows", 1);
+        self.add(node);
+        self.state();
+        self.sound("tick", "Portal.room1_TickTock", [-8, 0, 64]);
+
+        // The game changes the slow digits through one entity, and moves the images of
+        // the fast ones through another.
+        let [minutes, seconds, centiseconds, milliseconds] = DIGITS.map(|(part, material)| {
+            let (digits, control) = (self.name(part), self.name(&format!("{part}_control")));
+            let node = if let "minutes" | "seconds" = part {
+                self.point("env_texturetoggle", [-16, 0, 64])
+                    .with("target", digits)
+            } else {
+                self.point("material_modify_control", [-16, 0, 64])
+                    .with("parentname", digits)
+                    .with("materialName", material.to_lowercase())
+                    .with("materialVar", "$frame")
+            };
+            self.add(node.with("targetname", &control));
+            control
+        });
+        let show = |event, control: &str, input: &str, frame: usize, delay| {
+            output(event, control, &format!("{input},{frame}"), delay)
+        };
+        let [first_minutes, first_seconds, zero, last] = first_frames(element);
+        let still = |event| {
+            [
+                show(event, &centiseconds, "SetMaterialVar", zero, 0),
+                show(event, &milliseconds, "SetMaterialVar", last, 0),
+            ]
+        };
+        let index = "SetTextureIndex";
+        let mut before = vec![
+            show("OnMapSpawn", &minutes, index, first_minutes, 0),
+            show("OnMapSpawn", &seconds, index, first_seconds, 0),
+        ];
+        before.extend(still("OnMapSpawn"));
+        let node = self.point("logic_auto", [-16, 0, 72]).with("spawnflags", 1);
+        self.add(connect(node, before));
+
+        let (start, end) = (self.name("start"), self.name("end"));
+        let length = i32::from(element.countdown());
+        let mut steps = vec![
+            // Only once.
+            output("OnTrigger", &start, "Disable", 0),
+            show("OnTrigger", &minutes, index, 1, 0),
+            output("OnTrigger", &milliseconds, "StartFloatLerp,0 9 .1 1", 0),
+            output("OnTrigger", &end, "Trigger", length),
+        ];
+        for second in 0..length {
+            let left = (length - 1 - second) as usize;
+            steps.extend([
+                show("OnTrigger", &seconds, index, zero - left, second),
+                output(
+                    "OnTrigger",
+                    &centiseconds,
+                    "StartFloatLerp,0 59 1 0",
+                    second,
+                ),
+                output("OnTrigger", &self.name("tick"), "PlaySound", second),
+            ]);
+        }
+        let node = self
+            .point("logic_relay", [-16, 0, 80])
+            .with("targetname", &start);
+        self.add(connect(node, steps));
+        let mut done: Vec<_> = self.turn("OnTrigger", true).into();
+        done.extend(still("OnTrigger"));
+        let node = self
+            .point("logic_relay", [-16, 0, 88])
+            .with("targetname", &end);
+        self.add(connect(node, done));
+    }
+
+    /// Sign that turns on when somebody leaves the elevator, with the pictures of what
+    /// is in the level.
+    fn chamber_sign(&mut self, number: u8) {
+        let sign = self.name("sign");
+        let path = CHAMBER_SIGNS[usize::from(number.min(MAX_NUMBER))];
+        let [[wall, _, _], [far, side, _]] = LOBBY;
+        // On the wall one sees from the elevator, beside the way out.
+        let [across, height] = [120, 128];
+        let node = self
+            .model(
+                "prop_dynamic",
+                path,
+                CHAMBER_SIGN_SKIN,
+                [wall + 2, across, height],
+                [0; 3],
+            )
+            // Dark until somebody comes.
+            .replace("skin", 1)
+            .with("targetname", &sign);
+        self.add(node);
+        let icons = self.name("icons");
+        let (columns, rows) = ICON_PLACES;
+        for (place, material) in self.icons.clone() {
+            let [column, row] = [place % 5, place / 5].map(|index| index as usize);
+            let front = wall + 5;
+            let corner = [front, across + columns[column], height + rows[row]];
+            let end = [front, corner[1] + ICON_SIZE, corner[2] + ICON_SIZE];
+            // The game draws the picture before the sign and lets the sign cover it, so
+            // the part of the sign behind it has to be hidden by something else.
+            let [min, max] = self.area([wall, corner[1], corner[2]], end);
+            let plate = Brush::plain(min, max, material::PANE_FRAME);
+            let plate = solid(&plate, self.ids);
+            self.detail(vec![plate]);
+            let [min, max] = self.area(corner, end);
+            let icon = Sign {
+                place: Light {
+                    side: self.side.opposite(),
+                    min,
+                    max,
+                    axis: None,
+                },
+                depth: 1,
+                material,
+                frame: 0,
+            };
+            let node = changing(&icon, &icons, self.ids).replace("StartDisabled", 1);
+            self.add(node);
+            self.parts.look.signs.push(icon);
+        }
+        // The only light of the room comes from the sign. It is some steps away from it,
+        // so that the wall around the sign is not black.
+        let lamp = self.name("sign_light");
+        let node = self
+            .point("light", [wall + 48, across, height])
+            .with("targetname", &lamp)
+            .with("_light", "183 204 218 350")
+            .with("_lightHDR", "183 204 218 175")
+            .with("_lightscaleHDR", 1)
+            // Large, so it does not get weaker as fast as a small lamp.
+            .with("_linear_attn", 1)
+            // Starts off.
+            .with("spawnflags", 1);
+        self.add(node);
+        let hum = self.name("hum");
+        let node = self
+            .point("ambient_generic", [wall + 20, across, height])
+            .with("targetname", &hum)
+            .with("message", "Portal.fluorescent_light_hum")
+            .with("health", 10)
+            .with("pitch", 100)
+            .with("pitchstart", 100)
+            .with("radius", 384)
+            // Starts silent.
+            .with("spawnflags", 16);
+        self.add(node);
+        let mut lit = vec![output("OnStartTouch", &hum, "PlaySound", 0)];
+        lit.push(("OnStartTouch", format!("{icons},Enable,,0.3,-1")));
+        for (skin, tenths) in FLICKER {
+            let turn = if skin == CHAMBER_SIGN_SKIN {
+                "TurnOn"
+            } else {
+                "TurnOff"
+            };
+            for order in [format!("{sign},Skin,{skin}"), format!("{lamp},{turn},")] {
+                lit.push(("OnStartTouch", format!("{order},0.{tenths},-1")));
+            }
+        }
+        lit.extend(LEAVES.map(|leaf| output("OnStartTouch", &self.name(leaf), "Open", 0)));
+        let room = [[wall, -side, 0], [far, side, 128]];
+        self.trigger("trigger_once", room, 1, |node| node, lit);
+    }
+
+    /// Position in the world, relative to the middle of the face: towards the edge
+    /// that rises, away from the face, and to one of the other sides.
+    fn leaning(&self, [along, away, across]: [i32; 3]) -> [i32; 3] {
+        let (edge, out) = (self.edge.normal(), self.side.opposite().normal());
+        let (middle, other) = (self.at(self.off(0, 0, 0)), cross(edge, out));
+        [0, 1, 2].map(|i| middle[i] + edge[i] * along + out[i] * away + other[i] * across)
+    }
+
+    /// Panel that rises around one of its edges, over a pit with an orange lamp.
+    fn angled_panel(&mut self, degrees: u8) {
+        let half = BLOCK_SIZE / 2;
+        let thick = material::HAZARD_HEIGHT;
+        let front = self.side.opposite();
+        let [a, b] = self.block(-thick, 0, half);
+        self.dig(a, b);
+        self.dim_pit();
+        let plate = solid(&slab(self.area(a, b), front, self.wall), self.ids);
+        let [x, y, z] = self.leaning([-half, 0, 0]);
+        // It turns from its face to where it rises around this axis.
+        let axis = cross(self.edge.normal(), front.normal());
+        let around = match axis {
+            [0, 0, _] => 0,
+            [0, _, _] => 128,
+            _ => 64,
+        };
+        let backwards = if axis.iter().sum::<i32>() < 0 { 2 } else { 0 };
+        let name = self.name("panel");
+        // Moved by a hidden door, for the same reason as the other panels.
+        let core = self.block(2 - thick, -2, 8);
+        let node = self
+            .volume("func_door_rotating", material::NODRAW, core)
+            .replace("origin", format_args!("{x} {y} {z}"))
+            .with("targetname", &name)
+            .with("spawnflags", 4 + 8 + around + backwards)
+            .with("distance", degrees)
+            .with("speed", 45)
+            .with("wait", -1)
+            .with("dmg", 0)
+            .with("noise1", "apc_engine_start")
+            .with("noise2", "apc_engine_stop");
+        self.add(node);
+        let node = entity("func_brush", [x, y, z], self.ids)
+            .with("parentname", &name)
+            .with("StartDisabled", 0)
+            .with("Solidity", 0)
+            .with("spawnflags", 2)
+            // The tools see its edges inside the wall, where there is no light.
+            .with("_minlight", "0.3")
+            .with_children([plate]);
+        self.add(node);
+        // Shown the way it is when it is out.
+        let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+        let turned =
+            [[0, 0], [BLOCK_SIZE, 0], [BLOCK_SIZE, -thick], [0, -thick]].map(|[along, away]| {
+                let (along, away) = (f64::from(along), f64::from(away));
+                let point = [along * cos - away * sin, along * sin + away * cos];
+                point.map(|part| part.round() as i32)
+            });
+        self.show_leaning(&turned, Surface::NoPortal);
+    }
+
+    /// Wedge that goes up along the whole face.
+    fn ramp(&mut self, degrees: u8) {
+        let height = f64::from(degrees).to_radians().tan() * f64::from(BLOCK_SIZE);
+        let height = height.round() as i32;
+        let outline = [[0, 0], [BLOCK_SIZE, height], [BLOCK_SIZE, 0]];
+        let half = BLOCK_SIZE / 2;
+        let ends = [half, -half]
+            .map(|across| outline.map(|[along, away]| self.leaning([along - half, away, across])));
+        let slope = material::for_surface(self.wall, self.side.opposite());
+        let wall = material::for_surface(self.wall, Side::East);
+        let solid = prism([&ends[0], &ends[1]], [wall, wall, slope], self.ids);
+        self.detail(vec![solid]);
+        self.show_leaning(&outline, self.wall);
+    }
+
+    /// Shows something that leans outside the game. The outline has distances from the
+    /// edge that does not rise and from the face. Its first piece is the slope, and the
+    /// others have the second surface.
+    fn show_leaning(&mut self, outline: &[[i32; 2]], others: Surface) {
+        let half = BLOCK_SIZE / 2;
+        let front = self.side.opposite();
+        let [near, far] = [half, -half].map(|across| -> Vec<_> {
+            let corners = outline.iter();
+            corners
+                .map(|[along, away]| self.leaning([along - half, *away, across]))
+                .collect()
+        });
+        for (index, [along, away]) in outline.iter().enumerate() {
+            let next = (index + 1) % outline.len();
+            // Which way it looks, turning like the hands of a clock.
+            let [x, y] = [away - outline[next][1], outline[next][0] - along];
+            let side = match (x.abs() > y.abs(), x > 0, y > 0) {
+                (true, true, _) => self.edge,
+                (true, false, _) => self.edge.opposite(),
+                (_, _, true) => front,
+                _ => self.side,
+            };
+            self.parts.look.panels.push(Panel {
+                corners: vec![near[index], near[next], far[next], far[index]],
+                side,
+                surface: if index == 0 { self.wall } else { others },
+            });
+        }
+        let other = cross(self.edge.normal(), front.normal());
+        let is = |side: &Side| side.normal() == other;
+        let side = Side::ALL.into_iter().find(is).unwrap_or(self.edge);
+        for (corners, side) in [(near, side), (far, side.opposite())] {
+            self.parts.look.panels.push(Panel {
+                corners,
+                side,
+                surface: others,
+            });
+        }
+    }
+
+    /// Shows a box outside the game. The surfaces are the ones of the front and of
+    /// the other sides.
+    fn show(&mut self, [min, max]: [[i32; 3]; 2], front: Side, surfaces: [Surface; 2]) {
+        for side in Side::ALL {
+            let axis = side.normal().iter().position(|part| *part != 0);
+            let axis = axis.unwrap_or_default();
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            let corner = |on_a: i32, on_b: i32| {
+                let mut corner = if side.normal()[axis] > 0 { max } else { min };
+                corner[a] = on_a;
+                corner[b] = on_b;
+                corner
+            };
+            let corners = vec![
+                corner(min[a], min[b]),
+                corner(max[a], min[b]),
+                corner(max[a], max[b]),
+                corner(min[a], max[b]),
+            ];
+            let surface = surfaces[usize::from(side != front)];
+            self.parts.look.panels.push(Panel {
+                corners,
+                side,
+                surface,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sign_shows_what_is_in_the_level() {
+        let mut level = Level::room("test", [3, 3, 1]);
+        let place = |x, side| Face {
+            cell: Cell::new(x, 1, 0),
+            side,
+        };
+        let entrance = Element::new(ElementKind::Entrance, Facing::East);
+        level.set_element(place(0, Side::West), Some(entrance));
+        let shown = |level: &Level| -> Vec<_> {
+            let signs = look(level, place(0, Side::West), entrance).signs;
+            signs.into_iter().map(|sign| sign.material).collect()
+        };
+        assert!(shown(&level).is_empty());
+        for (x, kind) in [
+            (0, ElementKind::RocketTurret),
+            (1, ElementKind::CompanionCube),
+        ] {
+            level.set_element(place(x, Side::Down), Some(Element::new(kind, Facing::East)));
+        }
+        let names = ["BOXHURT", "TURRET", "COMPANIONCUBE"];
+        let names = names.map(|name| format!("SIGNAGE/SIGNAGE_OVERLAY_{name}"));
+        assert_eq!(shown(&level), names);
+    }
+
+    #[test]
+    fn observation_rooms_stay_inside_their_blocks() {
+        for side in [Side::East, Side::North, Side::West, Side::South] {
+            for (height, facing) in [
+                (0, Facing::East),
+                (1, Facing::East),
+                (2, Facing::East),
+                (2, Facing::North),
+            ] {
+                let mut level = Level::room("test", [3, 3, 2]);
+                let cell = Cell::new(1, 1, 1);
+                // The walls are a block away from the middle.
+                let face = Face {
+                    cell: cell.neighbor(side),
+                    side,
+                };
+                let room = Element {
+                    height,
+                    ..Element::new(ElementKind::ObservationRoom, facing)
+                };
+                level.set_element(face, Some(room));
+                let (taken, _) = room.footprint(face);
+                let holes = build(&level, &mut Ids::default()).holes;
+                assert_eq!(holes.len(), 2);
+                let corners = holes.iter().flat_map(|([min, max], _)| [*min, *max]);
+                for point in corners.flat_map(|[x, y, z]| [[x - 3, y - 3, z], [x + 3, y + 3, z]]) {
+                    // Only the way to the window may leave them.
+                    let [x, y, z] = point.map(|part| part.div_euclid(BLOCK_SIZE));
+                    let at = Cell::new(x, y, z);
+                    assert!(
+                        taken.contains(&at) || level.is_open(at),
+                        "{side:?} {room:?} {at:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn angled_panels_rise_away_from_their_face() {
+        let level = Level::room("test", [1, 1, 1]);
+        let facings = [Facing::East, Facing::North, Facing::West, Facing::South];
+        for face in level.faces().filter(|face| face.side != Side::Up) {
+            for facing in facings {
+                let mut level = level.clone();
+                let panel = Element::new(ElementKind::AngledPanel, facing);
+                level.set_element(face, Some(panel));
+                let entities = build(&level, &mut Ids::default()).entities;
+                let is_door = |node: &&Node| node.has("classname", "func_door_rotating");
+                let door = entities.iter().find(is_door).unwrap();
+                // How the engine reads these: the axis, which it turns around to the
+                // left, and whether it turns to the other side instead.
+                let axes = [(0, [0, 0, 1]), (64, [1, 0, 0]), (128, [0, 1, 0])];
+                let turned = axes.into_iter().find_map(|(flag, axis)| {
+                    let sign = [(12, 1), (14, -1)].into_iter();
+                    let mut sign =
+                        sign.filter(|(rest, _)| door.has("spawnflags", &(rest + flag).to_string()));
+                    Some((axis, sign.next()?.1))
+                });
+                let (axis, sign) = turned.unwrap();
+                let edge = panel.edge(face).normal();
+                let ahead = cross(axis, edge).map(|part| part * sign);
+                assert_eq!(ahead, face.side.opposite().normal(), "{face:?} {facing:?}");
+            }
+        }
+    }
+}

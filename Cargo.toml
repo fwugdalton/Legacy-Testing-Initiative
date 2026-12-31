@@ -6,16 +6,16 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-repository = "https://github.com/fwugdalton/Super-Glados-Maker"
+repository = "https://github.com/fwugdalton/Legacy-Testing-Initiative"
 license = "MIT"
 publish = false
 
 [workspace.dependencies]
-sgm-level = { path = "crates/sgm-level" }
-sgm-vmf = { path = "crates/sgm-vmf" }
-sgm-compile = { path = "crates/sgm-compile" }
-sgm-assets = { path = "crates/sgm-assets" }
-sgm-render = { path = "crates/sgm-render" }
+lti-level = { path = "crates/lti-level" }
+lti-vmf = { path = "crates/lti-vmf" }
+lti-compile = { path = "crates/lti-compile" }
+lti-assets = { path = "crates/lti-assets" }
+lti-render = { path = "crates/lti-render" }
 bytemuck = { version = "1.25", features = ["derive"] }
 clap = { version = "4.6", features = ["derive"] }
 ctrlc = "3.5"

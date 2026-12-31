@@ -23,7 +23,7 @@ use sgm_level::{
 };
 
 use crate::brush::Brush;
-use crate::export::{Ids, entity, prism, side_node, side_points, solid};
+use crate::export::{Ids, entity, prism, side_node, side_points, solid, soundscape};
 use crate::keyvalues::Node;
 use crate::lights::{DIGITS, Sign, changing, first_frames};
 use crate::material;
@@ -1014,6 +1014,12 @@ impl Builder<'_> {
         self.add(node);
     }
 
+    /// Adds a background sound, see [`soundscape`].
+    fn background(&mut self, at: [i32; 3], sound: &str, radius: i32) {
+        let node = soundscape(self.at(at), sound, radius, self.ids);
+        self.add(node);
+    }
+
     /// Adds a lamp.
     fn lamp(&mut self, at: [i32; 3]) {
         let node = self.point("light", at);
@@ -1074,6 +1080,7 @@ impl Builder<'_> {
         }
         self.sound("chime", "Portal.elevator_chime", [x + 152, 0, 70]);
         self.lamp([x + 192, 0, 152]);
+        self.background([x + 192, 0, 80], "elevator_shaft", 128);
     }
 
     /// What opens the door of the elevator, `delay` seconds after `event`.
@@ -1102,6 +1109,7 @@ impl Builder<'_> {
         let blocker = solid(&blocker, self.ids);
         self.detail(vec![blocker]);
         self.chamber_sign(element.number);
+        self.background([(near[0] + far[0]) / 2, 0, 96], "tight_space", 256);
 
         let x = far[0];
         self.dig_way([x, -64, 0], [x + 64, 64, 128]);

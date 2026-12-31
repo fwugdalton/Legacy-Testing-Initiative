@@ -39,6 +39,8 @@ pub enum Problem {
     TooManyLights,
     /// The element does not fit where it is.
     Misplaced(Face, ElementKind),
+    /// The element is under toxic goo.
+    Submerged(Face, ElementKind),
     /// The cell belongs to a space the player start does not connect to.
     /// Only one cell is reported for each separate space.
     Unreachable(Cell),
@@ -79,6 +81,9 @@ impl Level {
                 .into_iter()
                 .map(|(face, kind)| Problem::Misplaced(face, kind)),
         );
+        let submerged = self.submerged();
+        let submerged = self.elements().filter(|(f, _)| submerged.contains(f));
+        problems.extend(submerged.map(|(face, e)| Problem::Submerged(face, e.kind)));
         let idle = self.elements().filter(|(face, element)| {
             // The ones that obey do something by themselves.
             let kind = element.kind;
@@ -140,6 +145,7 @@ impl Level {
     pub fn affected(&self, problems: &[Problem]) -> BTreeSet<Face> {
         let is_affected = |face: Face, kind: ElementKind, problem: Problem| match problem {
             Problem::Misplaced(place, _)
+            | Problem::Submerged(place, _)
             | Problem::Unconnected(place, _)
             | Problem::Idle(place, _)
             | Problem::UnpairedPortal(place, _) => place == face,

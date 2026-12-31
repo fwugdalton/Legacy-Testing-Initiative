@@ -23,8 +23,9 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 /// older builds do not know. Up to that one, glass and grates were always at an edge, and
 /// emancipation grids always went up to the ceiling. Up to version 5, the companion cube
 /// was another element, panels on the floor were pillars and lifts could be of concrete. Up
-/// to version 6, portals on walls were always upright, whatever `facing` said.
-pub const FORMAT_VERSION: u32 = 7;
+/// to version 6, portals on walls were always upright, whatever `facing` said. Up to version
+/// 7, toxic goo was in a hole of its own under each floor that had it.
+pub const FORMAT_VERSION: u32 = 8;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -359,6 +360,9 @@ impl Level {
             }
             level.set_element(face, Some(element));
         }
+        if header.version < 8 {
+            level.dig_goo();
+        }
         for connection in project.connections {
             level.set_connection(connection, true);
         }
@@ -373,6 +377,23 @@ impl Level {
         // A damaged file must not bring connections between other things.
         level.prune();
         Ok(level)
+    }
+
+    /// Digs the holes that toxic goo made by itself in older files, and leaves one element in
+    /// each pool.
+    fn dig_goo(&mut self) {
+        let goo = self.elements().filter(|(_, e)| e.kind == ElementKind::Goo);
+        let goo: Vec<_> = goo.collect();
+        for (face, _) in &goo {
+            self.set_element(*face, None);
+            self.open_cell(face.cell.neighbor(Side::Down));
+        }
+        for (face, element) in goo {
+            let cell = face.cell.neighbor(Side::Down);
+            if !self.goo().contains_key(&cell) {
+                self.set_element(Face { cell, ..face }, Some(element));
+            }
+        }
     }
 
     /// Loads a project from disk.
@@ -534,6 +555,24 @@ mod tests {
         // Portals on walls were always upright.
         let wall = at(3, Side::North);
         assert_eq!(level.element(wall).unwrap().top(wall), Side::Up);
+        assert_eq!(Level::from_json(&level.to_json().unwrap()).unwrap(), level);
+    }
+
+    #[test]
+    fn goo_of_version_7_becomes_a_pit() {
+        let old = r#"{
+            "format": "legacy-testing-initiative", "version": 7, "name": "test",
+            "open_cells": ["0 0 0", "1 0 0", "2 0 0", "3 0 0"], "surfaces": [], "elements": [
+                { "kind": "goo", "cell": "0 0 0", "side": "down", "facing": "east" },
+                { "kind": "goo", "cell": "1 0 0", "side": "down", "facing": "east" },
+                { "kind": "goo", "cell": "3 0 0", "side": "down", "facing": "east" }
+            ]
+        }"#;
+        let level = Level::from_json(old).unwrap();
+        let pit = [0, 1, 3].map(|x| (Cell::new(x, 0, -1), true));
+        assert_eq!(level.goo(), pit.into());
+        // One for each pool.
+        assert_eq!(level.elements().count(), 2);
         assert_eq!(Level::from_json(&level.to_json().unwrap()).unwrap(), level);
     }
 

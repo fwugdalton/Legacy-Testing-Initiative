@@ -29,8 +29,11 @@ const PLAYER_COLOR: [f32; 4] = [0.95, 0.42, 0.08, 1.0];
 /// Colors of the blue and the orange portals.
 const PORTAL_COLORS: [[f32; 3]; 2] = [[0.2, 0.55, 1.0], [1.0, 0.5, 0.05]];
 
-/// Color of the toxic goo.
-const GOO_COLOR: [f32; 4] = [0.12, 0.11, 0.02, 1.0];
+/// Color of the toxic goo, which lets one see a little of what is below.
+const GOO_COLOR: [f32; 4] = [0.12, 0.11, 0.02, 0.75];
+
+/// Color of who swims in the toxic goo, and when it is chosen or under the mouse.
+const SWIMMER_COLORS: [[f32; 3]; 2] = [[0.005; 3], [1.0, 0.75, 0.05]];
 
 /// Color of the elements while the models of the game are not available.
 const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
@@ -258,6 +261,8 @@ pub struct Viewport {
     pictures: BTreeMap<ElementKind, egui::TextureId>,
     /// Where the element being dragged would land, and whether it fits there.
     landing: Option<(Face, bool)>,
+    /// The level with the toxic goo that is being dragged from the palette, if it fits.
+    pub pouring: Option<Level>,
     /// Lines of lights of the level on screen, one for each connection.
     lights: BTreeMap<Connection, Line>,
     /// Element waiting for a click on another one to connect to.
@@ -286,6 +291,7 @@ impl Viewport {
             library: None,
             pictures: BTreeMap::new(),
             landing: None,
+            pouring: None,
             lights: BTreeMap::new(),
             connecting: None,
         }
@@ -378,8 +384,8 @@ impl Viewport {
     }
 
     /// Faces of the elements to paint red. One that is being dragged keeps its color, or
-    /// turns red where it does not fit.
-    pub fn faulty(&self) -> BTreeSet<Face> {
+    /// turns red where it does not fit. The ones that toxic goo would cover are red too.
+    pub fn faulty(&self, level: &Level) -> BTreeSet<Face> {
         let mut faces = self.problems.clone();
         if let Some(Gesture::Carry {
             from,
@@ -394,12 +400,13 @@ impl Viewport {
                 faces.insert(*to);
             }
         }
+        faces.extend(level.submerged());
         faces
     }
 
     /// Rebuilds the faces and the models on screen.
     fn upload_surfaces(&mut self, level: &Level) {
-        let faulty = self.faulty();
+        let faulty = self.faulty(level);
         if let Some(screen) = &mut self.screen {
             // These open a hole in their faces.
             let has_hole = |element: &Element| {
@@ -521,10 +528,26 @@ impl Viewport {
             let face = level.landing(face, kind);
             Some((face, level.can_place(face, kind, None)))
         };
-        if let Some(kind) = response.dnd_hover_payload::<ElementKind>() {
-            self.landing = landing(self, *kind);
+        let dragged = response.dnd_hover_payload::<ElementKind>();
+        let before = self.landing;
+        if let Some(kind) = &dragged {
+            self.landing = landing(self, **kind);
         } else if !matches!(self.gesture, Some(Gesture::Carry { .. })) {
             self.landing = None;
+        }
+        // Toxic goo shows what it would fill, as in the editor of Portal 2.
+        let is_goo = dragged.is_some_and(|kind| *kind == ElementKind::Goo);
+        if (is_goo && self.landing != before) || (!is_goo && self.pouring.is_some()) {
+            self.pouring = self
+                .landing
+                .filter(|(_, fits)| is_goo && *fits)
+                .map(|(face, _)| {
+                    let mut poured = level.clone();
+                    poured.place(face, level.suited(face, ElementKind::Goo));
+                    poured
+                });
+            let shown = self.pouring.as_ref().unwrap_or(level).clone();
+            self.upload_surfaces(&shown);
         }
         if let Some(kind) = response.dnd_release_payload::<ElementKind>()
             && let Some((face, true)) = landing(self, *kind)
@@ -1160,10 +1183,10 @@ impl Viewport {
                     ..
                 },
             ) => level,
-            _ => document.level(),
+            _ => self.pouring.as_ref().unwrap_or_else(|| document.level()),
         };
         let lines = self.lines();
-        let faulty = self.faulty();
+        let faulty = self.faulty(level);
         if let Some(screen) = &mut self.screen {
             let mut overlay = markers(level, self.library.is_some(), &faulty);
             overlay.extend(lines);
@@ -1175,7 +1198,12 @@ impl Viewport {
                 (&self.hovered.into_iter().collect(), HOVER_COLOR),
             ] {
                 for face in faces {
-                    if let Some(element) = level.element(*face) {
+                    let Some(element) = level.element(*face) else {
+                        continue;
+                    };
+                    if element.kind == ElementKind::Goo {
+                        overlay.extend(lti_render::swimmer(face.cell, SWIMMER_COLORS[1]));
+                    } else {
                         for corners in boxes(level, *face, element) {
                             overlay.extend(lti_render::solid_box(corners, color));
                         }
@@ -1632,7 +1660,8 @@ fn spot_of(face: Face, element: Element) -> Vec3 {
 /// other element if the models of the game are not available. The elements on the faces of
 /// `faulty` are red.
 fn markers(level: &Level, has_models: bool, faulty: &BTreeSet<Face>) -> Vec<ColorVertex> {
-    let mut vertices = Vec::new();
+    // What is over the goo has to come after it.
+    let mut vertices = lti_render::goo(&level.goo(), GOO_COLOR);
     for (face, element) in level.elements() {
         let mut parts = marker(level, face, element, has_models);
         if faulty.contains(&face) {
@@ -1708,9 +1737,7 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
         vertices.extend(lti_render::solid_box(pillar, PILLAR_COLOR));
     }
     if element.kind == ElementKind::Goo {
-        let corners = lti_render::element_box(face, element);
-        vertices.extend(lti_render::solid_box(corners, GOO_COLOR));
-        return vertices;
+        return lti_render::swimmer(face.cell, SWIMMER_COLORS[0]);
     }
     if matches!(
         element.kind,

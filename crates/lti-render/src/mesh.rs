@@ -1,12 +1,13 @@
 //! Converts levels into triangles.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Vec2, Vec3};
 use lti_assets::ModelVertex;
 use lti_level::{
-    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Light, Side, Squares, Surface,
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, GOO_DEPTH, Level, Light, Side, Squares,
+    Surface,
 };
 
 use crate::pick::{corner, normal};
@@ -145,13 +146,19 @@ pub fn panel(corners: &[[i32; 3]], side: Side, material: u32) -> Vec<SurfaceVert
     vertices
 }
 
-/// Builds the visible faces of a level.
+/// Builds the visible faces of a level. The ones around toxic goo are of metal, as in the
+/// game.
 #[must_use]
 pub fn surfaces(level: &Level, faces: &[Face]) -> Vec<SurfaceVertex> {
     let mut vertices = Vec::with_capacity(faces.len() * TRIANGLES.len());
+    let goo = level.goo();
     for face in faces {
         let whole = corners(*face);
-        let surface = level.surface(*face);
+        let surface = if goo.contains_key(&face.cell) {
+            Surface::NoPortal
+        } else {
+            level.surface(*face)
+        };
         let mut add = |corners: [Vec3; 4], squares| {
             vertices.extend(TRIANGLES.map(|i| SurfaceVertex {
                 position: corners[i],
@@ -172,6 +179,86 @@ pub fn surfaces(level: &Level, faces: &[Face]) -> Vec<SurfaceVertex> {
             let half = Cell::new(half.x, half.y, half.z);
             add(quarter, level.squares(*face, half));
         }
+    }
+    vertices
+}
+
+/// Height of the surface of the goo of a block.
+fn goo_surface(cell: Cell) -> f32 {
+    cell.z as f32 + 1.0 - GOO_DEPTH as f32 / BLOCK_SIZE as f32
+}
+
+/// Draws toxic goo, given by [`Level::goo`]. Its sides are seen where the walls that face
+/// away from the camera are not.
+#[must_use]
+pub fn goo(cells: &BTreeMap<Cell, bool>, color: [f32; 4]) -> Vec<ColorVertex> {
+    let mut vertices = Vec::new();
+    for (cell, is_surface) in cells {
+        for side in Side::ALL {
+            let beside = cell.neighbor(side);
+            if cells.contains_key(&beside) {
+                continue;
+            }
+            // Seen from outside.
+            let corners = corners(Face {
+                cell: beside,
+                side: side.opposite(),
+            });
+            vertices.extend(TRIANGLES.map(|i| {
+                let mut position = corners[i];
+                if *is_surface {
+                    position.z = position.z.min(goo_surface(*cell));
+                }
+                ColorVertex { position, color }
+            }));
+        }
+    }
+    vertices
+}
+
+/// Draws what stands for toxic goo in its block: somebody of the given color who sinks in it,
+/// and waves around.
+#[must_use]
+pub fn swimmer(cell: Cell, [r, g, b]: [f32; 3]) -> Vec<ColorVertex> {
+    let middle = Vec3::new(
+        cell.x as f32 + 0.5,
+        cell.y as f32 + 0.5,
+        goo_surface(cell) + 0.005,
+    );
+    let mut vertices = Vec::new();
+    let flat = |angle: f32, radius: f32| {
+        let (sin, cos) = angle.sin_cos();
+        middle + Vec3::new(cos, sin, 0.0) * radius
+    };
+    let pieces = 32_u8;
+    for radius in [0.14, 0.2, 0.27, 0.34] {
+        for piece in 0..pieces {
+            let [from, to] = [piece, piece + 1]
+                .map(|end| f32::from(end) / f32::from(pieces) * std::f32::consts::TAU);
+            let (inner, outer) = (radius, radius + 0.012);
+            let corners = [
+                flat(from, inner),
+                flat(from, outer),
+                flat(to, outer),
+                flat(to, inner),
+            ];
+            vertices.extend(TRIANGLES.map(|i| ColorVertex {
+                position: corners[i],
+                color: [0.7, 0.75, 0.65, 0.6],
+            }));
+        }
+    }
+    let (above, sunk) = ([r, g, b, 1.0], [r, g, b, 0.35]);
+    for ([min, max], color) in [
+        // Legs, body, head, the arm on the goo and the one that waves.
+        ([[-0.04, -0.025, -0.18], [0.04, 0.025, 0.0]], sunk),
+        ([[-0.045, -0.03, 0.0], [0.045, 0.03, 0.1]], above),
+        ([[-0.035, -0.03, 0.12], [0.035, 0.03, 0.19]], above),
+        ([[-0.13, -0.02, 0.07], [-0.045, 0.02, 0.1]], above),
+        ([[0.05, -0.02, 0.07], [0.08, 0.02, 0.25]], above),
+    ] {
+        let corners = [min, max].map(|corner| middle + Vec3::from_array(corner));
+        vertices.extend(solid_box(corners, color));
     }
     vertices
 }
@@ -330,8 +417,12 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         return [near.min(far), near.max(far) + Vec3::new(1.0, 1.0, 0.85)];
     }
     if element.kind == ElementKind::Goo {
-        let base = corner(face.cell);
-        return [base, base + Vec3::new(1.0, 1.0, 0.01)];
+        // Whoever swims there. The goo itself does not get in the way of the mouse.
+        let middle = corner(face.cell).with_z(goo_surface(face.cell)) + Vec3::new(0.5, 0.5, 0.0);
+        return [
+            middle - Vec3::new(0.15, 0.15, 0.1),
+            middle + Vec3::new(0.15, 0.15, 0.27),
+        ];
     }
     if let ElementKind::Panel | ElementKind::Pillar = element.kind {
         let out = f32::from(element.height);

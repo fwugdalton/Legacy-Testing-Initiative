@@ -59,8 +59,7 @@ pub enum ElementKind {
     Panel,
     /// The same, but the piece is as thick as the way it goes.
     Pillar,
-    /// Piece of floor that is a pool of toxic liquid. The ones side by side are the
-    /// same pool.
+    /// Toxic liquid, which fills its block and what [`Level::goo`] says.
     Goo,
     /// Pit with fire under a leaning hatch, two blocks wide and two long. The lower
     /// edge is on the side it faces.
@@ -435,7 +434,7 @@ impl Element {
                 });
                 return (room.collect(), Vec::new());
             }
-            ElementKind::BallCatcher | ElementKind::Goo | ElementKind::AngledPanel => {
+            ElementKind::BallCatcher | ElementKind::AngledPanel => {
                 return (vec![face.cell.neighbor(face.side)], Vec::new());
             }
             ElementKind::WhiteLight | ElementKind::OrangeLight => {
@@ -620,7 +619,9 @@ impl ElementKind {
             | Self::Countdown
             | Self::ObservationRoom => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
-            Self::AngledPanel | Self::Ramp | Self::EmancipationGrid => !matches!(side, Side::Up),
+            Self::AngledPanel | Self::Ramp | Self::EmancipationGrid | Self::Goo => {
+                !matches!(side, Side::Up)
+            }
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             Self::Glass | Self::Grate | Self::Panel | Self::Pillar => true,
             Self::WhiteLight | Self::OrangeLight => !matches!(side, Side::Down),
@@ -1118,7 +1119,7 @@ impl Level {
     pub fn landing(&self, face: Face, kind: ElementKind) -> Face {
         let is_wall = !matches!(face.side, Side::Up | Side::Down);
         let (side, direction) = match kind {
-            ElementKind::EmancipationGrid if is_wall => return face,
+            ElementKind::EmancipationGrid | ElementKind::Goo if is_wall => return face,
             ElementKind::BallLauncher
             | ElementKind::BallCatcher
             | ElementKind::BluePortal

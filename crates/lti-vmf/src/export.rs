@@ -131,7 +131,6 @@ fn cubemaps(level: &Level, ids: &mut Ids) -> Vec<Node> {
 /// Background sound the original maps have around an element, if any.
 const fn element_sound(kind: ElementKind) -> Option<&'static str> {
     match kind {
-        ElementKind::Goo => Some("goo_pit"),
         ElementKind::Turret | ElementKind::RocketTurret => Some("turret_danger"),
         ElementKind::BallLauncher | ElementKind::BallCatcher => Some("energy_ball"),
         ElementKind::EmancipationGrid => Some("cleanser"),
@@ -146,17 +145,21 @@ const fn element_sound(kind: ElementKind) -> Option<&'static str> {
 fn soundscapes(level: &Level, ids: &mut Ids) -> Vec<Node> {
     let (reach, apart) = ELEMENT_SOUND;
     let mut places: BTreeMap<Cell, (&str, i32)> = BTreeMap::new();
-    for (face, element) in level.elements() {
-        let Some(sound) = element_sound(element.kind) else {
-            continue;
-        };
-        let at = point_in(face.cell, 0);
+    let sources = level.elements().filter_map(|(face, element)| {
+        let sound = element_sound(element.kind)?;
+        Some((face.cell, sound))
+    });
+    // The sound of toxic goo comes from right over its surface.
+    let goo = level.goo().into_iter().filter(|(_, surface)| *surface);
+    let goo = goo.map(|(cell, _)| (cell.neighbor(Side::Up), "goo_pit"));
+    for (cell, sound) in sources.chain(goo.filter(|(cell, _)| level.is_open(*cell))) {
+        let at = point_in(cell, 0);
         let is_near = |(cell, (other, _)): (&Cell, &(&str, i32))| {
             let other_at = point_in(*cell, 0);
             *other == sound && (0..3).all(|axis| (at[axis] - other_at[axis]).abs() < apart)
         };
         if !places.iter().any(is_near) {
-            places.entry(face.cell).or_insert((sound, reach));
+            places.entry(cell).or_insert((sound, reach));
         }
     }
     for cell in spread(level) {
@@ -176,15 +179,17 @@ pub fn soundscape(at: [i32; 3], sound: &str, radius: i32, ids: &mut Ids) -> Node
         .with("StartDisabled", 0)
 }
 
-/// Chooses cells spread over the floor, so that each one serves itself and the cells
+/// Chooses cells spread over the floor and over toxic goo, so that each one serves itself and the cells
 /// around it.
 ///
 /// A cell is skipped only if a chosen one is next to it with nothing but open
 /// space in between, so no corner of the level is ever left out.
 fn spread(level: &Level) -> BTreeSet<Cell> {
     let mut chosen = BTreeSet::new();
+    let goo = level.goo();
     for cell in level.open_cells() {
-        if level.is_open(cell.neighbor(Side::Down)) {
+        let below = cell.neighbor(Side::Down);
+        if goo.contains_key(&cell) || (level.is_open(below) && !goo.contains_key(&below)) {
             continue;
         }
         let served = (-1..=1).any(|dx| {
@@ -352,12 +357,13 @@ mod tests {
     #[test]
     fn elements_have_their_background_sound() {
         let mut level = Level::room("test", [6, 1, 1]);
-        for (x, kind) in [
-            (2, ElementKind::Goo),
-            (3, ElementKind::Goo),
-            (5, ElementKind::Turret),
+        for x in [2, 3] {
+            level.open_cell(Cell::new(x, 0, -1));
+        }
+        for (cell, kind) in [
+            (Cell::new(2, 0, -1), ElementKind::Goo),
+            (Cell::new(5, 0, 0), ElementKind::Turret),
         ] {
-            let cell = Cell::new(x, 0, 0);
             let side = Side::Down;
             let element = Element::new(kind, Facing::East);
             level.set_element(Face { cell, side }, Some(element));

@@ -15,6 +15,7 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::MissingExit => "problem-missing-exit",
         Problem::Dark => "problem-dark",
         Problem::Misplaced(_, kind) => fit(kind),
+        Problem::Submerged(..) => "problem-submerged",
         Problem::Unconnected(_, ElementKind::BallCatcher) => "problem-unconnected-catcher",
         Problem::Unconnected(..) => "problem-unconnected",
         Problem::Idle(..) => "problem-idle",

@@ -449,3 +449,12 @@ entity
 	"classname" "env_cubemap"
 	"origin" "64 64 64"
 }
+entity
+{
+	"id" "46"
+	"classname" "env_soundscape"
+	"origin" "64 64 96"
+	"soundscape" "portal_testchmb.explore_space"
+	"radius" "512"
+	"StartDisabled" "0"
+}

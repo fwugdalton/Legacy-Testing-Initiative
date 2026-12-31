@@ -1,6 +1,6 @@
 //! Assembles the complete map document.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sgm_level::{BLOCK_SIZE, Cell, Connection, ElementKind, Level, Problem, Side};
 
@@ -12,6 +12,17 @@ use crate::prefab;
 
 /// Height of the cubemap sample above the floor: the eyes of the player.
 const EYE_HEIGHT: i32 = 64;
+
+/// Height above the floor of what plays the background sound. Ramps would cover it
+/// if it was lower.
+const SOUND_HEIGHT: i32 = 96;
+
+/// Background sound of a chamber, and how far it reaches.
+const CHAMBER_SOUND: (&str, i32) = ("explore_space", 512);
+
+/// How far the sound of an element reaches, and the least distance between two that
+/// are the same.
+const ELEMENT_SOUND: (i32, i32) = (384, 256);
 
 /// The level cannot be exported because it has problems.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -101,7 +112,9 @@ pub fn export(level: &Level) -> Result<String, ExportError> {
     version.write(&mut out);
     world.write(&mut out);
     let cubemaps = cubemaps(level, &mut ids);
-    for entity in elements.entities.iter().chain(&overlays).chain(&cubemaps) {
+    let sounds = soundscapes(level, &mut ids);
+    let entities = elements.entities.iter().chain(&overlays);
+    for entity in entities.chain(&cubemaps).chain(&sounds) {
         entity.write(&mut out);
     }
     Ok(out)
@@ -113,6 +126,54 @@ fn cubemaps(level: &Level, ids: &mut Ids) -> Vec<Node> {
     cells
         .map(|cell| entity("env_cubemap", point_in(cell, EYE_HEIGHT), ids))
         .collect()
+}
+
+/// Background sound the original maps have around an element, if any.
+const fn element_sound(kind: ElementKind) -> Option<&'static str> {
+    match kind {
+        ElementKind::Goo => Some("goo_pit"),
+        ElementKind::Turret | ElementKind::RocketTurret => Some("turret_danger"),
+        ElementKind::BallLauncher | ElementKind::BallCatcher => Some("energy_ball"),
+        ElementKind::EmancipationGrid => Some("cleanser"),
+        ElementKind::Incinerator => Some("fire_pit"),
+        ElementKind::Platform => Some("track_train"),
+        _ => None,
+    }
+}
+
+/// Creates what plays the background sounds of the rooms. The player hears the closest
+/// one in sight.
+fn soundscapes(level: &Level, ids: &mut Ids) -> Vec<Node> {
+    let (reach, apart) = ELEMENT_SOUND;
+    let mut places: BTreeMap<Cell, (&str, i32)> = BTreeMap::new();
+    for (face, element) in level.elements() {
+        let Some(sound) = element_sound(element.kind) else {
+            continue;
+        };
+        let at = point_in(face.cell, 0);
+        let is_near = |(cell, (other, _)): (&Cell, &(&str, i32))| {
+            let other_at = point_in(*cell, 0);
+            *other == sound && (0..3).all(|axis| (at[axis] - other_at[axis]).abs() < apart)
+        };
+        if !places.iter().any(is_near) {
+            places.entry(face.cell).or_insert((sound, reach));
+        }
+    }
+    for cell in spread(level) {
+        places.entry(cell).or_insert(CHAMBER_SOUND);
+    }
+    places
+        .into_iter()
+        .map(|(cell, (sound, radius))| soundscape(point_in(cell, SOUND_HEIGHT), sound, radius, ids))
+        .collect()
+}
+
+/// Plays one of the background sounds that the game has for its test chambers.
+pub fn soundscape(at: [i32; 3], sound: &str, radius: i32, ids: &mut Ids) -> Node {
+    entity("env_soundscape", at, ids)
+        .with("soundscape", format_args!("portal_testchmb.{sound}"))
+        .with("radius", radius)
+        .with("StartDisabled", 0)
 }
 
 /// Chooses cells spread over the floor, so that each one serves itself and the cells
@@ -267,6 +328,8 @@ pub const fn side_points(brush: &Brush, side: Side) -> [[i32; 3]; 3] {
 
 #[cfg(test)]
 mod tests {
+    use sgm_level::{Element, Face, Facing};
+
     use super::*;
 
     #[test]
@@ -284,6 +347,30 @@ mod tests {
             export(&Level::new("empty")),
             Err(ExportError(vec![Problem::Empty]))
         );
+    }
+
+    #[test]
+    fn elements_have_their_background_sound() {
+        let mut level = Level::room("test", [6, 1, 1]);
+        for (x, kind) in [
+            (2, ElementKind::Goo),
+            (3, ElementKind::Goo),
+            (5, ElementKind::Turret),
+        ] {
+            let cell = Cell::new(x, 0, 0);
+            let side = Side::Down;
+            let element = Element::new(kind, Facing::East);
+            level.set_element(Face { cell, side }, Some(element));
+        }
+        let nodes = soundscapes(&level, &mut Ids::default());
+        let count = |sound: &str| {
+            let name = format!("portal_testchmb.{sound}");
+            let has = |node: &&Node| node.has("soundscape", &name);
+            nodes.iter().filter(has).count()
+        };
+        // The pool is a single place, and the rest of the room is not silent.
+        assert_eq!((count("goo_pit"), count("turret_danger")), (1, 1));
+        assert!(count("explore_space") > 0);
     }
 
     #[test]

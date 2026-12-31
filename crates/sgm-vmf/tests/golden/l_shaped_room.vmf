@@ -811,3 +811,30 @@ entity
 	"classname" "env_cubemap"
 	"origin" "320 64 64"
 }
+entity
+{
+	"id" "83"
+	"classname" "env_soundscape"
+	"origin" "64 64 96"
+	"soundscape" "portal_testchmb.explore_space"
+	"radius" "512"
+	"StartDisabled" "0"
+}
+entity
+{
+	"id" "84"
+	"classname" "env_soundscape"
+	"origin" "64 320 96"
+	"soundscape" "portal_testchmb.explore_space"
+	"radius" "512"
+	"StartDisabled" "0"
+}
+entity
+{
+	"id" "85"
+	"classname" "env_soundscape"
+	"origin" "320 64 96"
+	"soundscape" "portal_testchmb.explore_space"
+	"radius" "512"
+	"StartDisabled" "0"
+}

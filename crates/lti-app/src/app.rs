@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::containers::menu::MenuConfig;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, ViewportCommand};
-use lti_compile::{InstallError, MapName, PortalInstall, Profile};
+use lti_compile::{InstallError, MapName, PortalInstall, Profile, bonus};
 use lti_level::{
     Cell, CubeType, Document, Element, ElementKind, Face, Facing, Hazard, Level, MAX_LIFT,
     MAX_NUMBER, MAX_PANE, MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, Song, StartingGun,
@@ -91,6 +91,9 @@ enum Action {
     /// Chooses what plays when the player enters the chamber.
     Music(Option<Song>),
     Play,
+    /// Asks for a file, compiles with full quality and writes the map there and in the list
+    /// of bonus maps.
+    Export,
     ChooseFolder,
     Language(Language),
     Light(bool),
@@ -163,6 +166,7 @@ enum Departure {
 enum Picked {
     Open(PathBuf),
     Save(PathBuf),
+    Export(PathBuf),
     PortalFolder(PathBuf),
 }
 
@@ -379,7 +383,9 @@ impl App {
             Departure::New => {
                 self.replace(Document::new(new_level(&self.texts)), None);
             }
-            Departure::Open => self.ask(|dialog| dialog.pick_file().map(Picked::Open)),
+            Departure::Open => self.ask(&[EXTENSION, OLD_EXTENSION], |dialog| {
+                dialog.pick_file().map(Picked::Open)
+            }),
             Departure::Quit => {
                 self.quitting = true;
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -390,12 +396,15 @@ impl App {
     // ----- File dialogs -----
 
     /// Opens a file dialog in another thread, so the window keeps responding.
-    fn ask(&mut self, pick: impl FnOnce(rfd::FileDialog) -> Option<Picked> + Send + 'static) {
+    fn ask(
+        &mut self,
+        extensions: &[&str],
+        pick: impl FnOnce(rfd::FileDialog) -> Option<Picked> + Send + 'static,
+    ) {
         if self.dialog.is_some() {
             return;
         }
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter("Legacy Testing Initiative", &[EXTENSION, OLD_EXTENSION]);
+        let mut dialog = rfd::FileDialog::new().add_filter("Legacy Testing Initiative", extensions);
         if let Some(folder) = self.project.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(folder);
         }
@@ -416,7 +425,18 @@ impl App {
     /// Asks for the file of a level that has none.
     fn ask_where_to_save(&mut self) {
         let name = file_name(&self.document.level().name);
-        self.ask(move |dialog| dialog.set_file_name(name).save_file().map(Picked::Save));
+        self.ask(&[EXTENSION], move |dialog| {
+            dialog.set_file_name(name).save_file().map(Picked::Save)
+        });
+    }
+
+    /// Asks for the file with which other people install the map.
+    fn ask_where_to_export(&mut self) {
+        let map = MapName::from_level(&self.document.level().name);
+        let name = format!("{map}.{}", bonus::PACKAGE_EXTENSION);
+        self.ask(&[bonus::PACKAGE_EXTENSION], move |dialog| {
+            dialog.set_file_name(name).save_file().map(Picked::Export)
+        });
     }
 
     /// Takes the answer of the file dialog, if there is one.
@@ -435,6 +455,7 @@ impl App {
         match picked {
             Picked::Open(path) => self.open(path),
             Picked::Save(path) => self.save_to(path),
+            Picked::Export(path) => self.build(Some(bonus::package_path(&path))),
             Picked::PortalFolder(path) => {
                 self.settings.portal_folder = Some(path);
                 self.save_settings();
@@ -480,7 +501,7 @@ impl App {
                 let element = selected.and_then(|face| self.document.level().element(face));
                 element.is_some_and(|Element { kind, .. }| kind.is_activator() || kind.is_target())
             }
-            Action::Play => {
+            Action::Play | Action::Export => {
                 self.job.is_none() && !self.problems.iter().any(|problem| problem.is_blocking())
             }
             _ => true,
@@ -669,9 +690,10 @@ impl App {
             Action::Paste => self.ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
             Action::StartingGun(gun) => self.edit(|level| level.starting_gun = gun),
             Action::Music(music) => self.edit(|level| level.music = music),
-            Action::Play => self.play(),
+            Action::Play => self.build(None),
+            Action::Export => self.ask_where_to_export(),
             Action::ChooseFolder => {
-                self.ask(|dialog| dialog.pick_folder().map(Picked::PortalFolder));
+                self.ask(&[], |dialog| dialog.pick_folder().map(Picked::PortalFolder));
             }
             Action::Language(language) => {
                 self.texts = Texts::new(language);
@@ -729,8 +751,8 @@ impl App {
         }
     }
 
-    /// Compiles the level and opens the game.
-    fn play(&mut self) {
+    /// Compiles the level and opens the game, or writes the finished map to `export`.
+    fn build(&mut self, export: Option<PathBuf>) {
         let install = match &self.install {
             Ok(install) => install.clone(),
             Err(error) => {
@@ -747,17 +769,20 @@ impl App {
                 return;
             }
         };
+        let title = self.document.level().name.clone();
         let request = Request {
+            map: MapName::from_level(&title),
+            title,
             vmf,
-            map: MapName::from_level(&self.document.level().name),
             install,
             data: self.data.clone().unwrap_or_else(std::env::temp_dir),
-            profile: if self.settings.full_quality {
+            profile: if self.settings.full_quality || export.is_some() {
                 Profile::Final
             } else {
                 Profile::Fast
             },
-            launch: self.launch_game,
+            launch: self.launch_game && export.is_none(),
+            export,
         };
         self.job = Some(Job::start(request, &self.ctx));
     }
@@ -852,6 +877,7 @@ impl App {
                 ("action-open", Action::Open),
                 ("action-save", Action::Save),
                 ("action-save-as", Action::SaveAs),
+                ("action-export", Action::Export),
                 ("action-quit", Action::Quit),
             ],
         );

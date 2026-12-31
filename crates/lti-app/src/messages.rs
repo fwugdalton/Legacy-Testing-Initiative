@@ -187,6 +187,9 @@ pub fn failure(texts: &Texts, failure: &Failure) -> Vec<String> {
         Failure::InstallMap(error) => {
             return vec![texts.with("error-install-map", "reason", error.to_string())];
         }
+        Failure::Export(error) => {
+            return vec![texts.with("error-export", "reason", error.to_string())];
+        }
         Failure::Launch(error) => {
             return vec![texts.with("error-launch", "reason", error.to_string())];
         }

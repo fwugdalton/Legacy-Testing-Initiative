@@ -13,7 +13,7 @@ use std::str::FromStr;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use lti_compile::{
     Cancel, CompileError, Compiler, Diagnostic, Event, MapName, PortalInstall, Profile, Runner,
-    launch,
+    bonus, launch,
 };
 use lti_level::{Level, Side, Surface};
 
@@ -75,7 +75,8 @@ struct Build {
     /// Open the game on the map when the compilation ends.
     #[arg(long, conflicts_with = "output")]
     play: bool,
-    /// Write the map to this file instead of copying it to Portal.
+    /// Write the map to this file instead of copying it to Portal. With the extension bmz,
+    /// it is one that the game imports in its list of bonus maps.
     #[arg(long)]
     output: Option<PathBuf>,
     /// Portal folder, when it cannot be found automatically.
@@ -257,7 +258,14 @@ fn build(options: &Build) -> Result<(), Failure> {
     report(&build.compiled.warnings);
 
     if let Some(output) = &options.output {
-        std::fs::copy(&build.compiled.bsp, output)?;
+        if output
+            .extension()
+            .is_some_and(|name| name == bonus::PACKAGE_EXTENSION)
+        {
+            bonus::write_package(&build.compiled.bsp, &level.name, &map, output)?;
+        } else {
+            std::fs::copy(&build.compiled.bsp, output)?;
+        }
         println!("wrote {}", output.display());
         return Ok(());
     }

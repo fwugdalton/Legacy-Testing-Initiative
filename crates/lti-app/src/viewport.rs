@@ -975,10 +975,17 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
             vertices.extend(lti_render::solid_box(corners, GOO_COLOR));
             continue;
         }
-        if element.kind == ElementKind::ObservationRoom {
+        if matches!(
+            element.kind,
+            ElementKind::ObservationRoom | ElementKind::Exit
+        ) {
             let look = lti_vmf::look(level, face, element);
             let bars = look.bars.into_iter().map(|bar| (bar, FRAME_COLOR));
-            let glass = look.glass.map(|glass| (glass, GLASS_COLOR));
+            let color = match element.kind {
+                ElementKind::Exit => GRID_COLOR,
+                _ => GLASS_COLOR,
+            };
+            let glass = look.glass.map(|glass| (glass, color));
             for (area, color) in bars.chain(glass) {
                 vertices.extend(lti_render::solid_box(blocks(area), color));
             }

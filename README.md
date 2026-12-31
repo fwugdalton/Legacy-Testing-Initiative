@@ -43,7 +43,10 @@ chmod +x legacy-testing-initiative-*.AppImage
 ./legacy-testing-initiative-*.AppImage
 ```
 
-It needs glibc 2.35 or newer, as in Ubuntu 22.04. To build from source instead, with Rust 1.95
+The `.tar.gz` has the same program for who prefers no AppImage: unpack it anywhere and open
+`legacy-testing-initiative` in its folder.
+
+Both need glibc 2.35 or newer, as in Ubuntu 22.04. To build from source instead, with Rust 1.95
 or newer:
 
 ```sh
@@ -166,7 +169,7 @@ bonus maps.
 | `lti-render` | Camera, picking, meshes and WGSL shaders |
 | `lti-app` | The desktop editor. Texts are in `crates/lti-app/locales` |
 | `lti-cli` | The `lti` command |
-| `lti-package` | Builds the installer for Windows and the AppImage |
+| `lti-package` | Builds the installer for Windows, the AppImage and the `.tar.gz` |
 
 ## Development
 

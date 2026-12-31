@@ -1,6 +1,6 @@
 name: Package
 
-# Builds the installer and the AppImage. They stay in the page of the run, and a tag such as
+# Builds the installer, the AppImage and the .tar.gz. They stay in the page of the run, and a tag such as
 # v1.0.0 also puts them in a draft of a release.
 on:
   workflow_dispatch:
@@ -57,15 +57,19 @@ jobs:
 
       - run: cargo run --locked -p lti-package
 
-      - name: Check that the AppImage opens
+      - name: Check that both packages open
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install --yes xvfb mesa-vulkan-drivers libxkbcommon-x11-0
-          status=0
-          timeout 20 xvfb-run --auto-servernum target/package/*.AppImage || status=$?
-          # It keeps running until it is stopped, which gives 124.
-          test "$status" -eq 124
+          mkdir unpacked
+          tar -xzf target/package/*.tar.gz -C unpacked
+          for program in target/package/*.AppImage unpacked/*/legacy-testing-initiative; do
+            status=0
+            timeout 20 xvfb-run --auto-servernum "$program" || status=$?
+            # It keeps running until it is stopped, which gives 124.
+            test "$status" -eq 124
+          done
       - name: Check that the installed program opens
         if: runner.os == 'Windows'
         run: |
@@ -86,6 +90,7 @@ jobs:
           name: ${{ runner.os }}
           path: |
             target/package/*.AppImage
+            target/package/*.tar.gz
             target/package/*-setup.exe
           if-no-files-found: error
 
@@ -99,7 +104,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - run: gh release create "$TAG" --draft --generate-notes --title "$TAG" *.AppImage *-setup.exe
+      - run: gh release create "$TAG" --draft --generate-notes --title "$TAG" *.AppImage *.tar.gz *-setup.exe
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

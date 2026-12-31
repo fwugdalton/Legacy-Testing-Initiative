@@ -10,7 +10,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, 
 use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
     Cell, CubeType, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER,
-    MAX_PANE, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
+    MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -1038,15 +1038,6 @@ impl App {
     fn selected_element(&self, ui: &mut egui::Ui) -> Option<Action> {
         let texts = &self.texts;
         let level = self.document.level();
-        // Glass and grates usually come in rows, which change together.
-        let mut selected = self.viewport.selection().iter();
-        let first = level.element(*selected.next()?);
-        if let Some(Element { kind, height, .. }) = first
-            && kind.is_pane()
-            && selected.all(|face| level.element(*face).is_some_and(|e| e.kind.is_pane()))
-        {
-            return self.blocks(ui, "pane-length", height, MAX_PANE);
-        }
         let face = self.selected_face()?;
         let element = level.element(face)?;
         let Element {

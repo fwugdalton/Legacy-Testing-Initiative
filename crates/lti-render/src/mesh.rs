@@ -250,8 +250,9 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         return [middle - half, middle + half];
     }
     if element.kind.is_pane() {
-        let last = element.blocks(face).last().unwrap_or(face.cell);
-        let [near, far] = [face.cell, last].map(corner);
+        let mut blocks = element.blocks(face);
+        let first = blocks.next().unwrap_or(face.cell);
+        let [near, far] = [first, blocks.last().unwrap_or(first)].map(corner);
         let (mut min, mut max) = (near.min(far), near.max(far) + Vec3::ONE);
         // Only a thin slice.
         let edge = IVec3::from_array(element.edge(face).normal()).as_vec3();
@@ -404,14 +405,9 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
 /// Middle of a portal without its shift, and how far it goes to the right and up from there.
 fn portal_shape(face: Face, element: Element) -> (Vec3, Vec3, Vec3) {
     let away = -normal(face);
-    let is_wall = away.z == 0.0;
-    let up = if is_wall {
-        Vec3::Z
-    } else {
-        IVec3::from_array(element.facing.side().normal()).as_vec3()
-    };
-    // On walls it is close to the floor, so that one can walk through it.
-    let lower = if is_wall { 8.0 } else { 0.0 };
+    let up = IVec3::from_array(element.top(face).normal()).as_vec3();
+    // Upright, it is close to the floor, so that one can walk through it.
+    let lower = 8.0 * up.z;
     let middle = crate::center(face) - up * lower / BLOCK_SIZE as f32;
     let [width, height] = [32.0, 54.0].map(|half| half / BLOCK_SIZE as f32);
     (middle, up.cross(away) * width, up * height)

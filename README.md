@@ -48,7 +48,7 @@ cargo run --release -p lti-app
 | Ctrl + `R`, `Delete` | Turn or remove the selected elements |
 | `K`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
-| Drag the ends of the selected element | Change how far a lift or a pillar goes, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
+| Drag the ends of the selected element | Change how far a lift or a pillar goes, how large glass or a grate is, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
 | Drag the gray diamond of the selected element | Choose its place in the block |
 | Right click | Options of the element and its surface: how it starts, angle, time, style, type of cube, visibility of its connections |
 | Drag the background, right button, `Q` `E` `R` `F` | Turn the camera |
@@ -81,7 +81,8 @@ of window, and between white and orange light.
 
 `examples/elements.lti.json` is a chamber with one of each element,
 `examples/element-menu.lti.json` tries out the options of the right click,
-`examples/pillars-and-droppers.lti.json` has pillars, panels and droppers, and
+`examples/pillars-and-droppers.lti.json` has pillars, panels and droppers,
+`examples/glass-and-lying-portals.lti.json` has large panes and portals that lie on a wall, and
 `examples/connections.lti.json` has a door that needs four buttons and an exit
 that needs two. The other files there try out one element each, such as
 `pedestal-button.lti.json`.

@@ -22,8 +22,9 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 /// connections: every button opened every door. Version 4 added elements that
 /// older builds do not know. Up to that one, glass and grates were always at an edge, and
 /// emancipation grids always went up to the ceiling. Up to version 5, the companion cube
-/// was another element, panels on the floor were pillars and lifts could be of concrete.
-pub const FORMAT_VERSION: u32 = 6;
+/// was another element, panels on the floor were pillars and lifts could be of concrete. Up
+/// to version 6, portals on walls were always upright, whatever `facing` said.
+pub const FORMAT_VERSION: u32 = 7;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -110,6 +111,8 @@ struct PlacedElement {
     tilt: u8,
     #[serde(default, skip_serializing_if = "is_zero")]
     low: u8,
+    #[serde(default, skip_serializing_if = "are_zero")]
+    sides: [u8; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -133,6 +136,11 @@ struct PlacedElement {
 )]
 const fn is_zero(value: &u8) -> bool {
     *value == 0
+}
+
+/// Tells whether how wide a pane is does not need to be written.
+const fn are_zero(sides: &[u8; 2]) -> bool {
+    matches!(sides, [0, 0])
 }
 
 /// Tells whether a slope does not need to be written.
@@ -240,6 +248,7 @@ impl Level {
                     number: element.number,
                     tilt: element.tilt,
                     low: element.low,
+                    sides: element.sides,
                     active: element.active,
                     aside: element.aside,
                     trace: element.trace,
@@ -304,6 +313,7 @@ impl Level {
             number,
             tilt,
             low,
+            sides,
             active,
             aside,
             trace,
@@ -322,6 +332,7 @@ impl Level {
                 number,
                 tilt,
                 low,
+                sides,
                 active,
                 aside,
                 trace,
@@ -335,6 +346,9 @@ impl Level {
                 }
             }
             let face = Face { cell, side };
+            if header.version < 7 && kind.is_portal() && !matches!(side, Side::Up | Side::Down) {
+                element.facing = Facing::East;
+            }
             if header.version < 6 && kind == ElementKind::Panel && side == Side::Down {
                 element.kind = ElementKind::Pillar;
             }
@@ -495,7 +509,8 @@ mod tests {
                 { "kind": "lift", "cell": "2 0 0", "side": "down", "facing": "east", "concrete": true },
                 { "kind": "companion_cube", "cell": "3 0 0", "side": "down", "facing": "east" },
                 { "kind": "floor_button", "cell": "4 0 0", "side": "down", "facing": "east" },
-                { "kind": "panel", "cell": "0 0 0", "side": "west", "facing": "east" }
+                { "kind": "panel", "cell": "0 0 0", "side": "west", "facing": "east" },
+                { "kind": "blue_portal", "cell": "3 0 0", "side": "north", "facing": "north" }
             ],
             "connections": [
                 { "from": { "cell": "4 0 0", "side": "down" }, "to": { "cell": "1 0 0", "side": "down" } }
@@ -516,6 +531,9 @@ mod tests {
         assert_eq!(element(3).cube, CubeType::Companion);
         let wall = level.element(at(0, Side::West)).unwrap();
         assert_eq!(wall.kind, ElementKind::Panel);
+        // Portals on walls were always upright.
+        let wall = at(3, Side::North);
+        assert_eq!(level.element(wall).unwrap().top(wall), Side::Up);
         assert_eq!(Level::from_json(&level.to_json().unwrap()).unwrap(), level);
     }
 

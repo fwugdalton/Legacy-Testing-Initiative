@@ -885,18 +885,44 @@ fn arrows_turn_the_other_elements() {
 }
 
 #[test]
-fn a_row_of_glass_changes_together() {
+fn glass_grows_with_the_arrows_of_its_edges() {
     let mut session = start(Language::English);
-    let floor = [face(3, 1, 0, Side::Down), face(3, 2, 0, Side::Down)];
-    session.click(session.on(floor[0]), Modifiers::NONE);
-    session.click(session.on(floor[1]), Modifiers::COMMAND);
+    let floor = face(3, 2, 0, Side::Down);
+    session.click(session.on(floor), Modifiers::NONE);
     session.button("Glass");
-    let heights = |session: &Session| floor.map(|f| session.level().element(f).unwrap().height);
-    assert_eq!(heights(&session), [3; 2]);
-    session.harness.get_by_label("How far it goes").click();
-    session.frames(3);
-    session.button("1 block");
-    assert_eq!(heights(&session), [1; 2]);
+    let glass = |session: &Session| session.level().element(floor).unwrap();
+    assert_eq!((glass(&session).height, glass(&session).sides), (1, [0; 2]));
+    // At the east edge of its block, so it gets longer to the north and to the south.
+    let top = Vec3::new(3.98, 2.5, 1.0);
+    session.drag(session.at(top), session.at(top + Vec3::Z));
+    assert_eq!(glass(&session).height, 2);
+    for (from, to) in [((3.0, 1.0), 5.0), ((2.0, 1.0), 1.0)] {
+        let (y, z) = from;
+        // The middle of its edge.
+        let edge = |y: f32| Vec3::new(3.98, y, z);
+        session.drag(session.at(edge(y)), session.at(edge(to)));
+    }
+    assert_eq!(glass(&session).sides, [2, 1]);
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(glass(&session).sides, [2, 0]);
+}
+
+#[test]
+fn the_diamond_lays_a_portal_on_a_wall() {
+    let mut session = start(Language::English);
+    let wall = face(3, 5, 1, Side::North);
+    session.bring("Fixed portal: blue", wall);
+    session.click(session.on(wall), Modifiers::NONE);
+    let portal = |session: &Session| session.level().element(wall).unwrap();
+    assert_eq!(portal(&session).top(wall), Side::Up);
+    let point = |session: &Session, spot: [i32; 3]| {
+        let away = Vec3::from_array(spot.map(|part| part as f32)) / 128.0;
+        session.at(lti_render::center(wall) + away)
+    };
+    let from = point(&session, portal(&session).spot(wall));
+    session.drag(from, point(&session, [0, 0, -48]));
+    assert_eq!(portal(&session).shift(wall), [0, 0, -24]);
+    assert!(![Side::Up, Side::Down].contains(&portal(&session).top(wall)));
 }
 
 #[test]
@@ -974,8 +1000,9 @@ fn a_grid_grows_with_its_arrows() {
         session.level().grid(wall, element).unwrap().len()
     };
     let row = grid(&session);
-    let (side, ends) = session.level().ends(wall).unwrap();
-    assert_eq!(side, Side::Up);
+    let ends = session.level().ends(wall).unwrap();
+    assert!(ends.iter().all(|(side, _)| *side == Side::Up));
+    let ends: Vec<i32> = ends.into_iter().map(|(_, end)| end).collect();
     // The middle of the row, which goes from one wall to the other.
     let middle = Vec3::new(row as f32 / 2.0, 3.5, 1.0);
     let at = |session: &Session, blocks: i32| session.at(middle + Vec3::Z * blocks as f32);

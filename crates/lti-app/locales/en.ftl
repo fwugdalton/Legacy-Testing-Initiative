@@ -106,7 +106,6 @@ window-size = Size of the window
 window-small = Less than one block
 window-one = One block
 window-two = Two blocks
-pane-length = How far it goes
 sign-number = Chamber number
 lift-blocks = { $blocks ->
     [one] { $blocks } block
@@ -200,7 +199,7 @@ control-paint = P: accept or reject portals. O: invert each face
 control-carry = Drag an element: move it. Ctrl: duplicate it. Alt: put it on the hidden walls
 control-turn = Double click a turret, then drag its ring: turn it. Shift: steps of 45°
 control-arrows = Double click any other element, then one of its four arrows: choose where it looks
-control-ends = Drag the ends of the selected element: change how far a lift or a pillar goes (the ball is where it starts), or the height of a grid
+control-ends = Drag the ends of the selected element: change how far a lift or a pillar goes (the ball is where it starts), how large glass or a grate is, or the height of a grid
 control-spot = Drag the gray diamond of the selected element: choose its place in the block
 control-connect = K, then click: connect or disconnect a button and a door
 control-keys = Delete: remove the element. Ctrl + R: turn it

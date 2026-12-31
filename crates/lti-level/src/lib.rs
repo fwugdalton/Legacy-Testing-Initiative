@@ -17,8 +17,7 @@ mod validate;
 
 pub use document::Document;
 pub use element::{
-    CubeType, Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_PANE, MAX_WINDOW, MIN_TILT,
-    StartingGun, Trace,
+    CubeType, Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_WINDOW, MIN_TILT, StartingGun, Trace,
 };
 pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, starts_section};
 pub use level::{Face, Level, Squares, Surface};

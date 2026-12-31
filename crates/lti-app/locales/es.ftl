@@ -105,7 +105,6 @@ window-size = Tamaño de la ventana
 window-small = Menos de un bloque
 window-one = Un bloque
 window-two = Dos bloques
-pane-length = Hasta dónde llega
 sign-number = Número de la cámara
 lift-blocks = { $blocks ->
     [one] { $blocks } bloque
@@ -199,7 +198,7 @@ control-paint = P: aceptar o rechazar portales. O: invertir cada cara
 control-carry = Arrastrar un elemento: moverlo. Ctrl: duplicarlo. Alt: ponerlo en las paredes ocultas
 control-turn = Doble clic en una torreta y arrastrar su anillo: girarla. Mayús: de 45° en 45°
 control-arrows = Doble clic en otro elemento y clic en una de las cuatro flechas: elegir hacia dónde mira
-control-ends = Arrastrar los extremos del elemento seleccionado: cambiar hasta dónde va una plataforma elevadora o un pilar (la bola es donde empieza), o la altura de una rejilla
+control-ends = Arrastrar los extremos del elemento seleccionado: cambiar hasta dónde va una plataforma elevadora o un pilar (la bola es donde empieza), el tamaño de un cristal o de una rejilla metálica, o la altura de una rejilla de emancipación
 control-spot = Arrastrar el rombo gris del elemento seleccionado: elegir su lugar dentro del bloque
 control-connect = K y clic: conectar o desconectar un botón y una puerta
 control-keys = Supr: eliminar el elemento. Ctrl + R: girarlo

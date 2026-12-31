@@ -218,9 +218,9 @@ const ICON_PLACES: ([i32; 5], [i32; 2]) = ([-28, -13, 1, 16, 30], [-53, -67]);
 /// Edge of each of those pictures.
 const ICON_SIZE: i32 = 13;
 
-/// Corridor between the elevator and the door of the chamber, by two corners. It is two
-/// blocks long.
-const LOBBY: [[i32; 3]; 2] = [[32, -64, 0], [288, 64, 240]];
+/// Corridor between the elevator and the door of the chamber, by two corners. The door is
+/// two blocks away from the elevator, at the end of a lower part.
+const LOBBY: [[i32; 3]; 2] = [[64, -64, 0], [288, 64, 240]];
 
 /// Half of the outline of a pillar, which has eight sides.
 const PILLAR: [[i32; 2]; 8] = [
@@ -1130,12 +1130,12 @@ impl Builder<'_> {
     }
 
     /// Elevator that brings the player, and a corridor with the sign of the chamber,
-    /// whose door opens when somebody enters.
+    /// whose door opens when somebody enters it and closes behind them in the chamber.
     fn entrance(&mut self, element: Element, gun: StartingGun) {
         let [near, far] = LOBBY;
         self.dig_way([0, -64, 0], [near[0], 64, 128]);
         self.dig_way(near, far);
-        self.hidden_lamps([near[0], far[0]], Side::Down);
+        self.hidden_lamps([32, far[0]], Side::Down);
         // Weak light all over, as in the corridor these lamps come from.
         let node = self.point("light", [(near[0] + far[0]) / 2, 0, 64]);
         self.add(even(node, 40, 20));
@@ -1147,6 +1147,12 @@ impl Builder<'_> {
         let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
         let blocker = solid(&blocker, self.ids);
         self.detail(vec![blocker]);
+        // Its posts almost touch the frame of the door.
+        self.field(46);
+        let closing = LEAVES.map(|leaf| output("OnStartTouch", &self.name(leaf), "Close", 0));
+        // Who touches this is already past the door, even along the wall.
+        let past = [[-64, -64, 0], [-24, 64, 104]];
+        self.trigger("trigger_once", past, 1, |node| node, closing.to_vec());
         self.chamber_sign(element.number);
         self.background([(near[0] + far[0]) / 2, 0, 96], "tight_space", 256);
 
@@ -1169,6 +1175,9 @@ impl Builder<'_> {
             ([0, y0, 0], [x1, y1, 0]),
             ([x0, y0, 0], [x1, y0, top]),
             ([x0, y1, 0], [x1, y1, top]),
+            // The lower part, next to the door.
+            ([32, y0, 0], [x0, y0, 128]),
+            ([32, y1, 0], [x0, y1, 128]),
             // Over the openings.
             ([x0, y0, 128], [x0, y1, top]),
             ([x1, y0, 128], [x1, y1, top]),
@@ -1328,8 +1337,7 @@ impl Builder<'_> {
         self.hidden_lamps([32, 188], Side::Up);
 
         let grid = 64;
-        self.cleanser(grid, &[[0, 0]]);
-        self.parts.look.glass = Some(self.area([grid - 1, -54, 0], [grid + 1, 54, 128]));
+        self.field(grid);
         // Past the grid there are no portals to go back through, so the door can stay
         // closed. The lock keeps the buttons from opening it again.
         let closing = LEAVES.into_iter().flat_map(|leaf| {
@@ -1902,6 +1910,12 @@ impl Builder<'_> {
     fn grid(&mut self) {
         let tiles = std::mem::take(&mut self.tiles);
         self.cleanser(0, &tiles);
+    }
+
+    /// Emancipation grid across a corridor, at `x`.
+    fn field(&mut self, x: i32) {
+        self.cleanser(x, &[[0, 0]]);
+        self.parts.look.glass = Some(self.area([x - 1, -54, 0], [x + 1, 54, 128]));
     }
 
     /// Field of an emancipation grid, at `x`, that fills the given blocks.

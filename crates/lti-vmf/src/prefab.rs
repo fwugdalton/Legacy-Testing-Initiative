@@ -1020,6 +1020,24 @@ impl Builder<'_> {
         self.add(node);
     }
 
+    /// Lights a corridor from two narrow slots in its ceiling, along the walls, between
+    /// two places. They have the size of the ones in the original maps.
+    fn hidden_lamps(&mut self, [from, to]: [i32; 2]) {
+        let mut lamps = Vec::new();
+        for y in [-64, 60] {
+            self.dig_way([from, y, 128], [to, y + 4, 146]);
+            let [min, max] = self.area([from, y, 144], [to, y + 4, 146]);
+            let mut lamp = Brush::plain(min, max, material::NODRAW);
+            for (material, side) in lamp.sides.iter_mut().zip(Side::ALL) {
+                if side == Side::Down {
+                    *material = material::CEILING_LAMP;
+                }
+            }
+            lamps.push(solid(&lamp, self.ids));
+        }
+        self.detail(lamps);
+    }
+
     /// Adds a lamp.
     fn lamp(&mut self, at: [i32; 3]) {
         let node = self.point("light", at);
@@ -1298,10 +1316,9 @@ impl Builder<'_> {
         self.dig_way([224, -96, 192], [416, 96, 368]);
         self.door(16, [self.wall, Surface::Portal]);
         self.elevator(128);
-        self.lamp([104, 0, 112]);
+        self.hidden_lamps([32, 120]);
 
-        // As far from the elevator as in the original maps.
-        let grid = 116;
+        let grid = 64;
         self.cleanser(grid, &[[0, 0]]);
         self.parts.look.glass = Some(self.area([grid - 1, -54, 0], [grid + 1, 54, 128]));
         // Past the grid there are no portals to go back through, so the door can stay

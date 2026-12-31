@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::grid::{Cell, Facing, Side};
+use crate::grid::{Cell, Facing, MAX_COORDINATE, Side};
 use crate::level::{Face, Level, Surface};
 
 /// Largest distance between the walls that hold an emancipation grid, in blocks.
@@ -37,8 +37,8 @@ pub enum ElementKind {
     BlueGunPedestal,
     /// Pedestal with a portal gun that fires both portals.
     FullGunPedestal,
-    /// Field that destroys cubes and portals, from wall to wall and from the
-    /// floor to the ceiling. One walks through it the way it faces.
+    /// Field that destroys cubes and portals, from wall to wall. On a floor, one walks
+    /// through it the way it faces. On a wall, it can also be level with the floor.
     EmancipationGrid,
     /// Machine that fires high energy pellets, on any surface.
     BallLauncher,
@@ -86,8 +86,7 @@ pub enum ElementKind {
     Countdown,
     /// Room behind a window, from where the chamber gets most of its light.
     ObservationRoom,
-    /// Square hole in a quarter of a wall or ceiling, with a white lamp at the bottom. It
-    /// is in the corner to the left of [`Element::edge`], for who looks at the face.
+    /// Square hole in a wall or ceiling, with a white lamp at the bottom.
     WhiteLight,
     /// The same, with an orange lamp.
     OrangeLight,
@@ -106,6 +105,19 @@ pub enum StartingGun {
     Full,
 }
 
+/// How the game shows a connection. The last ones show less.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trace {
+    /// With a line of lights and, beside a door, a sign.
+    #[default]
+    Lights,
+    /// Only with the sign.
+    Sign,
+    /// Not at all.
+    Hidden,
+}
+
 /// An element attached to a face. The level stores which one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -120,7 +132,8 @@ pub struct Element {
     pub seconds: u8,
     /// How many blocks a lift goes up, a panel comes out, or glass and grates go away
     /// from their face. For an observation room, how wide its window is, where zero is
-    /// less than a block. Ignored by the other elements.
+    /// less than a block. For an emancipation grid, how many rows of blocks it has from
+    /// its own on, where zero is all there is room for. Ignored by the other elements.
     #[serde(default = "one")]
     pub height: u8,
     /// Whether a lift has a floor of concrete, which accepts portals, instead of
@@ -139,6 +152,23 @@ pub struct Element {
     /// Ignored by the other elements.
     #[serde(default = "usual_tilt")]
     pub tilt: u8,
+    /// How many blocks out of its face a lift or a panel still is at the end of its way
+    /// back, or how many rows an emancipation grid has on the other side of its own.
+    /// Ignored by the other elements.
+    #[serde(default)]
+    pub low: u8,
+    /// Whether it is active at the start, in which case the buttons turn it off. See
+    /// [`Level::starts_active`] for when nobody chose. Only for targets.
+    #[serde(default)]
+    pub active: Option<bool>,
+    /// Edge of the face the element is next to, given like `facing`. In the middle if there
+    /// is none. Glass, grates and emancipation grids are always next to [`Element::edge`]
+    /// if there is one.
+    #[serde(default)]
+    pub aside: Option<Facing>,
+    /// How its connections are shown.
+    #[serde(default)]
+    pub trace: Trace,
 }
 
 /// Slope of an angled panel or a ramp in files that say nothing about it.
@@ -162,11 +192,92 @@ impl Element {
                 ElementKind::Countdown => 30,
                 _ => 0,
             },
-            height: 1,
+            height: match kind {
+                ElementKind::EmancipationGrid => 0,
+                _ => 1,
+            },
             concrete: false,
             angle: 0,
             number: 0,
             tilt: usual_tilt(),
+            low: 0,
+            active: None,
+            aside: if kind.is_pane() { Some(facing) } else { None },
+            trace: Trace::Lights,
+        }
+    }
+
+    /// How far from the middle of its face the element can go towards an edge, in Source
+    /// units. It stays inside the block.
+    fn room_aside(self, face: Face, edge: Side) -> i32 {
+        let is_along = |side: Side| edge == side || edge == side.opposite();
+        match self.kind {
+            ElementKind::Cube | ElementKind::CompanionCube | ElementKind::SecurityCamera => 40,
+            ElementKind::Turret | ElementKind::Start => 44,
+            ElementKind::PedestalButton => 48,
+            ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => 24,
+            ElementKind::WhiteLight | ElementKind::OrangeLight => 32,
+            ElementKind::EmancipationGrid => 52,
+            // The middle of its four units.
+            ElementKind::Glass | ElementKind::Grate => 62,
+            // Along the corridor.
+            ElementKind::Door if is_along(self.facing.side()) => 44,
+            ElementKind::Countdown if is_along(Side::Up) => 44,
+            ElementKind::Countdown => 20,
+            ElementKind::BluePortal | ElementKind::OrangePortal => {
+                // It is almost as long as the block.
+                let long = match face.side {
+                    Side::Up | Side::Down => self.facing.side(),
+                    _ => Side::Up,
+                };
+                if is_along(long) { 0 } else { 24 }
+            }
+            _ => 0,
+        }
+    }
+
+    /// Edge the element is next to, if it is not in the middle.
+    fn edge_aside(self, face: Face) -> Option<Side> {
+        let facing = self.aside?;
+        let is_thin = self.kind.is_thin();
+        let facing = if is_thin { self.facing } else { facing };
+        Some(Self { facing, ..self }.edge(face))
+    }
+
+    /// Distance from the middle of the face to where the element is, in Source units.
+    #[must_use]
+    pub fn shift(self, face: Face) -> [i32; 3] {
+        self.edge_aside(face).map_or([0; 3], |edge| {
+            edge.normal().map(|part| part * self.room_aside(face, edge))
+        })
+    }
+
+    /// Point that stands for the place of the element in its block, by its distance from
+    /// the middle of the face in Source units. Together, the points of all the places make
+    /// a cross. What is thin and in the middle still shows which way it looks.
+    #[must_use]
+    pub fn spot(self, face: Face) -> [i32; 3] {
+        if !self.kind.is_thin() {
+            return self.shift(face);
+        }
+        let away = if self.aside.is_some() { 48 } else { 20 };
+        self.edge(face).normal().map(|part| part * away)
+    }
+
+    /// Directions of an emancipation grid: from one of the walls that hold it to the other
+    /// one, and from each of its rows to the next.
+    #[must_use]
+    pub fn weave(self, face: Face) -> [Side; 2] {
+        match face.side {
+            Side::Up | Side::Down => [self.facing.turned_left().side(), Side::Up],
+            across => {
+                let facing = Facing::North;
+                let next = match self.edge(face) {
+                    Side::Up | Side::Down => Self { facing, ..self }.edge(face),
+                    _ => Side::Up,
+                };
+                [across, next]
+            }
         }
     }
 
@@ -256,12 +367,14 @@ impl Element {
                 });
                 return (room.collect(), Vec::new());
             }
-            ElementKind::BallCatcher
-            | ElementKind::Goo
-            | ElementKind::AngledPanel
-            | ElementKind::WhiteLight
-            | ElementKind::OrangeLight => {
+            ElementKind::BallCatcher | ElementKind::Goo | ElementKind::AngledPanel => {
                 return (vec![face.cell.neighbor(face.side)], Vec::new());
+            }
+            ElementKind::WhiteLight | ElementKind::OrangeLight => {
+                let hole = face.cell.neighbor(face.side);
+                // At an edge, the next block is one of its sides.
+                let beside = self.edge_aside(face).map(|edge| hole.neighbor(edge));
+                return (vec![hole], beside.into_iter().collect());
             }
             _ => return (Vec::new(), Vec::new()),
         };
@@ -396,7 +509,9 @@ impl ElementKind {
             | Self::Door
             | Self::WhiteLight
             | Self::OrangeLight => false,
-            Self::Glass | Self::Grate | Self::AngledPanel | Self::Ramp => true,
+            Self::Glass | Self::Grate | Self::EmancipationGrid | Self::AngledPanel | Self::Ramp => {
+                true
+            }
             _ => matches!(side, Side::Up | Side::Down),
         }
     }
@@ -405,6 +520,13 @@ impl ElementKind {
     #[must_use]
     pub const fn is_pane(self) -> bool {
         matches!(self, Self::Glass | Self::Grate)
+    }
+
+    /// Tells whether this is flat and goes from one side of the space to another, so that its
+    /// place in a block is only along the way it looks.
+    #[must_use]
+    pub const fn is_thin(self) -> bool {
+        self.is_pane() || matches!(self, Self::EmancipationGrid)
     }
 
     /// Tells whether this is a lamp in a hole.
@@ -429,7 +551,9 @@ impl ElementKind {
             | Self::Countdown
             | Self::ObservationRoom => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
-            Self::Panel | Self::AngledPanel | Self::Ramp => !matches!(side, Side::Up),
+            Self::Panel | Self::AngledPanel | Self::Ramp | Self::EmancipationGrid => {
+                !matches!(side, Side::Up)
+            }
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             Self::Glass | Self::Grate => true,
             Self::WhiteLight | Self::OrangeLight => !matches!(side, Side::Down),
@@ -440,7 +564,10 @@ impl ElementKind {
 
 /// Highest a lift goes and farthest a panel comes out, in blocks. They are slow, so
 /// more would take too long.
-pub const MAX_LIFT: u8 = 4;
+pub const MAX_LIFT: u8 = 8;
+
+/// Every way an element can look along the grid.
+const FACINGS: [Facing; 4] = [Facing::East, Facing::North, Facing::West, Facing::South];
 
 /// Widest window of an observation room, in blocks.
 pub const MAX_WINDOW: u8 = 2;
@@ -497,34 +624,186 @@ impl Level {
             .any(|cell| begins(Face { cell, ..face }))
     }
 
+    /// Open cells one after the other, from this one to the last before something solid.
+    fn run(&self, from: Cell, side: Side) -> impl Iterator<Item = Cell> {
+        std::iter::successors(Some(from), move |cell| Some(cell.neighbor(side)))
+            // Damaged files may have blocks where there is no next one.
+            .take_while(|cell| cell.in_bounds() && self.is_open(*cell))
+    }
+
     /// Blocks an emancipation grid fills, or `None` if there are no walls on both
     /// sides to hold it.
     #[must_use]
-    pub fn grid(&self, face: Face, facing: Facing) -> Option<Vec<Cell>> {
-        let run = |from: Cell, side: Side| {
-            std::iter::successors(Some(from), move |cell| Some(cell.neighbor(side)))
-                // Damaged files may have blocks where there is no next one.
-                .take_while(|cell| cell.in_bounds() && self.is_open(*cell))
-        };
-        let left = facing.turned_left().side();
-        let row: Vec<Cell> = run(face.cell, left)
-            .chain(run(face.cell, left.opposite()).skip(1))
-            .take(MAX_GRID_WIDTH + 1)
-            .collect();
-        (row.len() <= MAX_GRID_WIDTH).then(|| {
-            // Each column has its own floor and ceiling.
-            row.into_iter()
-                .flat_map(|cell| run(cell, Side::Up).chain(run(cell, Side::Down).skip(1)))
+    pub fn grid(&self, face: Face, element: Element) -> Option<Vec<Cell>> {
+        let [across, next] = element.weave(face);
+        let row = |cell: Cell| -> Vec<Cell> {
+            let row = self.run(cell, across);
+            row.chain(self.run(cell, across.opposite()).skip(1))
+                .take(MAX_GRID_WIDTH + 1)
                 .collect()
-        })
+        };
+        let is_held = |row: &Vec<Cell>| row.len() <= MAX_GRID_WIDTH;
+        if element.height == 0 {
+            // Each column has its own floor and ceiling.
+            let columns = Some(row(face.cell)).filter(is_held)?.into_iter();
+            let cells = columns.flat_map(|cell| {
+                self.run(cell, next)
+                    .chain(self.run(cell, next.opposite()).skip(1))
+            });
+            return Some(cells.collect());
+        }
+        let ahead = self.run(face.cell, next).take(element.height.into());
+        let behind = self.run(face.cell, next.opposite()).skip(1);
+        // Each row has its own walls.
+        let rows = ahead.chain(behind.take(element.low.into())).map(row);
+        let rows: Vec<_> = rows.collect();
+        rows.iter().all(is_held).then(|| rows.concat())
+    }
+
+    /// Ends of an element that can be dragged: the direction they move along, and how
+    /// many blocks along it each one is. The first one of a lift or a panel is where it
+    /// starts, counted from its face. The rows of a grid are counted from its own.
+    #[must_use]
+    pub fn ends(&self, face: Face) -> Option<(Side, Vec<i32>)> {
+        let element = self.element(face)?;
+        match element.kind {
+            ElementKind::Lift | ElementKind::Panel => {
+                let mut ends = vec![element.low.into(), element.height.into()];
+                if self.starts_active(face) {
+                    ends.reverse();
+                }
+                Some((face.side.opposite(), ends))
+            }
+            ElementKind::EmancipationGrid => {
+                let [_, next] = element.weave(face);
+                let [ahead, behind] = if element.height == 0 {
+                    [usize::MAX; 2]
+                } else {
+                    [element.height.into(), usize::from(element.low) + 1]
+                };
+                let rows = |side, most| self.run(face.cell, side).take(most).count() as i32;
+                let mut ends = vec![rows(next, ahead)];
+                if face.side != Side::Down {
+                    ends.push(1 - rows(next.opposite(), behind));
+                }
+                Some((next, ends))
+            }
+            _ => None,
+        }
+    }
+
+    /// The element of a face after one of its [`Level::ends`] is dragged to another place,
+    /// or as close to it as it fits.
+    #[must_use]
+    pub fn stretched(&self, face: Face, end: usize, to: i32) -> Option<Element> {
+        let element = self.element(face)?;
+        let (_, ends) = self.ends(face)?;
+        let from = *ends.get(end)?;
+        let changed = |to: i32| {
+            let mut ends = ends.clone();
+            ends[end] = to;
+            if element.kind == ElementKind::EmancipationGrid {
+                let (ahead, behind) = (ends[0], ends.get(1).copied().unwrap_or(0));
+                let stretched = Element {
+                    height: u8::try_from(ahead).ok().filter(|rows| *rows > 0)?,
+                    low: u8::try_from(-behind).ok()?,
+                    ..element
+                };
+                let mut level = self.clone();
+                level.set_element(face, Some(stretched));
+                // Not farther than the room goes.
+                level.ends(face).filter(|(_, reached)| *reached == ends)?;
+                let last = face.cell.z.saturating_add(ahead);
+                let is_full = face.side == Side::Down
+                    && !self.is_open(Cell::new(face.cell.x, face.cell.y, last));
+                return Some(if is_full {
+                    Element {
+                        height: 0,
+                        ..stretched
+                    }
+                } else {
+                    stretched
+                });
+            }
+            let (start, stop) = (ends[0], *ends.get(1)?);
+            let is_up = start > stop;
+            Some(Element {
+                height: u8::try_from(start.max(stop))
+                    .ok()
+                    .filter(|h| *h <= MAX_LIFT)?,
+                low: u8::try_from(start.min(stop)).ok()?,
+                active: if is_up == self.starts_active(face) {
+                    element.active
+                } else {
+                    Some(is_up)
+                },
+                ..element
+            })
+        };
+        let limit = 2 * MAX_COORDINATE;
+        let to = to.clamp(-limit, limit);
+        let places = (0..(to - from).abs()).map(|back| to + back * (from - to).signum());
+        let mut fitting = places
+            .filter_map(changed)
+            .filter(|element| self.fits(face, *element, Some(face)));
+        Some(fitting.next().unwrap_or(element))
+    }
+
+    /// Everything the element can be in its block, by where it is and, if it is thin, by
+    /// where it looks. [`Element::spot`] has the point of each one. There are none if it
+    /// takes the whole block.
+    #[must_use]
+    pub fn places(&self, face: Face, element: Element) -> Vec<Element> {
+        let element = self.settled(face, element);
+        let mut places = Vec::new();
+        let is_thin = element.kind.is_thin();
+        if !is_thin {
+            places.push(Element {
+                aside: None,
+                ..element
+            });
+        }
+        for facing in FACINGS {
+            let aside = Element {
+                aside: Some(facing),
+                facing: if is_thin { facing } else { element.facing },
+                ..element
+            };
+            if is_thin {
+                places.push(Element {
+                    aside: None,
+                    ..aside
+                });
+            }
+            if aside.shift(face) != [0; 3] {
+                places.push(aside);
+            }
+        }
+        if places.len() == 1 {
+            places.clear();
+        }
+        places.retain(|place| self.has_room(face, *place));
+        places
+    }
+
+    /// The element, looking the way it does in the game. A door always closes its corridor.
+    #[must_use]
+    pub fn settled(&self, face: Face, element: Element) -> Element {
+        match element.kind {
+            ElementKind::Door => Element {
+                facing: self.door_facing(face.cell, element.facing),
+                ..element
+            },
+            _ => element,
+        }
     }
 
     /// Faces where nothing else can be because of an element.
     pub(crate) fn covered(&self, face: Face, element: Element) -> BTreeSet<Face> {
         let mut faces = BTreeSet::from([face]);
         if element.kind == ElementKind::EmancipationGrid {
-            let through = element.facing.side();
-            for cell in self.grid(face, element.facing).unwrap_or_default() {
+            let through = element.edge(face);
+            for cell in self.grid(face, element).unwrap_or_default() {
                 let sides = Side::ALL.into_iter();
                 let sides = sides.filter(|side| *side != through && *side != through.opposite());
                 faces.extend(sides.map(|side| Face { cell, side }));
@@ -546,13 +825,11 @@ impl Level {
 
     /// The way to a floor that is some blocks higher, right beside this one.
     fn ledge(&self, face: Face, height: u8) -> Option<Facing> {
-        [Facing::East, Facing::North, Facing::West, Facing::South]
-            .into_iter()
-            .find(|facing| {
-                let mut cell = face.cell.neighbor(facing.side());
-                cell.z = cell.z.saturating_add(i32::from(height));
-                self.is_open(cell) && !self.is_open(cell.neighbor(Side::Down))
-            })
+        FACINGS.into_iter().find(|facing| {
+            let mut cell = face.cell.neighbor(facing.side());
+            cell.z = cell.z.saturating_add(i32::from(height));
+            self.is_open(cell) && !self.is_open(cell.neighbor(Side::Down))
+        })
     }
 
     /// A new element for this face, looking the way it usually makes sense
@@ -560,7 +837,7 @@ impl Level {
     #[must_use]
     pub fn suited(&self, face: Face, kind: ElementKind) -> Element {
         let width = |facing: &Facing| {
-            self.grid(face, *facing)
+            self.grid(face, Element::new(kind, *facing))
                 .map_or(usize::MAX, |cells| cells.len())
         };
         if kind == ElementKind::Lift {
@@ -585,7 +862,20 @@ impl Level {
             pane.height = room.count().max(1) as u8;
             return pane;
         }
-        let every = [Facing::East, Facing::North, Facing::West, Facing::South];
+        if kind == ElementKind::EmancipationGrid && face.side != Side::Down {
+            // One row, upright if it fits.
+            let upright = Element {
+                height: 1,
+                ..Element::new(kind, Facing::North)
+            };
+            let level = Element {
+                facing: Facing::East,
+                ..upright
+            };
+            let is_better = self.has_room(face, upright) || !self.has_room(face, level);
+            return if is_better { upright } else { level };
+        }
+        let every = FACINGS;
         let facing = match kind {
             // Goes up to a higher floor if there is one.
             ElementKind::Stairs => every
@@ -630,7 +920,7 @@ impl Level {
     /// Tells whether an element fits on a face, without looking at the ones
     /// already there.
     fn has_room(&self, face: Face, element: Element) -> bool {
-        let Element { kind, facing, .. } = element;
+        let kind = element.kind;
         let walled = |a: Side, b: Side| {
             !self.is_open(face.cell.neighbor(a)) && !self.is_open(face.cell.neighbor(b))
         };
@@ -649,7 +939,7 @@ impl Level {
                     walled(Side::Up, Side::Down)
                         && (walled(Side::East, Side::West) || walled(Side::North, Side::South))
                 }
-                ElementKind::EmancipationGrid => self.grid(face, facing).is_some(),
+                ElementKind::EmancipationGrid => self.grid(face, element).is_some(),
                 ElementKind::Incinerator => element
                     .floors(face)
                     .into_iter()
@@ -666,7 +956,8 @@ impl Level {
                     // The last one of a lift is for the people on it.
                     let people = i32::from(kind == ElementKind::Lift);
                     let last = i32::from(element.height) - 1 + people;
-                    element.height > 0 && (0..=last).all(|away| self.is_open(beyond(face, -away)))
+                    element.height > element.low
+                        && (0..=last).all(|away| self.is_open(beyond(face, -away)))
                 }
                 ElementKind::Glass | ElementKind::Grate => {
                     let mut blocks = element.blocks(face);
@@ -726,7 +1017,9 @@ impl Level {
     /// away from the camera cannot be seen.
     #[must_use]
     pub fn landing(&self, face: Face, kind: ElementKind) -> Face {
+        let is_wall = !matches!(face.side, Side::Up | Side::Down);
         let (side, direction) = match kind {
+            ElementKind::EmancipationGrid if is_wall => return face,
             ElementKind::BallLauncher
             | ElementKind::BallCatcher
             | ElementKind::BluePortal
@@ -754,10 +1047,15 @@ impl Level {
     }
 
     /// The element of a face with another length, see [`Element::height`]. A window that
-    /// gets wider goes on to the side that has room for it.
+    /// gets wider goes on to the side that has room for it, and what moves keeps a way to
+    /// go.
     #[must_use]
     pub fn resized(&self, face: Face, element: Element, height: u8) -> Element {
-        let same = Element { height, ..element };
+        let same = Element {
+            height,
+            low: element.low.min(height.saturating_sub(1)),
+            ..element
+        };
         let other = Element {
             facing: element.facing.turned_left(),
             ..same
@@ -918,10 +1216,12 @@ mod tests {
         // Across the narrow side. The other one is too long.
         let grid = level.suited(place, ElementKind::EmancipationGrid);
         assert_eq!(grid.facing, Facing::East);
-        assert_eq!(level.grid(place, Facing::North), None);
+        let across =
+            |facing| level.grid(place, Element::new(ElementKind::EmancipationGrid, facing));
+        assert_eq!(across(Facing::North), None);
         // A pit in one of the columns.
         level.open_cell(Cell::new(4, 0, -1));
-        assert_eq!(level.grid(place, Facing::East).unwrap().len(), 11);
+        assert_eq!(level.grid(place, grid).unwrap().len(), 11);
 
         // Nothing can be on the floor under it, whichever comes first.
         let cube = face(4, 4, 0, Side::Down);
@@ -933,6 +1233,108 @@ mod tests {
         // One more column still fits, but not on top of another element.
         level.set_element(cube, Some(element(ElementKind::Cube)));
         assert_eq!(level.misplaced(), [(cube, ElementKind::Cube)]);
+    }
+
+    #[test]
+    fn rows_of_a_grid_go_as_far_as_their_own_walls() {
+        let mut level = Level::room("test", [5, 3, 4]);
+        level.set_element(face(0, 1, 0, Side::Down), None);
+        // The row above the first one starts deeper in the wall, and something ends the next.
+        level.open_cell(Cell::new(-1, 1, 2));
+        level.close_cell(Cell::new(3, 1, 3));
+        let wall = face(0, 1, 1, Side::West);
+        let grid = level.suited(wall, ElementKind::EmancipationGrid);
+        assert_eq!((grid.height, grid.edge(wall)), (1, Side::South));
+        assert!(level.place(wall, grid));
+        let count = |level: &Level| {
+            level
+                .grid(wall, level.element(wall).unwrap())
+                .unwrap()
+                .len()
+        };
+        assert_eq!(count(&level), 5);
+        assert_eq!(level.ends(wall), Some((Side::Up, vec![1, 0])));
+        for (end, to, ends, cells) in [
+            (0, 2, [2, 0], 11),
+            // No farther than the ceiling and the floor.
+            (0, 9, [3, 0], 14),
+            (1, -7, [3, -1], 19),
+            (0, -5, [1, -1], 10),
+        ] {
+            let grid = level.stretched(wall, end, to).unwrap();
+            level.set_element(wall, Some(grid));
+            assert_eq!(level.ends(wall).unwrap().1, ends);
+            assert_eq!(count(&level), cells);
+        }
+        // Turned, it is level with the floor and grows to the sides.
+        let mut turned = level.element(wall).unwrap();
+        (turned.facing, turned.low) = (Facing::East, 0);
+        level.set_element(wall, Some(turned));
+        let turned = level.stretched(wall, 0, 9).unwrap();
+        level.set_element(wall, Some(turned));
+        assert_eq!(level.ends(wall), Some((Side::South, vec![2, 0])));
+        assert!(
+            level
+                .grid(wall, turned)
+                .unwrap()
+                .iter()
+                .all(|cell| cell.z == 1)
+        );
+
+        // On the floor it goes up to the ceiling again after it was lower.
+        let floor = face(2, 0, 0, Side::Down);
+        level.set_element(wall, None);
+        assert!(level.place(floor, element(ElementKind::EmancipationGrid)));
+        for (to, height) in [(2, 2), (9, 0)] {
+            let grid = level.stretched(floor, 0, to).unwrap();
+            assert_eq!(grid.height, height);
+            level.set_element(floor, Some(grid));
+        }
+    }
+
+    #[test]
+    fn lifts_and_panels_start_at_the_first_end() {
+        let mut level = Level::room("test", [3, 3, 4]);
+        let floor = face(1, 1, 0, Side::Down);
+        for (kind, up) in [(ElementKind::Lift, false), (ElementKind::Panel, true)] {
+            level.set_element(floor, Some(element(kind)));
+            assert_eq!(level.starts_active(floor), up);
+            for (end, to, low, height, active) in [
+                (usize::from(!up), 2, 0, 2, None),
+                (usize::from(up), 1, 1, 2, None),
+                // Past the other one, and as far as people fit under the ceiling.
+                (usize::from(up), 8, 2, 3 + u8::from(up), Some(!up)),
+            ] {
+                let moved = level.stretched(floor, end, to).unwrap();
+                assert_eq!(
+                    (moved.low, moved.height, moved.active),
+                    (low, height, active)
+                );
+                level.set_element(floor, Some(moved));
+            }
+        }
+    }
+
+    #[test]
+    fn small_elements_go_next_to_the_edges() {
+        let mut level = Level::room("test", [3, 3, 2]);
+        let (floor, wall) = (face(1, 1, 0, Side::Down), face(2, 1, 1, Side::East));
+        let count = |level: &Level, face, kind| level.places(face, element(kind)).len();
+        for (place, kind, places) in [
+            (floor, ElementKind::Cube, 5),
+            (floor, ElementKind::FloorButton, 0),
+            (wall, ElementKind::WhiteLight, 5),
+            (wall, ElementKind::BluePortal, 3),
+            (wall, ElementKind::Glass, 8),
+            (wall, ElementKind::EmancipationGrid, 8),
+        ] {
+            assert_eq!(count(&level, place, kind), places, "{kind:?}");
+        }
+        let glass = element(ElementKind::Glass);
+        assert_eq!(glass.shift(wall), [0, 0, 62]);
+        // A hole at the edge needs the block beside it.
+        level.open_cell(Cell::new(3, 2, 1));
+        assert_eq!(count(&level, wall, ElementKind::WhiteLight), 4);
     }
 
     #[test]

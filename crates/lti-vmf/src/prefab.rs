@@ -300,6 +300,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
     let mut parts = Parts::default();
     let names = names(level);
     for (face, element) in level.elements() {
+        let element = level.settled(face, element);
         let others = level.buttons(face);
         let buttons: Vec<_> = others
             .map(|other| format!("{}_pressed", names[&other]))
@@ -314,13 +315,16 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
                 .collect(),
             ids: &mut *ids,
             parts: &mut parts,
-            origin: origin(face),
+            origin: origin(face, element),
             side: face.side,
             edge: element.edge(face),
             reach: reach(level, face),
-            yaw: yaw(level, face, element),
+            yaw: yaw(face, element),
             wall: level.surface(face),
+            tile: element.shift(face).map(|part| -part),
             tiles: tiles(level, face, element),
+            weave: element.weave(face),
+            active: level.starts_active(face),
             icons: icons(level),
             prefix: names[&face].clone(),
         }
@@ -374,17 +378,21 @@ fn icons(level: &Level) -> Vec<(i32, &'static str)> {
 #[must_use]
 pub fn look(level: &Level, face: Face, element: Element) -> Look {
     let mut parts = Parts::default();
+    let element = level.settled(face, element);
     Builder {
         rivals: Vec::new(),
         ids: &mut Ids::default(),
         parts: &mut parts,
-        origin: origin(face),
+        origin: origin(face, element),
         side: face.side,
         edge: element.edge(face),
         reach: reach(level, face),
-        yaw: yaw(level, face, element),
+        yaw: yaw(face, element),
         wall: level.surface(face),
+        tile: element.shift(face).map(|part| -part),
         tiles: tiles(level, face, element),
+        weave: element.weave(face),
+        active: true,
         icons: icons(level),
         prefix: String::new(),
     }
@@ -392,19 +400,18 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
     parts.look
 }
 
-/// Blocks filled by an emancipation grid: how far each one is to the left and up,
-/// in Source units.
-fn tiles(level: &Level, face: Face, element: Element) -> Vec<[i32; 2]> {
+/// Middle of the field of an emancipation grid in each of its blocks, in Source units.
+fn tiles(level: &Level, face: Face, element: Element) -> Vec<[i32; 3]> {
     if element.kind != ElementKind::EmancipationGrid {
         return Vec::new();
     }
-    let [dx, dy, _] = element.facing.turned_left().side().normal();
-    let cells = level.grid(face, element.facing).unwrap_or_default();
-    let distance = |Cell { x, y, z }: Cell| {
-        let left = (x - face.cell.x) * dx + (y - face.cell.y) * dy;
-        [left, z - face.cell.z].map(|blocks| blocks * BLOCK_SIZE)
+    let shift = element.shift(face);
+    let cells = level.grid(face, element).unwrap_or_default().into_iter();
+    let middle = |Cell { x, y, z }: Cell| {
+        let cell = [x, y, z];
+        [0, 1, 2].map(|axis| cell[axis] * BLOCK_SIZE + BLOCK_SIZE / 2 + shift[axis])
     };
-    cells.into_iter().map(distance).collect()
+    cells.map(middle).collect()
 }
 
 /// Distance from a face to the one across from it, in Source units.
@@ -442,11 +449,11 @@ pub fn detail(solids: Vec<Node>, ids: &mut Ids) -> Node {
         .with_children(solids)
 }
 
-/// Glass or a grate on one side of a block, in Source units.
+/// Glass or a grate on one side of a block or through its middle, in Source units.
 pub struct Pane {
     /// Which of them it is.
     pub kind: ElementKind,
-    /// Side of the block it is on.
+    /// Side of the block it is on, or one of the two it looks at.
     pub edge: Side,
     /// The part one sees through.
     pub middle: [[i32; 3]; 2],
@@ -469,27 +476,41 @@ fn cut(area: &mut [[i32; 3]; 2], side: Side, thickness: i32) -> [[i32; 3]; 2] {
     slice
 }
 
+/// Which glass or grate is where: the side it looks at, its block, and whether it is at
+/// that side of the block instead of in the middle.
+type Place = (ElementKind, Side, Cell, bool);
+
 /// All the glass and the grates of a level. The ones side by side are joined, with one
 /// frame around them, as in the original maps. Each list is one of those groups.
 #[must_use]
 pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
     let elements = level.elements().filter(|(_, e)| e.kind.is_pane());
-    let all: BTreeSet<(ElementKind, Side, Cell)> = elements
+    let all: BTreeSet<Place> = elements
         .flat_map(|(face, element)| {
+            let is_aside = element.aside.is_some();
+            // In the middle, both ways to look are the same.
+            let edge = match element.edge(face) {
+                Side::West if !is_aside => Side::East,
+                Side::South if !is_aside => Side::North,
+                Side::Down if !is_aside => Side::Up,
+                edge => edge,
+            };
             let blocks = element.blocks(face);
-            blocks.map(move |cell| (element.kind, element.edge(face), cell))
+            blocks.map(move |cell| (element.kind, edge, cell, is_aside))
         })
         .collect();
     // Where the same glass or grate may continue.
-    let around = |(kind, edge, cell): (ElementKind, Side, Cell)| {
+    let around = |(kind, edge, cell, is_aside): Place| {
         Side::ALL
             .into_iter()
             .filter(move |side| *side != edge && *side != edge.opposite())
-            .map(move |side| (side, (kind, edge, cell.neighbor(side))))
+            .map(move |side| (side, (kind, edge, cell.neighbor(side), is_aside)))
     };
-    let pane = |place: (ElementKind, Side, Cell)| {
-        let (kind, edge, cell) = place;
-        let min = [cell.x, cell.y, cell.z].map(|part| part * BLOCK_SIZE);
+    let pane = |place: Place| {
+        let (kind, edge, cell, is_aside) = place;
+        let back = if is_aside { 0 } else { BLOCK_SIZE / 2 - 2 };
+        let cell = [cell.x, cell.y, cell.z];
+        let min = [0, 1, 2].map(|axis| cell[axis] * BLOCK_SIZE - edge.normal()[axis] * back);
         let mut middle = cut(&mut [min, min.map(|part| part + BLOCK_SIZE)], edge, 4);
         let ends = around(place).filter(|(_, next)| !all.contains(next));
         let frame = ends.map(|(side, _)| cut(&mut middle, side, 4)).collect();
@@ -602,7 +623,7 @@ fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
     let (mut deadly, mut destroying) = (Vec::new(), Vec::new());
     let mut misty = BTreeSet::new();
     for (face, _) in level.elements().filter(|(_, e)| e.kind == ElementKind::Goo) {
-        let [x, y, z] = origin(face);
+        let [x, y, z] = middle(face);
         let half = BLOCK_SIZE / 2;
         // A thin wall around the pool closes it even if there is another pit or a
         // room beside it.
@@ -674,7 +695,7 @@ fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
 }
 
 /// Middle of a face in Source units. For walls, at the height of the floor.
-fn origin(face: Face) -> [i32; 3] {
+fn middle(face: Face) -> [i32; 3] {
     let [dx, dy, dz] = face.side.normal();
     let Cell { x, y, z } = face.cell;
     let half = BLOCK_SIZE / 2;
@@ -685,14 +706,41 @@ fn origin(face: Face) -> [i32; 3] {
     ]
 }
 
+/// The same, moved to where the element is.
+fn origin(face: Face, element: Element) -> [i32; 3] {
+    let (middle, shift) = (middle(face), element.shift(face));
+    [0, 1, 2].map(|axis| middle[axis] + shift[axis])
+}
+
+/// Angles of something that looks at one side, with its top at another one.
+const fn angles_of(forward: Side, up: Side) -> [i32; 3] {
+    const fn yaw(side: Side) -> i32 {
+        match side {
+            Side::North => 90,
+            Side::West => 180,
+            Side::South => 270,
+            _ => 0,
+        }
+    }
+    match (forward, up) {
+        (Side::Up, _) => [-90, yaw(up.opposite()), 0],
+        (Side::Down, _) => [90, yaw(up), 0],
+        (_, Side::Up) => [0, yaw(forward), 0],
+        (_, Side::Down) => [0, yaw(forward), 180],
+        // Lying on one of its sides.
+        _ if (yaw(up) - yaw(forward)).rem_euclid(360) == 90 => [0, yaw(forward), -90],
+        _ => [0, yaw(forward), 90],
+    }
+}
+
 /// Direction of the X axis of an element, in degrees.
-fn yaw(level: &Level, face: Face, element: Element) -> i32 {
+fn yaw(face: Face, element: Element) -> i32 {
     match (face.side, element.kind) {
         (Side::East, _) => 0,
         (Side::North, _) => 90,
         (Side::West, _) => 180,
         (Side::South, _) => 270,
-        (_, ElementKind::Door) => level.door_facing(face.cell, element.facing).yaw(),
+        (_, ElementKind::Door) => element.facing.yaw(),
         (side, kind) if kind.turns_on(side) => element.facing.yaw(),
         // Turrets look at any direction, and add it themselves.
         _ => Facing::East.yaw(),
@@ -814,8 +862,14 @@ struct Builder<'a> {
     yaw: i32,
     /// Surface of the face the element is on.
     wall: Surface,
-    /// Blocks it fills, from [`tiles`].
-    tiles: Vec<[i32; 2]>,
+    /// Distance from the origin to the middle of the face, in the world.
+    tile: [i32; 3],
+    /// Middles of its field, from [`tiles`].
+    tiles: Vec<[i32; 3]>,
+    /// Directions of its field, from [`Element::weave`].
+    weave: [Side; 2],
+    /// Whether it is active at the start.
+    active: bool,
     /// Pictures on the sign of the chamber, from [`ICONS`]: place and material.
     icons: Vec<(i32, &'static str)>,
     /// Names of the other portals of the same color.
@@ -844,7 +898,7 @@ impl Builder<'_> {
         } else if element.kind == ElementKind::RocketTurret {
             let rocket = self.name("rocket");
             // Once the player is there.
-            let delay = i32::from(buttons.is_empty());
+            let delay = i32::from(self.active);
             let on = format!("{rocket},Enable,,{delay},-1");
             self.listen(buttons, &[on], &[format!("{rocket},Disable,,0,-1")]);
         } else if element.kind == ElementKind::Countdown {
@@ -853,9 +907,20 @@ impl Builder<'_> {
             let on = format!("{},Trigger,,{delay},-1", self.name("start"));
             self.listen(buttons, &[on], &[]);
         } else if element.kind == ElementKind::Lift {
-            // Without buttons, it goes up when somebody steps on it.
-            if !buttons.is_empty() {
+            // Without buttons, it also moves when somebody steps on it.
+            if self.active || !buttons.is_empty() {
                 self.obey(buttons, &["piston"], ["Close", "Open"]);
+            }
+        } else if element.kind == ElementKind::EmancipationGrid {
+            if !buttons.is_empty() {
+                let [field, haze] = ["field", "haze"].map(|part| self.name(part));
+                let turn = |trigger: &str, particles: &str| {
+                    [
+                        format!("{field},{trigger},,0,-1"),
+                        format!("{haze},{particles},,0,-1"),
+                    ]
+                };
+                self.listen(buttons, &turn("Enable", "Start"), &turn("Disable", "Stop"));
             }
         } else if element.kind.is_target() {
             self.obey(buttons, &LEAVES, ["Open", "Close"]);
@@ -874,7 +939,7 @@ impl Builder<'_> {
             ElementKind::CubeDropper => self.dropper(),
             ElementKind::BlueGunPedestal => self.pedestal(false),
             ElementKind::FullGunPedestal => self.pedestal(true),
-            ElementKind::EmancipationGrid => self.grid(),
+            ElementKind::EmancipationGrid => self.grid(!buttons.is_empty()),
             ElementKind::BallLauncher => self.launcher(),
             ElementKind::BallCatcher => self.catcher(),
             ElementKind::Stairs => self.stairs(),
@@ -882,7 +947,7 @@ impl Builder<'_> {
             ElementKind::OrangePortal => self.portal(true),
             ElementKind::Platform => self.platform(),
             ElementKind::Lift => self.lift(element, buttons.is_empty()),
-            ElementKind::Panel => self.panel(element.height),
+            ElementKind::Panel => self.panel(element),
             // The ones side by side are built together.
             // These are not made one by one.
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
@@ -915,6 +980,14 @@ impl Builder<'_> {
             _ => (x, y),
         };
         [self.origin[0] + x, self.origin[1] + y, self.origin[2] + z]
+    }
+
+    /// Side of the world that a direction points to.
+    fn towards(&self, direction: [i32; 3]) -> Side {
+        let end = self.at(direction);
+        let normal = [0, 1, 2].map(|axis| end[axis] - self.origin[axis]);
+        let is = |side: &Side| side.normal() == normal;
+        Side::ALL.into_iter().find(is).unwrap_or(self.side)
     }
 
     /// Position at some distance from the middle of the face, for elements that
@@ -1344,7 +1417,6 @@ impl Builder<'_> {
     /// at the bottom. Its size comes from the ones in the original maps.
     fn light_hole(&mut self, lamp: &'static str) {
         const HALF: i32 = BLOCK_SIZE / 4;
-        const EDGE: i32 = BLOCK_SIZE / 2;
         const DEPTH: i32 = 48;
         let covers = material::light_covers(self.wall);
         let bottom = self.area(
@@ -1376,13 +1448,22 @@ impl Builder<'_> {
         self.detail(vec![lamp]);
 
         self.parts.look.glass = Some(bottom);
+        // The block goes less far to the side where the hole is.
+        let edge = BLOCK_SIZE / 2;
+        let [a, b] = [[1, 0], [0, 1]].map(|[a, b]| {
+            let (from, to) = (self.off(0, 0, 0), self.off(0, a, b));
+            let along = self.towards([0, 1, 2].map(|axis| to[axis] - from[axis]));
+            let along = along.normal().into_iter().zip(self.tile);
+            along.map(|(part, tile)| part * tile).sum::<i32>()
+        });
+        let ([a0, a1], [b0, b1]) = ([a - edge, a + edge], [b - edge, b + edge]);
         let wall = [
-            (self.off(0, -EDGE, -EDGE), self.off(0, -HALF, EDGE)),
-            (self.off(0, HALF, -EDGE), self.off(0, EDGE, EDGE)),
-            (self.off(0, -HALF, -EDGE), self.off(0, HALF, -HALF)),
-            (self.off(0, -HALF, HALF), self.off(0, HALF, EDGE)),
+            (self.off(0, a0, b0), self.off(0, -HALF, b1)),
+            (self.off(0, HALF, b0), self.off(0, a1, b1)),
+            (self.off(0, -HALF, b0), self.off(0, HALF, -HALF)),
+            (self.off(0, -HALF, HALF), self.off(0, HALF, b1)),
         ];
-        self.show_inside(&wall, self.off(EDGE, 0, 0), covers);
+        self.show_inside(&wall, self.off(edge, 0, 0), covers);
         let sides = [
             (self.off(0, -HALF, -HALF), self.off(-DEPTH, -HALF, HALF)),
             (self.off(0, HALF, -HALF), self.off(-DEPTH, HALF, HALF)),
@@ -1533,12 +1614,7 @@ impl Builder<'_> {
     /// Wall that fills the space between the frame of a door, at `x`, and the
     /// opening it is in. It has one surface for each side.
     fn arch(&mut self, x: i32, surfaces: [Surface; 2]) {
-        let forward = match self.yaw {
-            90 => Side::North,
-            180 => Side::West,
-            270 => Side::South,
-            _ => Side::East,
-        };
+        let forward = self.towards([1, 0, 0]);
         let [front, back] = surfaces.map(|surface| material::for_surface(surface, forward));
         let materials = [front, back, material::NODRAW];
         let mut solids = Vec::new();
@@ -1676,29 +1752,31 @@ impl Builder<'_> {
     }
 
     /// Does the first actions when all of the buttons are down, and the second ones
-    /// when they are not.
+    /// when they are not. If the element is active at the start, it does the first ones
+    /// then, and the buttons do the opposite.
     fn listen(&mut self, buttons: &[String], on: &[String], off: &[String]) {
         let when = |event, actions: &[String]| -> Vec<_> {
             let actions = actions.iter();
             actions.map(|action| (event, action.clone())).collect()
         };
-        let node = if buttons.is_empty() {
-            // Nothing else would ever do it.
+        if self.active {
             let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
-            connect(node, when("OnMapSpawn", on))
-        } else {
-            let outputs = [
-                when("OnAllTrue", on),
-                when("OnMixed", off),
-                when("OnAllFalse", off),
-            ];
-            let node = self.point("logic_branch_listener", [0, 0, 8]);
-            let node = node.with("targetname", self.name("listener"));
-            let node = (BRANCHES.iter().zip(buttons))
-                .fold(node, |node, (key, button)| node.with(key, button));
-            connect(node, outputs.into_iter().flatten())
-        };
-        self.add(node);
+            self.add(connect(node, when("OnMapSpawn", on)));
+        }
+        if buttons.is_empty() {
+            return;
+        }
+        let (on, off) = if self.active { (off, on) } else { (on, off) };
+        let outputs = [
+            when("OnAllTrue", on),
+            when("OnMixed", off),
+            when("OnAllFalse", off),
+        ];
+        let node = self.point("logic_branch_listener", [0, 0, 8]);
+        let node = node.with("targetname", self.name("listener"));
+        let node =
+            (BRANCHES.iter().zip(buttons)).fold(node, |node, (key, button)| node.with(key, button));
+        self.add(connect(node, outputs.into_iter().flatten()));
     }
 
     /// What everything that opens doors has: it remembers its own state for them,
@@ -1983,45 +2061,83 @@ impl Builder<'_> {
         let area = [[-96, -96, 0], [96, 96, 52]];
         self.trigger("trigger_once", area, 1, |node| node, outputs);
     }
-    /// Field that destroys cubes and portals, with a post at each end.
-    fn grid(&mut self) {
+    /// Field that destroys cubes and portals, with a post at each end of every row. It has
+    /// buttons if something turns it on and off.
+    fn grid(&mut self, has_buttons: bool) {
         let tiles = std::mem::take(&mut self.tiles);
-        self.cleanser(0, &tiles);
+        let names = (has_buttons || !self.active).then_some(["field", "haze"]);
+        self.cleanser(&tiles, self.weave, names);
     }
 
     /// Emancipation grid across a corridor, at `x`.
     fn field(&mut self, x: i32) {
-        self.cleanser(x, &[[0, 0]]);
+        let weave = [self.towards([0, 1, 0]), Side::Up];
+        self.cleanser(&[self.at([x, 0, 64])], weave, None);
         self.parts.look.glass = Some(self.area([x - 1, -54, 0], [x + 1, 54, 128]));
     }
 
-    /// Field of an emancipation grid, at `x`, that fills the given blocks.
-    fn cleanser(&mut self, x: i32, tiles: &[[i32; 2]]) {
+    /// Field of an emancipation grid that fills the blocks around some points of the
+    /// world. The directions are the ones of [`Element::weave`], and the names the ones of
+    /// what destroys and of what one sees.
+    fn cleanser(&mut self, tiles: &[[i32; 3]], weave: [Side; 2], names: Option<[&str; 2]>) {
+        let [across, next] = weave;
+        // The ones in a corridor are always on.
+        let is_on = self.active || names.is_none();
+        let through = cross(across.normal(), next.normal());
+        let is = |side: &Side| side.normal() == through;
+        let through = Side::ALL.into_iter().find(is).unwrap_or(self.edge);
+        let moved = |at: [i32; 3], side: Side, by: i32| {
+            [0, 1, 2].map(|axis| at[axis] + side.normal()[axis] * by)
+        };
+        let named = |node: Node, name: Option<String>| match name {
+            Some(name) => node.with("targetname", name),
+            None => node,
+        };
+        let [field, haze] = [0, 1].map(|part| names.map(|names| self.name(names[part])));
         let mut solids = Vec::new();
-        for [y, z] in tiles {
-            let [min, max] = self.area([x - 1, y - 64, *z], [x + 1, y + 64, z + 128]);
+        for at in tiles {
+            let half = through
+                .normal()
+                .map(|part| if part == 0 { BLOCK_SIZE / 2 } else { 1 });
+            let min = [0, 1, 2].map(|axis| at[axis] - half[axis]);
+            let max = [0, 1, 2].map(|axis| at[axis] + half[axis]);
             solids.push(solid(&Brush::plain(min, max, material::TRIGGER), self.ids));
-            let node = self
-                .point("info_particle_system", [x, *y, z + 64])
-                .with("angles", self.angles([0, 270, 0]))
+            let [pitch, yaw, roll] = angles_of(across.opposite(), next);
+            let node = entity("info_particle_system", *at, self.ids)
+                .with("angles", format_args!("{pitch} {yaw} {roll}"))
                 .with("effect_name", "portal_cleanser")
-                .with("start_active", 1);
-            self.add(node);
-            for (side, yaw) in [(-1, 0), (1, 180)] {
-                if !tiles.contains(&[y + side * BLOCK_SIZE, *z]) {
-                    let post = "models/props/portal_cleanser_1.mdl";
-                    self.scenery(post, [x, y + side * 54, z + 64], yaw);
+                .with("start_active", i32::from(is_on));
+            self.add(named(node, haze.clone()));
+            for (side, forward) in [(across.opposite(), through), (across, through.opposite())] {
+                if tiles.contains(&moved(*at, side, BLOCK_SIZE)) {
+                    continue;
                 }
+                let post = Model {
+                    path: "models/props/portal_cleanser_1.mdl",
+                    skin: 0,
+                    origin: moved(*at, side, 54),
+                    angles: angles_of(forward, next),
+                };
+                let [pitch, yaw, roll] = post.angles;
+                let node = entity("prop_static", post.origin, self.ids)
+                    .with("angles", format_args!("{pitch} {yaw} {roll}"))
+                    .with("model", post.path)
+                    .with("skin", post.skin)
+                    .with("solid", 6);
+                self.add(node);
+                self.parts.look.models.push(post);
             }
         }
-        let node = self
-            .point("trigger_portal_cleanser", [x, 0, 64])
+        let Some(first) = tiles.first() else {
+            return;
+        };
+        let node = entity("trigger_portal_cleanser", *first, self.ids)
             // Players and everything else, except debris.
             .with("spawnflags", 65)
-            .with("StartDisabled", 0)
-            .with_children(solids);
-        self.add(node);
+            .with("StartDisabled", i32::from(!is_on));
+        self.add(named(node, field).with_children(solids));
     }
+
     /// Keeps portals from opening behind a machine.
     fn no_portals(&mut self) {
         let area = self.block(0, 2, 45);
@@ -2377,7 +2493,7 @@ impl Builder<'_> {
         let half = BLOCK_SIZE / 2;
         // As with the stairs, the tools see it up, with the glass level with the
         // higher floor.
-        let top = i32::from(element.height) * BLOCK_SIZE;
+        let [low, top] = [element.low, element.height].map(|end| i32::from(end) * BLOCK_SIZE);
         let base = top - 8;
         // The pillar comes out of the wider one in the pit.
         let pillar = self.area([-16, -16, -pit], [16, 16, base]);
@@ -2401,8 +2517,12 @@ impl Builder<'_> {
             // thing without the lip.
             .with("movedir", "90 0 0")
             .with("spawnflags", 1)
-            .with("lip", if element.concrete { pit + 6 } else { pit - 1 })
-            .with("speed", 20)
+            .with(
+                "lip",
+                low + if element.concrete { pit + 6 } else { pit - 1 },
+            )
+            // Nobody wants to wait that long for the high ones.
+            .with("speed", if top - low > 4 * BLOCK_SIZE { 40 } else { 20 })
             .with("wait", -1)
             .with("dmg", 0)
             .with("noise1", "apc_engine_start")
@@ -2419,9 +2539,15 @@ impl Builder<'_> {
         }
         if reacts_to_weight {
             let area = [[-56, -56, top], [56, 56, top + 92]];
+            // To the other end, and back when nobody is there.
+            let [away, back] = if self.active {
+                ["Open", "Close"]
+            } else {
+                ["Close", "Open"]
+            };
             let outputs = vec![
-                output("OnTrigger", &piston, "Close", 0),
-                output("OnEndTouch", &piston, "Open", 3),
+                output("OnTrigger", &piston, away, 0),
+                output("OnEndTouch", &piston, back, 3),
             ];
             let settings = |node: Node| node.with("parentname", &piston).with("wait", 1);
             // Only people.
@@ -2444,9 +2570,9 @@ impl Builder<'_> {
 
     /// Panel on a piston that comes out of a wall, as in the original maps, or a
     /// solid pillar that rises from the floor.
-    fn panel(&mut self, blocks: u8) {
+    fn panel(&mut self, element: Element) {
         let half = BLOCK_SIZE / 2;
-        let out = i32::from(blocks) * BLOCK_SIZE;
+        let [low, out] = [element.low, element.height].map(|end| i32::from(end) * BLOCK_SIZE);
         let thick = material::HAZARD_HEIGHT;
         let front = self.side.opposite();
         let wall = self.wall;
@@ -2488,7 +2614,7 @@ impl Builder<'_> {
             // distance is the size of the door without the lip.
             .with("movedir", inwards)
             .with("spawnflags", 1 + 4 + 8)
-            .with("lip", root - thick)
+            .with("lip", low + root - thick)
             .with("speed", 50)
             .with("wait", -1)
             .with("dmg", 0)
@@ -2945,9 +3071,7 @@ impl Builder<'_> {
         self.add(node);
         let icons = self.name("icons");
         let (columns, rows) = ICON_PLACES;
-        let out = [0, 1, 2].map(|axis| self.at([0, -1, 0])[axis] - self.origin[axis]);
-        let is = |side: &Side| side.normal() == out;
-        let side = Side::ALL.into_iter().find(is).unwrap_or(self.side);
+        let side = self.towards([0, -1, 0]);
         for (place, material) in self.icons.clone() {
             let [column, row] = [place % 5, place / 5].map(|index| index as usize);
             let front = wall + 5;
@@ -3237,13 +3361,80 @@ mod tests {
     }
 
     #[test]
-    fn lamps_are_in_the_middle_of_their_face() {
+    fn angles_look_the_right_way() {
+        for forward in Side::ALL {
+            for up in Side::ALL {
+                if forward == up || forward == up.opposite() {
+                    continue;
+                }
+                // How the engine turns angles into directions.
+                let [pitch, yaw, roll] = angles_of(forward, up).map(f64::from);
+                let [(sp, cp), (sy, cy), (sr, cr)] =
+                    [pitch, yaw, roll].map(|part| part.to_radians().sin_cos());
+                let ahead = [cp * cy, cp * sy, -sp];
+                let top = [cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp];
+                let round = |part: f64| part.round() as i32;
+                assert_eq!(ahead.map(round), forward.normal(), "{forward:?} {up:?}");
+                assert_eq!(top.map(round), up.normal(), "{forward:?} {up:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn grids_on_walls_fill_their_blocks() {
+        let mut level = Level::room("test", [3, 3, 3]);
+        let face = Face {
+            cell: Cell::new(0, 1, 1),
+            side: Side::West,
+        };
+        for (facing, size) in [
+            (Facing::North, [384, 2, 256]),
+            (Facing::East, [384, 256, 2]),
+        ] {
+            for aside in [None, Some(facing)] {
+                let grid = Element {
+                    height: 2,
+                    aside,
+                    active: Some(false),
+                    ..Element::new(ElementKind::EmancipationGrid, facing)
+                };
+                level.set_element(face, Some(grid));
+                let parts = build(&level, &mut Ids::default());
+                let count = |key, value| {
+                    let nodes = parts.entities.iter();
+                    nodes.filter(|node| node.has(key, value)).count()
+                };
+                // Off, with two posts for each of the rows.
+                assert_eq!(count("start_active", "0"), 6);
+                assert_eq!(count("StartDisabled", "1"), 1);
+                assert_eq!(count("classname", "prop_static"), 4);
+                let tiles = tiles(&level, face, grid);
+                let half = size.map(|part| if part == 2 { 1 } else { BLOCK_SIZE / 2 });
+                for axis in 0..3 {
+                    let places = tiles.iter().map(|at| at[axis]);
+                    let (min, max) = (places.clone().min().unwrap(), places.max().unwrap());
+                    assert_eq!(max - min + 2 * half[axis], size[axis], "{facing:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lamps_are_where_their_element_says() {
         let level = Level::room("test", [1, 1, 1]);
         for face in level.faces().filter(|face| face.side != Side::Down) {
-            for surface in [Surface::Portal, Surface::NoPortal] {
+            let asides = [None, Some(Facing::East), Some(Facing::South)];
+            let surfaces = [Surface::Portal, Surface::NoPortal].into_iter();
+            for (surface, aside) in
+                surfaces.flat_map(|surface| asides.map(|aside| (surface, aside)))
+            {
                 let mut level = level.clone();
                 level.set_surface(face, surface);
-                let light = Element::new(ElementKind::WhiteLight, Facing::East);
+                let light = Element {
+                    aside,
+                    ..Element::new(ElementKind::WhiteLight, Facing::East)
+                };
+                let shift = light.shift(face);
                 level.set_element(face, Some(light));
                 let parts = build(&level, &mut Ids::default());
                 let [([min, max], covers)] = parts.holes[..] else {
@@ -3253,7 +3444,7 @@ mod tests {
                 let behind = face.cell.neighbor(face.side);
                 for (axis, block) in [behind.x, behind.y, behind.z].into_iter().enumerate() {
                     if face.side.normal()[axis] == 0 {
-                        let middle = block * BLOCK_SIZE + BLOCK_SIZE / 2;
+                        let middle = block * BLOCK_SIZE + BLOCK_SIZE / 2 + shift[axis];
                         assert_eq!([min[axis], max[axis]], [middle - 32, middle + 32]);
                     }
                 }
@@ -3263,6 +3454,16 @@ mod tests {
                 let shown = parts.look.panels.iter();
                 let mut shown = shown.filter(|panel| panel.side == face.side.opposite());
                 assert!(shown.all(|panel| panel.material == around));
+                // It stays inside the block, all the way to its edges.
+                let wall = parts.look.panels.iter().take(4);
+                let corners: Vec<_> = wall.flat_map(|panel| panel.corners.clone()).collect();
+                for (axis, block) in [behind.x, behind.y, behind.z].into_iter().enumerate() {
+                    if face.side.normal()[axis] == 0 {
+                        let along = corners.iter().map(|corner| corner[axis]);
+                        assert_eq!(along.clone().min(), Some(block * BLOCK_SIZE));
+                        assert_eq!(along.max(), Some((block + 1) * BLOCK_SIZE));
+                    }
+                }
                 let brushes = crate::brush::build(&level, &parts.holes);
                 let mut fronts = brushes.iter().map(|brush| brush.sides[front]);
                 assert!(fronts.all(|front| [around, material::NODRAW].contains(&front)));

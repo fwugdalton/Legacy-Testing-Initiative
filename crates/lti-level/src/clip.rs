@@ -10,7 +10,7 @@ use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
 
 /// Value of the `format` field, which tells our text from any other.
-const FORMAT: &str = "legacy-testing-initiative-clip-2";
+const FORMAT: &str = "legacy-testing-initiative-clip-3";
 
 /// What was copied. The first face is the one that lands where the user pastes.
 #[derive(Serialize, Deserialize)]

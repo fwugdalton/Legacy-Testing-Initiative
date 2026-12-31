@@ -127,11 +127,19 @@ pub fn signs(face: Face, element: Element) -> Vec<Sign> {
         }
         ElementKind::Countdown => {
             // As in testchmb_a_00.
-            let part = |moved, size, material, frame| Sign {
-                place: area(face, moved, size),
-                depth: CLOCK_DEPTH,
-                material,
-                frame,
+            let shift = element.shift(face);
+            let part = |moved, size, material, frame| {
+                let mut place = area(face, moved, size);
+                for axis in 0..3 {
+                    place.min[axis] += shift[axis];
+                    place.max[axis] += shift[axis];
+                }
+                Sign {
+                    place,
+                    depth: CLOCK_DEPTH,
+                    material,
+                    frame,
+                }
             };
             let digits = [-18, -6, 6, 18].into_iter().zip(DIGITS);
             let digits = digits.zip(first_frames(element));

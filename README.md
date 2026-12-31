@@ -48,10 +48,9 @@ cargo run --release -p lti-app
 | Ctrl + `R`, `Delete` | Turn or remove the selected elements |
 | `K`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
-| Right click | Actions of the selection or element |
-| Right click on a lift | Choose glass or concrete |
-| Right click on an angled panel | Turn it into a ramp, or back |
-| Right click on a light hole | Choose white or orange light |
+| Drag the ends of the selected element | Change how far a lift or a pillar goes, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
+| Drag the gray diamond of the selected element | Choose its place in the block |
+| Right click | Options of the element and its surface: how it starts, angle, time, style, visibility of its connections |
 | Drag the background, right button, `Q` `E` `R` `F` | Turn the camera |
 | Middle button, Shift + right button, `W` `A` `S` `D` | Move the camera |
 | Wheel, `Home` | Zoom, reset the camera |
@@ -66,11 +65,16 @@ A door with several buttons opens only while all of them are down. A door withou
 buttons is open from the start. Select a pedestal button to choose how long it
 stays down.
 
+Doors, lifts, panels, emancipation grids and others can start active, and then their
+buttons turn them off. An emancipation grid goes from wall to wall, and each of its rows
+has its own walls.
+
 A chamber gets its light from observation rooms and light holes, so it needs at least
 one of them. The rooms light more. The other mouse button chooses between three sizes
 of window, and between white and orange light.
 
-`examples/elements.lti.json` is a chamber with one of each element, and
+`examples/elements.lti.json` is a chamber with one of each element,
+`examples/element-menu.lti.json` tries out the options of the right click, and
 `examples/connections.lti.json` has a door that needs four buttons and an exit
 that needs two. The other files there try out one element each, such as
 `pedestal-button.lti.json`.

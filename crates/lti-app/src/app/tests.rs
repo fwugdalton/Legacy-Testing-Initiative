@@ -138,6 +138,16 @@ impl Session {
         self.frames(3);
     }
 
+    /// Clicks an option of an open menu, not what has the same name in the panels.
+    fn option(&mut self, label: &str) {
+        let between = |x: f32| (200.0..1010.0).contains(&x);
+        let found: Vec<_> = self.harness.query_all_by_label(label).collect();
+        let mut options = found.iter();
+        let option = options.find(|node| between(node.rect().center().x));
+        option.unwrap().click();
+        self.frames(3);
+    }
+
     /// Clicks an element with the other mouse button.
     fn open_menu(&mut self, place: Face) {
         let pos = self.on(place);
@@ -837,4 +847,112 @@ fn a_row_of_glass_changes_together() {
     session.frames(3);
     session.button("1 block");
     assert_eq!(heights(&session), [1; 2]);
+}
+
+#[test]
+fn the_menu_of_an_element_stays_open_for_its_options() {
+    let mut session = start(Language::English);
+    let [button, door] = [face(1, 2, 0, Side::Down), face(4, 2, 0, Side::Down)];
+    session.bring("Pedestal button", button);
+    session.bring("Angled panel", door);
+    let element = |session: &Session, face| session.level().element(face).unwrap();
+    session.click(session.on(face(1, 5, 1, Side::North)), Modifiers::NONE);
+    session.open_menu(door);
+    session.option("Start extended");
+    assert_eq!(element(&session, door).active, Some(false));
+    // Nothing raises it now.
+    assert!(session.level().is_idle(door));
+    let warning = "Connection missing: nothing activates it.";
+    assert_eq!(session.harness.query_all_by_label(warning).count(), 2);
+    session.option("Slope");
+    session.option("60°");
+    assert_eq!(element(&session, door).tilt, 60);
+    session.option("Portals allowed");
+    assert_eq!(session.level().surface(door), Surface::NoPortal);
+    session.option("Start extended");
+    assert_eq!(element(&session, door).active, Some(true));
+
+    session.key(Modifiers::NONE, Key::Escape);
+    session.connect(button, door);
+    session.click(session.on(face(1, 5, 1, Side::North)), Modifiers::NONE);
+    session.open_menu(button);
+    let before = element(&session, button).seconds;
+    session.option("−");
+    assert_ne!(element(&session, button).seconds, before);
+    session.option("Connection visibility");
+    session.option("None");
+    assert_eq!(element(&session, button).trace, Trace::Hidden);
+    session.option("Delete element");
+    assert_eq!(session.level().element(button), None);
+}
+
+#[test]
+fn the_ends_of_a_lift_are_dragged() {
+    let mut session = start(Language::English);
+    let floor = face(3, 2, 0, Side::Down);
+    session.bring("Lift", floor);
+    session.click(session.on(floor), Modifiers::NONE);
+    let ends = |session: &Session| {
+        let element = session.level().element(floor).unwrap();
+        (element.low, element.height)
+    };
+    let (low, high) = ends(&session);
+    assert_eq!(low, 0);
+    let at = |session: &Session, blocks: u8| {
+        session.at(lti_render::center(floor) + Vec3::Z * f32::from(blocks))
+    };
+    let to = if high == 1 { 2 } else { 1 };
+    session.drag(at(&session, high), at(&session, to));
+    assert_eq!(ends(&session), (0, to));
+    // The ball at the start goes past the arrow, so it starts at the top.
+    session.drag(at(&session, to), at(&session, 1));
+    session.drag(at(&session, 0), at(&session, 2));
+    assert_eq!(ends(&session), (1, 2));
+    assert!(session.level().starts_active(floor));
+    session.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(ends(&session), (0, 1));
+}
+
+#[test]
+fn a_grid_grows_with_its_arrows() {
+    let mut session = start(Language::English);
+    let wall = face(5, 3, 1, Side::East);
+    session.click(session.on(wall), Modifiers::NONE);
+    session.button("Emancipation grid");
+    let grid = |session: &Session| {
+        let element = session.level().element(wall).unwrap();
+        session.level().grid(wall, element).unwrap().len()
+    };
+    let row = grid(&session);
+    let (side, ends) = session.level().ends(wall).unwrap();
+    assert_eq!(side, Side::Up);
+    // The middle of the row, which goes from one wall to the other.
+    let middle = Vec3::new(row as f32 / 2.0, 3.5, 1.0);
+    let at = |session: &Session, blocks: i32| session.at(middle + Vec3::Z * blocks as f32);
+    session.drag(at(&session, ends[0]), at(&session, ends[0] + 1));
+    assert_eq!(grid(&session), 2 * row);
+    session.drag(at(&session, ends[1]), at(&session, ends[1] - 1));
+    assert_eq!(grid(&session), 3 * row);
+}
+
+#[test]
+fn the_diamond_takes_an_element_to_the_edges_of_its_block() {
+    let mut session = start(Language::English);
+    let [first, second] = [face(3, 2, 0, Side::Down), face(4, 2, 0, Side::Down)];
+    session.bring("Storage cube", first);
+    session.click(session.on(first), Modifiers::NONE);
+    let edge = Vec3::X * 0.31;
+    let center = lti_render::center;
+    session.drag(session.on(first), session.at(center(first) + edge));
+    assert_eq!(
+        session.level().element(first).unwrap().shift(first),
+        [40, 0, 0]
+    );
+    // It is still there, now in another block and in the middle.
+    session.drag(session.at(center(first) + edge), session.on(second));
+    assert_eq!(session.level().element(first), None);
+    assert_eq!(
+        session.level().element(second).unwrap().shift(second),
+        [0; 3]
+    );
 }

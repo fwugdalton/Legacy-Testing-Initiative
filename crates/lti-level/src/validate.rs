@@ -26,6 +26,8 @@ pub enum Problem {
     Dark,
     /// The button does nothing.
     Unconnected(Face, ElementKind),
+    /// The element starts inactive and nothing makes it active.
+    Idle(Face, ElementKind),
     /// There are more catchers than launchers. Each launcher only fills one.
     TooFewLaunchers,
     /// Several portals of this color are open from the start, but the game links
@@ -51,6 +53,7 @@ impl Problem {
             Self::MissingExit
                 | Self::Dark
                 | Self::Unconnected(..)
+                | Self::Idle(..)
                 | Self::TooFewLaunchers
                 | Self::TooManyOpenPortals(_)
                 | Self::UnpairedPortal(..)
@@ -82,6 +85,8 @@ impl Level {
             kind.is_activator() && !kind.is_target() && self.connected(*face).next().is_none()
         });
         problems.extend(idle.map(|(face, element)| Problem::Unconnected(face, element.kind)));
+        let idle = self.elements().filter(|(face, _)| self.is_idle(*face));
+        problems.extend(idle.map(|(face, element)| Problem::Idle(face, element.kind)));
         let count = |kind| self.elements().filter(|(_, e)| e.kind == kind).count();
         let catchers = count(ElementKind::BallCatcher);
         if catchers > count(ElementKind::BallLauncher) {
@@ -136,6 +141,7 @@ impl Level {
         let is_affected = |face: Face, kind: ElementKind, problem: Problem| match problem {
             Problem::Misplaced(place, _)
             | Problem::Unconnected(place, _)
+            | Problem::Idle(place, _)
             | Problem::UnpairedPortal(place, _) => place == face,
             Problem::OutOfBounds(cell) => cell == face.cell,
             Problem::Unreachable(cell) => {
@@ -144,9 +150,7 @@ impl Level {
                 space.contains(&face.cell)
             }
             Problem::TooFewLaunchers => kind == ElementKind::BallCatcher,
-            Problem::TooManyOpenPortals(color) => {
-                kind == color && self.connected(face).next().is_none()
-            }
+            Problem::TooManyOpenPortals(color) => kind == color && self.starts_active(face),
             Problem::Empty
             | Problem::MissingStart
             | Problem::MissingExit
@@ -172,7 +176,7 @@ impl Level {
         ] {
             let faces = self.elements().filter(|(_, e)| e.kind == kind);
             let faces: Vec<_> = faces.map(|(face, _)| face).collect();
-            let open = |face: &&Face| self.connected(**face).next().is_none();
+            let open = |face: &&Face| self.starts_active(**face);
             if faces.iter().filter(open).count() > 1 {
                 problems.push(Problem::TooManyOpenPortals(kind));
             }

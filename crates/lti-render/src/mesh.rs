@@ -232,6 +232,16 @@ pub fn sign(place: &Light, depth: i32, material: u32) -> [SurfaceVertex; 6] {
 /// can grab, and what is drawn if the models of the game are not available.
 #[must_use]
 pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
+    centered_box(face, element).map(|corner| corner + shift(face, element))
+}
+
+/// How far an element is from the middle of its face, in blocks.
+fn shift(face: Face, element: Element) -> Vec3 {
+    IVec3::from_array(element.shift(face)).as_vec3() / BLOCK_SIZE as f32
+}
+
+/// Space an element takes if it is in the middle of its face.
+fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
     if let ElementKind::BallLauncher | ElementKind::BallCatcher = element.kind {
         // Round, in the middle of any face.
         let depth = normal(face).abs() * 0.17;
@@ -243,12 +253,21 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         let last = element.blocks(face).last().unwrap_or(face.cell);
         let [near, far] = [face.cell, last].map(corner);
         let (mut min, mut max) = (near.min(far), near.max(far) + Vec3::ONE);
-        // Only a thin slice on its edge.
+        // Only a thin slice.
         let edge = IVec3::from_array(element.edge(face).normal()).as_vec3();
-        let rest = edge * (1.0 - 1.0 / 32.0);
-        min += rest.max(Vec3::ZERO);
-        max += rest.min(Vec3::ZERO);
+        let rest = edge.abs() * (0.5 - 1.0 / 64.0);
+        min += rest;
+        max -= rest;
         return [min, max];
+    }
+    if element.kind == ElementKind::EmancipationGrid {
+        // Only its first block.
+        let rest = IVec3::from_array(element.edge(face).normal())
+            .as_vec3()
+            .abs()
+            * 0.45;
+        let base = corner(face.cell);
+        return [base + rest, base + Vec3::ONE - rest];
     }
     if element.kind == ElementKind::ObservationRoom || element.kind.is_light() {
         // The window or the face with the hole, a little in front of the wall.
@@ -326,7 +345,7 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         return [a.min(b) - half, a.max(b) + half];
     }
     if element.kind.is_portal() {
-        let (middle, right, up) = portal_shape(face, element.facing);
+        let (middle, right, up) = portal_shape(face, element);
         let half = right.abs() + up.abs() + normal(face).abs() * 0.02;
         return [middle - half, middle + half];
     }
@@ -342,8 +361,8 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
         ElementKind::RocketTurret => Vec3::new(0.4, 0.4, 0.45),
         ElementKind::CubeDropper => Vec3::new(0.85, 0.85, 0.72),
         ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => Vec3::new(0.3, 0.3, 0.45),
-        ElementKind::EmancipationGrid => Vec3::new(1.0, 0.1, 1.0),
-        ElementKind::BallLauncher
+        ElementKind::EmancipationGrid
+        | ElementKind::BallLauncher
         | ElementKind::BallCatcher
         | ElementKind::Stairs
         | ElementKind::BluePortal
@@ -382,14 +401,14 @@ pub fn element_box(face: Face, element: Element) -> [Vec3; 2] {
     [base - half, base + half + Vec3::Z * size.z]
 }
 
-/// Middle of a portal, and how far it goes to the right and up from there.
-fn portal_shape(face: Face, facing: Facing) -> (Vec3, Vec3, Vec3) {
+/// Middle of a portal without its shift, and how far it goes to the right and up from there.
+fn portal_shape(face: Face, element: Element) -> (Vec3, Vec3, Vec3) {
     let away = -normal(face);
     let is_wall = away.z == 0.0;
     let up = if is_wall {
         Vec3::Z
     } else {
-        IVec3::from_array(facing.side().normal()).as_vec3()
+        IVec3::from_array(element.facing.side().normal()).as_vec3()
     };
     // On walls it is close to the floor, so that one can walk through it.
     let lower = if is_wall { 8.0 } else { 0.0 };
@@ -401,10 +420,10 @@ fn portal_shape(face: Face, facing: Facing) -> (Vec3, Vec3, Vec3) {
 /// Draws a portal: a bright edge around a translucent middle. It can be seen from
 /// behind too, because ceilings and near walls are not drawn.
 #[must_use]
-pub fn portal(face: Face, facing: Facing, [r, g, b]: [f32; 3]) -> Vec<ColorVertex> {
+pub fn portal(face: Face, element: Element, [r, g, b]: [f32; 3]) -> Vec<ColorVertex> {
     const PARTS: usize = 32;
-    let (middle, right, up) = portal_shape(face, facing);
-    let middle = middle - normal(face) * 0.01;
+    let (middle, right, up) = portal_shape(face, element);
+    let middle = middle + shift(face, element) - normal(face) * 0.01;
     let point = |index: usize, size: f32, opacity: f32| {
         let (sin, cos) = (std::f32::consts::TAU * index as f32 / PARTS as f32).sin_cos();
         ColorVertex {
@@ -452,11 +471,11 @@ pub fn solid_box([min, max]: [Vec3; 2], [r, g, b, opacity]: [f32; 4]) -> Vec<Col
 
 /// Draws an arrow on the floor that shows which way an element looks.
 #[must_use]
-pub fn direction(face: Face, facing: Facing, color: [f32; 4]) -> [ColorVertex; 3] {
-    let [x, y, _] = facing.side().normal();
+pub fn direction(face: Face, element: Element, color: [f32; 4]) -> [ColorVertex; 3] {
+    let [x, y, _] = element.facing.side().normal();
     let forward = Vec3::new(x as f32, y as f32, 0.0);
     let left = Vec3::new(-forward.y, forward.x, 0.0);
-    let center = corner(face.cell) + Vec3::new(0.5, 0.5, 0.01);
+    let center = corner(face.cell) + Vec3::new(0.5, 0.5, 0.01) + shift(face, element);
     [
         forward * 0.45,
         forward * 0.2 + left * 0.18,
@@ -568,7 +587,8 @@ mod tests {
             cell: Cell::new(0, 0, 0),
             side: Side::Down,
         };
-        let arrow = direction(face, Facing::North, [1.0; 4]).map(|vertex| vertex.position);
+        let element = Element::new(ElementKind::Start, Facing::North);
+        let arrow = direction(face, element, [1.0; 4]).map(|vertex| vertex.position);
         assert_eq!(front(arrow), Vec3::Z);
         assert!(arrow[0].y > arrow[1].y);
     }

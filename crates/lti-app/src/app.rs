@@ -5,11 +5,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ViewportCommand};
+use eframe::egui::containers::menu::MenuConfig;
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, ViewportCommand};
 use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
     Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER, MAX_PANE,
-    MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface,
+    MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -58,6 +59,10 @@ enum Action {
     Seconds(u8),
     /// Changes the number of the chamber.
     Number(u8),
+    /// Sets whether the selected elements are active when the level starts.
+    Active(bool),
+    /// Sets how the connections of the selected elements are shown.
+    Trace(Trace),
     /// Sets how many blocks the selected lifts go up and the panels come out, or how wide
     /// the windows are.
     Height(u8),
@@ -124,6 +129,15 @@ const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 13] = [
     (plain(Key::Delete), Action::Delete),
     (plain(Key::K), Action::Connect),
 ];
+
+/// Steepest slope of an angled panel or a ramp, in degrees.
+fn steepest(element: Element) -> u8 {
+    Element {
+        tilt: 90,
+        ..element
+    }
+    .slope()
+}
 
 /// Something that would lose unsaved changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -561,6 +575,13 @@ impl App {
             Action::Seconds(seconds) => {
                 self.change_elements(|element| Some(Element { seconds, ..element }));
             }
+            Action::Active(active) => {
+                let active = Some(active);
+                self.change_elements(|element| Some(Element { active, ..element }));
+            }
+            Action::Trace(trace) => {
+                self.change_elements(|element| Some(Element { trace, ..element }));
+            }
             Action::Number(number) => {
                 self.change_elements(|element| Some(Element { number, ..element }));
             }
@@ -937,13 +958,7 @@ impl App {
             ..
         } = element;
         let mut tilt = || {
-            // A ramp does not go further than this.
-            let most = Element {
-                tilt: 90,
-                ..element
-            }
-            .slope();
-            let options = (MIN_TILT..=most).step_by(5);
+            let options = (MIN_TILT..=steepest(element)).step_by(5);
             let name = |tilt| format!("{tilt}°");
             self.choose(ui, "panel-tilt", element.slope(), options, name)
                 .map(Action::Tilt)
@@ -996,7 +1011,14 @@ impl App {
         }
         let count = level.connected(face).count();
         ui.label(texts.with("connection-count", "count", count));
-        if kind.is_target() {
+        let has_buttons = level.buttons(face).next().is_some();
+        if level.is_idle(face) {
+            ui.colored_label(ui.visuals().warn_fg_color, texts.get("menu-idle"));
+        } else if has_buttons && level.starts_active(face) {
+            ui.label(texts.get("starts-active"));
+        } else if kind == ElementKind::Lift && level.starts_active(face) {
+            ui.label(texts.get("lift-step-down"));
+        } else if kind.is_target() {
             ui.label(texts.get(match (kind, level.buttons(face).count()) {
                 (ElementKind::Stairs, 0) => "stairs-up",
                 (ElementKind::Stairs, _) => "stairs-all",
@@ -1014,6 +1036,8 @@ impl App {
                 (ElementKind::Incinerator, _) => "incinerator-all",
                 (ElementKind::RocketTurret, 0) => "rocket-turret-on",
                 (ElementKind::RocketTurret, _) => "rocket-turret-all",
+                (ElementKind::EmancipationGrid, 0) => "grid-on",
+                (ElementKind::EmancipationGrid, _) => "grid-all",
                 (ElementKind::Countdown, 0) => "countdown-always",
                 (ElementKind::Countdown, _) => "countdown-all",
                 (_, 0) => "door-open",
@@ -1032,62 +1056,187 @@ impl App {
         chosen
     }
 
-    /// Menu of what was clicked with the other mouse button: the selected faces or an
-    /// element, which may have a choice of its own.
+    /// Menu of what was clicked with the other mouse button: the options of the element,
+    /// if there is one, and what can be done to the selected faces.
     fn context_menu(&self, response: &egui::Response) -> Option<Action> {
+        let texts = &self.texts;
         let level = self.document.level();
-        let selected = self.selected_face();
-        let element = selected.and_then(|face| level.element(face));
-        if self.viewport.selection().is_empty() {
+        let selection = self.viewport.selection();
+        if selection.is_empty() {
             return None;
         }
-        let options = element.map(Self::choices);
-        let actions: &[_] = if element.is_some() {
-            &[
-                ("action-connect", Action::Connect),
-                ("action-turn", Action::Turn),
-                ("action-delete", Action::Delete),
-            ]
-        } else {
-            &[
-                ("action-pull", Action::Pull),
-                ("action-push", Action::Push),
-                ("action-portal-surface", Action::Paint(Surface::Portal)),
-                ("action-no-portal-surface", Action::Paint(Surface::NoPortal)),
-            ]
-        };
         let mut chosen = None;
-        egui::Popup::context_menu(response).show(|ui| {
-            for (text, action, current) in options.into_iter().flatten() {
-                if ui.radio(current, self.texts.get(text)).clicked() && !current {
+        let behavior = egui::PopupCloseBehavior::CloseOnClickOutside;
+        egui::Popup::context_menu(response)
+            // Most of the options can be tried one after the other.
+            .close_behavior(behavior)
+            // This is where the submenus look for it.
+            .info(UiStackInfo::new(UiKind::Menu).with_tag_value(
+                MenuConfig::MENU_CONFIG_TAG,
+                MenuConfig::new().close_behavior(behavior),
+            ))
+            .show(|ui| {
+                let item = self.selected_face();
+                if let Some((face, element)) =
+                    item.and_then(|face| Some((face, level.element(face)?)))
+                {
+                    ui.weak(texts.get("menu-item"));
+                    chosen = self.item_menu(ui, face, element);
+                    ui.separator();
+                }
+                ui.weak(texts.get("menu-surface"));
+                let mut accepts = selection
+                    .iter()
+                    .all(|face| level.surface(*face) == Surface::Portal);
+                if ui
+                    .checkbox(&mut accepts, texts.get("menu-portals"))
+                    .clicked()
+                {
+                    chosen = Some(Action::Paint(if accepts {
+                        Surface::Portal
+                    } else {
+                        Surface::NoPortal
+                    }));
+                }
+                for (text, action) in [("action-pull", Action::Pull), ("action-push", Action::Push)]
+                {
+                    chosen = chosen.or(self.button(ui, text, action));
+                }
+                if let Some(Action::Connect | Action::Delete) = chosen {
+                    ui.close();
+                }
+            });
+        chosen
+    }
+
+    /// Part of the menu that is about an element.
+    fn item_menu(&self, ui: &mut egui::Ui, face: Face, element: Element) -> Option<Action> {
+        let texts = &self.texts;
+        let level = self.document.level();
+        let kind = element.kind;
+        let has_connections = level.connected(face).next().is_some();
+        let obeys = kind.is_target();
+        let mut chosen = None;
+        if level.is_idle(face) || (kind.is_activator() && !obeys && !has_connections) {
+            ui.colored_label(ui.visuals().warn_fg_color, texts.get("menu-idle"));
+        }
+        let mut options = |ui: &mut egui::Ui, options: Vec<(String, Action, bool)>| {
+            for (text, action, current) in options {
+                if ui.radio(current, text).clicked() && !current {
                     chosen = Some(action);
                 }
             }
-            for (text, action) in actions {
-                chosen = chosen.or(self.button(ui, text, *action));
+        };
+        if obeys || kind.is_activator() {
+            ui.menu_button(texts.get("menu-trace"), |ui| {
+                // Only doors have signs.
+                let mut ends = level.connected(face).chain([face]);
+                let has_signs = ends.any(|face| {
+                    let kind = level.element(face).map(|element| element.kind);
+                    matches!(kind, Some(ElementKind::Door | ElementKind::Exit))
+                });
+                let traces = [
+                    ("trace-lights", Trace::Lights),
+                    ("trace-sign", Trace::Sign),
+                    ("trace-hidden", Trace::Hidden),
+                ];
+                let traces = traces
+                    .into_iter()
+                    .filter(|(_, trace)| has_signs || *trace != Trace::Sign);
+                let option = |(text, trace)| {
+                    (
+                        texts.get(text),
+                        Action::Trace(trace),
+                        element.trace == trace,
+                    )
+                };
+                options(ui, traces.map(option).collect());
+            });
+        }
+        if let ElementKind::AngledPanel | ElementKind::Ramp = kind {
+            ui.menu_button(texts.get("panel-tilt"), |ui| {
+                let tilts = [90, 60, 45, 30].into_iter();
+                let tilts = tilts.filter(|tilt| *tilt <= steepest(element));
+                let option = |tilt| {
+                    let current = element.slope() == tilt;
+                    (format!("{tilt}°"), Action::Tilt(tilt), current)
+                };
+                options(ui, tilts.map(option).collect());
+            });
+        }
+        let styles = Self::choices(element).into_iter();
+        let styles = styles.map(|(text, action, current)| (texts.get(text), action, current));
+        options(ui, styles.collect());
+        if let ElementKind::PedestalButton | ElementKind::Countdown = kind {
+            chosen = chosen.or(self.timer(ui, element));
+        }
+        // A countdown always waits.
+        if obeys && kind != ElementKind::Countdown {
+            let mut active = level.starts_active(face);
+            if ui
+                .checkbox(&mut active, texts.get(messages::start(kind)))
+                .clicked()
+            {
+                chosen = Some(Action::Active(active));
             }
+        }
+        if obeys || kind.is_activator() {
+            chosen = chosen.or(self.button(ui, "action-connect", Action::Connect));
+        }
+        if kind.turns_freely() || kind.turns_on(face.side) {
+            chosen = chosen.or(self.button(ui, "action-turn", Action::Turn));
+        }
+        chosen.or(self.button(ui, "action-delete", Action::Delete))
+    }
+
+    /// Time of a button or a countdown, with arrows that change it.
+    fn timer(&self, ui: &mut egui::Ui, element: Element) -> Option<Action> {
+        let is_button = element.kind == ElementKind::PedestalButton;
+        // Forever comes after the longest one, and a countdown always ends.
+        let times = SECONDS.into_iter().filter(|seconds| *seconds > 0);
+        let times = times.chain(is_button.then_some(0));
+        let length = |seconds: u8| if seconds == 0 { u8::MAX } else { seconds };
+        let now = length(element.seconds);
+        let less = times.clone().rfind(|time| length(*time) < now);
+        let more = times.clone().find(|time| length(*time) > now);
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            ui.label(self.texts.get(if is_button {
+                "button-time"
+            } else {
+                "countdown-time"
+            }));
+            for (arrow, time) in [("−", less), ("+", more)] {
+                if ui
+                    .add_enabled(time.is_some(), egui::Button::new(arrow))
+                    .clicked()
+                {
+                    chosen = time.map(Action::Seconds);
+                }
+            }
+            ui.strong(match element.seconds {
+                0 => self.texts.get("button-forever"),
+                seconds => self.texts.with("button-seconds", "seconds", seconds),
+            });
         });
         chosen
     }
 
     /// Styles of an element, with what chooses each one and whether it is the current one.
     fn choices(element: Element) -> Vec<(&'static str, Action, bool)> {
+        const STYLES: [[ElementKind; 2]; 6] = [
+            [ElementKind::AngledPanel, ElementKind::Ramp],
+            [ElementKind::WhiteLight, ElementKind::OrangeLight],
+            [ElementKind::Cube, ElementKind::CompanionCube],
+            [ElementKind::BlueGunPedestal, ElementKind::FullGunPedestal],
+            [ElementKind::BluePortal, ElementKind::OrangePortal],
+            [ElementKind::Glass, ElementKind::Grate],
+        ];
         match element.kind {
             ElementKind::Lift => vec![
                 ("lift-glass", Action::Concrete(false), !element.concrete),
                 ("lift-concrete", Action::Concrete(true), element.concrete),
             ],
-            ElementKind::AngledPanel | ElementKind::Ramp => {
-                let kinds = [ElementKind::AngledPanel, ElementKind::Ramp].into_iter();
-                let option = |kind| {
-                    (
-                        messages::element(kind),
-                        Action::Kind(kind),
-                        element.kind == kind,
-                    )
-                };
-                kinds.map(option).collect()
-            }
             ElementKind::ObservationRoom => {
                 let option = |blocks| {
                     let current = element.height == blocks;
@@ -1095,14 +1244,18 @@ impl App {
                 };
                 (0..=MAX_WINDOW).map(option).collect()
             }
-            kind if kind.is_light() => {
-                let option = |text, other| (text, Action::Kind(other), kind == other);
-                vec![
-                    option("light-white", ElementKind::WhiteLight),
-                    option("light-orange", ElementKind::OrangeLight),
-                ]
+            kind => {
+                let styles = STYLES.into_iter().find(|styles| styles.contains(&kind));
+                let option = |other| {
+                    let text = match other {
+                        ElementKind::WhiteLight => "light-white",
+                        ElementKind::OrangeLight => "light-orange",
+                        _ => messages::element(other),
+                    };
+                    (text, Action::Kind(other), kind == other)
+                };
+                styles.into_iter().flatten().map(option).collect()
             }
-            _ => Vec::new(),
         }
     }
 
@@ -1141,6 +1294,7 @@ impl App {
                 Problem::OutOfBounds(cell)
                 | Problem::Misplaced(Face { cell, .. }, _)
                 | Problem::Unconnected(Face { cell, .. }, _)
+                | Problem::Idle(Face { cell, .. }, _)
                 | Problem::UnpairedPortal(Face { cell, .. }, _)
                 | Problem::Unreachable(cell) => {
                     if ui.link(text).clicked() {
@@ -1172,6 +1326,8 @@ impl App {
             "control-carry",
             "control-turn",
             "control-arrows",
+            "control-ends",
+            "control-spot",
             "control-connect",
             "control-keys",
             "control-copy",

@@ -17,6 +17,7 @@ pub fn problem(texts: &Texts, problem: Problem) -> String {
         Problem::Misplaced(_, kind) => fit(kind),
         Problem::Unconnected(_, ElementKind::BallCatcher) => "problem-unconnected-catcher",
         Problem::Unconnected(..) => "problem-unconnected",
+        Problem::Idle(..) => "problem-idle",
         Problem::TooFewLaunchers => "problem-too-few-launchers",
         Problem::TooManyOpenPortals(_) => "problem-too-many-open-portals",
         Problem::UnpairedPortal(..) => "problem-unpaired-portal",
@@ -60,6 +61,21 @@ pub const fn element(kind: ElementKind) -> &'static str {
         ElementKind::Countdown => "element-countdown",
         ElementKind::ObservationRoom => "element-observation-room",
         ElementKind::WhiteLight | ElementKind::OrangeLight => "element-light-hole",
+    }
+}
+
+/// Message that asks whether an element is active when the level starts.
+pub const fn start(kind: ElementKind) -> &'static str {
+    match kind {
+        ElementKind::Door
+        | ElementKind::Exit
+        | ElementKind::Incinerator
+        | ElementKind::BluePortal
+        | ElementKind::OrangePortal => "start-open",
+        ElementKind::Stairs | ElementKind::Lift | ElementKind::Panel | ElementKind::AngledPanel => {
+            "start-out"
+        }
+        _ => "start-on",
     }
 }
 

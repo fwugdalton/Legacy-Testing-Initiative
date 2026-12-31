@@ -69,6 +69,13 @@ const ARROW_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 170, 60);
 /// How close to a line the mouse must be to grab it, in points.
 const ARROW_REACH: f32 = 9.0;
 
+/// How close to a point of an element the mouse must be to grab it, in points.
+const END_REACH: f32 = 12.0;
+
+/// Color of the ends of an element that can be dragged: light blue, as in the editor of
+/// Portal 2.
+const END_COLOR: egui::Color32 = egui::Color32::from_rgb(110, 200, 255);
+
 /// Radius of the handles in the corners of a volume, in points.
 const HANDLE_RADIUS: f32 = 6.0;
 
@@ -133,9 +140,22 @@ enum Gesture {
     /// Taking the element of a face to another place, or a copy of it.
     Carry {
         from: Face,
-        /// Where the mouse is, and whether it takes a copy.
-        target: Option<(Face, bool)>,
+        /// Whether it was grabbed by its [`Viewport::spot`], which also chooses the place in
+        /// the block.
+        by_spot: bool,
+        /// Where the mouse is, what the element becomes there and whether it takes a copy.
+        target: Option<(Face, Element, bool)>,
         /// The level as it would be if the drag ended now, if the element fits.
+        preview: Option<Level>,
+    },
+    /// Taking one of the [`Level::ends`] of the element of a face to another place.
+    Stretch {
+        face: Face,
+        end: usize,
+        /// Where the end was, in blocks.
+        from: i32,
+        pull: Pull,
+        /// The level as it would be if the drag ended now.
         preview: Option<Level>,
     },
     /// Turning the element of a face with its ring.
@@ -150,14 +170,23 @@ enum Gesture {
     Orbit,
 }
 
-/// A selection being pushed or pulled. The document only changes at the end.
-struct Movement {
+/// Face of an element, the direction its ends move along, and each of them in the level and
+/// in blocks.
+type Ends = (Face, Vec3, Vec<(Vec3, i32)>);
+
+/// A drag along a line of the level.
+struct Pull {
     /// The point that was grabbed, and the direction it moves along.
     origin: Vec3,
     axis: Vec3,
     /// Where the drag started, on the screen and along the axis.
     press: Pos2,
     start: Option<f32>,
+}
+
+/// A selection being pushed or pulled. The document only changes at the end.
+struct Movement {
+    pull: Pull,
     /// Selection before the drag.
     faces: BTreeSet<Face>,
     /// Border of the selection before the drag.
@@ -313,8 +342,9 @@ impl Viewport {
         let mut faces = self.problems.clone();
         if let Some(Gesture::Carry {
             from,
-            target: Some((to, copy)),
+            target: Some((to, _, copy)),
             preview,
+            ..
         }) = &self.gesture
         {
             if preview.is_none() {
@@ -404,7 +434,7 @@ impl Viewport {
                 self.select([from].into());
                 self.upload(level);
             }
-            Some(Gesture::Turn { .. }) => self.upload(level),
+            Some(Gesture::Turn { .. } | Gesture::Stretch { .. }) => self.upload(level),
             Some(_) => {}
             None => {
                 self.select([].into());
@@ -553,12 +583,18 @@ impl Viewport {
                         return document.edit(|current| *current = level);
                     }
                 }
-                Some(Gesture::Turn {
-                    preview: Some(level),
-                    ..
-                }) => return document.edit(|current| *current = level),
+                Some(
+                    Gesture::Turn {
+                        preview: Some(level),
+                        ..
+                    }
+                    | Gesture::Stretch {
+                        preview: Some(level),
+                        ..
+                    },
+                ) => return document.edit(|current| *current = level),
                 Some(Gesture::Carry {
-                    target: Some((to, _)),
+                    target: Some((to, ..)),
                     preview: Some(level),
                     ..
                 }) => {
@@ -640,6 +676,32 @@ impl Viewport {
         if let Some(fixed) = self.handle(rect, press) {
             return Gesture::Resize(fixed);
         }
+        if let Some((face, axis, ends)) = self.ends(level) {
+            let is_near = |point: Vec3| {
+                let point = self.project(rect, point);
+                point.is_some_and(|point| point.distance(press) < END_REACH)
+            };
+            if let Some(end) = ends.iter().position(|(point, _)| is_near(*point)) {
+                let (origin, from) = ends[end];
+                return Gesture::Stretch {
+                    face,
+                    end,
+                    from,
+                    pull: self.pull(rect, press, origin, axis),
+                    preview: None,
+                };
+            }
+        }
+        if let Some((from, spot)) = self.spot(rect, level)
+            && spot.distance(press) < END_REACH
+        {
+            return Gesture::Carry {
+                from,
+                by_spot: true,
+                target: None,
+                preview: None,
+            };
+        }
         // With the space bar down, any place will do.
         let grabbed = if space {
             self.axis().map(|axis| {
@@ -650,16 +712,8 @@ impl Viewport {
             self.border(rect, press, level)
         };
         if let Some((origin, axis)) = grabbed {
-            // An axis that points at the camera cannot be followed.
-            let start = self
-                .direction(rect, origin, axis)
-                .filter(|direction| direction.length() > MIN_AXIS_LENGTH)
-                .and_then(|_| self.ray(rect, press).position_on_axis(origin, axis));
             return Gesture::Move(Movement {
-                origin,
-                axis,
-                press,
-                start,
+                pull: self.pull(rect, press, origin, axis),
                 faces: self.selection.clone(),
                 outline: lti_render::outline(&self.selection),
                 steps: 0,
@@ -669,6 +723,7 @@ impl Viewport {
         match self.pick(rect, press, level) {
             Some(from) if !keys.shift && level.element(from).is_some() => Gesture::Carry {
                 from,
+                by_spot: false,
                 target: None,
                 preview: None,
             },
@@ -681,6 +736,21 @@ impl Viewport {
                 },
             },
             None => Gesture::Orbit,
+        }
+    }
+
+    /// Starts a drag along a line.
+    fn pull(&self, rect: egui::Rect, press: Pos2, origin: Vec3, axis: Vec3) -> Pull {
+        // An axis that points at the camera cannot be followed.
+        let start = self
+            .direction(rect, origin, axis)
+            .filter(|direction| direction.length() > MIN_AXIS_LENGTH)
+            .and_then(|_| self.ray(rect, press).position_on_axis(origin, axis));
+        Pull {
+            origin,
+            axis,
+            press,
+            start,
         }
     }
 
@@ -721,8 +791,27 @@ impl Viewport {
                     self.upload(&level);
                 }
             }
+            Some(Gesture::Stretch {
+                face,
+                end,
+                from,
+                pull,
+                preview,
+            }) => {
+                let to = pull.blocks(&ray, pos).map(|blocks| *from + blocks);
+                let element = to.and_then(|to| level.stretched(*face, *end, to));
+                let shown = preview.as_ref().unwrap_or(level);
+                if element.is_some() && element != shown.element(*face) {
+                    let mut level = level.clone();
+                    level.set_element(*face, element);
+                    *preview = Some(level.clone());
+                    // The lines of lights can wait for the end of the drag.
+                    self.upload_surfaces(&level);
+                }
+            }
             Some(Gesture::Carry {
                 from,
+                by_spot,
                 target,
                 preview,
             }) => {
@@ -738,25 +827,33 @@ impl Viewport {
                 };
                 let next = under.map(|face| {
                     let copy = keys.command && !element.kind.is_unique();
-                    (level.landing(face, element.kind), copy)
+                    let to = level.landing(face, element.kind);
+                    let point = ray.point_on_plane(to).filter(|_| *by_spot);
+                    let there = point.and_then(|point| {
+                        let distance = |place: &Element| spot_of(to, *place).distance(point);
+                        let places = level.places(to, element).into_iter();
+                        places.min_by(|a, b| distance(a).total_cmp(&distance(b)))
+                    });
+                    (to, there.unwrap_or(element), copy)
                 });
                 if *target == next {
                     return;
                 }
                 *target = next;
-                *preview = next.and_then(|(to, copy)| {
+                *preview = next.and_then(|(to, element, copy)| {
                     let mut level = level.clone();
                     let fits = if copy {
                         level.place(to, element)
                     } else {
+                        level.set_element(from, Some(element));
                         level.move_element(from, to)
                     };
                     fits.then_some(level)
                 });
                 let fits = preview.is_some();
                 let shown = preview.as_ref().unwrap_or(level).clone();
-                self.landing = next.filter(|_| !fits).map(|(face, _)| (face, false));
-                let selected = next.filter(|_| fits).map_or(from, |(face, _)| face);
+                self.landing = next.filter(|_| !fits).map(|(face, ..)| (face, false));
+                let selected = next.filter(|_| fits).map_or(from, |(face, ..)| face);
                 self.select([selected].into());
                 // Nothing else changes, and looking for the lines is slow.
                 self.upload_surfaces(&shown);
@@ -799,7 +896,7 @@ impl Viewport {
         level
             .elements()
             .filter_map(|(face, element)| {
-                let corners = lti_render::element_box(face, turned(level, face, element));
+                let corners = lti_render::element_box(face, level.settled(face, element));
                 Some((ray.distance_to_box(corners)?, face))
             })
             .chain(lti_render::pick(&self.faces, &ray))
@@ -887,6 +984,47 @@ impl Viewport {
         near.next().map(|(_, fixed)| fixed)
     }
 
+    /// The selected element, if there is nothing else in the selection and its ring or its
+    /// arrows are not in the way.
+    fn lone_element(&self, level: &Level) -> Option<(Face, Element)> {
+        let face = *self.selection.first()?;
+        let is_alone = self.selection.len() == 1 && self.turning.is_none();
+        let element = level.element(face).filter(|_| is_alone)?;
+        Some((face, level.settled(face, element)))
+    }
+
+    /// The ends of the selected element that can be dragged.
+    fn ends(&self, level: &Level) -> Option<Ends> {
+        let (face, element) = self.lone_element(level)?;
+        let (axis, ends) = level.ends(face)?;
+        let along = IVec3::from_array(axis.normal());
+        let origin = if element.kind == ElementKind::EmancipationGrid {
+            // The middle of its first row, half a block before the first end.
+            let place = |cell: Cell| IVec3::new(cell.x, cell.y, cell.z);
+            let cells = level.grid(face, element)?.into_iter().map(place);
+            let row = cells.filter(|cell| (*cell - place(face.cell)).dot(along) == 0);
+            let (sum, count) = row.fold((IVec3::ZERO, 0), |(sum, n), cell| (sum + cell, n + 1));
+            let shift = IVec3::from_array(element.shift(face)).as_vec3();
+            sum.as_vec3() / count as f32 + Vec3::splat(0.5) + shift / lti_level::BLOCK_SIZE as f32
+                - along.as_vec3() / 2.0
+        } else {
+            lti_render::center(face)
+        };
+        let axis = along.as_vec3();
+        let ends = ends.into_iter();
+        let ends = ends.map(|end| (origin + axis * end as f32, end));
+        Some((face, axis, ends.collect()))
+    }
+
+    /// The face of the selected element and the point in the window that takes it to other
+    /// places in its block, if there are any.
+    fn spot(&self, rect: egui::Rect, level: &Level) -> Option<(Face, Pos2)> {
+        let (face, element) = self.lone_element(level)?;
+        let has_places = !level.places(face, element).is_empty();
+        let point = self.project(rect, spot_of(face, element))?;
+        has_places.then_some((face, point))
+    }
+
     /// The ring that turns the selected element, if a double click asked for it: its
     /// face, the element and points of the ring in the window. The first one is where
     /// the element looks.
@@ -969,6 +1107,10 @@ impl Viewport {
                     preview: Some(level),
                     ..
                 }
+                | Gesture::Stretch {
+                    preview: Some(level),
+                    ..
+                }
                 | Gesture::Carry {
                     preview: Some(level),
                     ..
@@ -991,7 +1133,7 @@ impl Viewport {
             ] {
                 for face in faces {
                     if let Some(element) = level.element(*face) {
-                        let corners = lti_render::element_box(*face, turned(level, *face, element));
+                        let corners = lti_render::element_box(*face, level.settled(*face, element));
                         overlay.extend(lti_render::solid_box(corners, color));
                     }
                 }
@@ -999,7 +1141,7 @@ impl Viewport {
             // What can be connected to the chosen element.
             for (face, element) in level.elements() {
                 if (self.connecting).is_some_and(|from| level.connection(from, face).is_some()) {
-                    let corners = lti_render::element_box(face, turned(level, face, element));
+                    let corners = lti_render::element_box(face, level.settled(face, element));
                     overlay.extend(lti_render::solid_box(corners, FIT_COLORS[0]));
                 }
             }
@@ -1010,9 +1152,10 @@ impl Viewport {
             screen.draw(&painter, rect, &self.shown, &overlay);
         }
         // Elements in rooms with nothing but portals between them have no line of
-        // lights, not even in the game.
+        // lights, not even in the game, and others hide it.
         for Connection { from, to } in level.connections() {
-            if !self.lights.contains_key(&Connection { from, to })
+            let line = self.lights.get(&Connection { from, to });
+            if line.is_none_or(|line| line.lights.is_empty())
                 && let Some(start) = self.project(rect, lti_render::center(from))
                 && let Some(end) = self.project(rect, lti_render::center(to))
             {
@@ -1058,7 +1201,120 @@ impl Viewport {
                 painter.arrow(from, to - from, Stroke::new(width, color));
             }
         }
+        self.paint_ends(ui, &painter, rect, level);
+        self.paint_spots(ui, &painter, rect, level);
         self.paint_borders(ui, &painter, rect, document.level());
+    }
+
+    /// Draws the ends of the selected element that can be dragged. What moves has a ball
+    /// where it starts and an arrow where it goes, and a grid has two arrows.
+    fn paint_ends(&self, ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect, level: &Level) {
+        let Some((face, axis, ends)) = self.ends(level) else {
+            return;
+        };
+        let Some(element) = level.element(face) else {
+            return;
+        };
+        let is_grid = element.kind == ElementKind::EmancipationGrid;
+        let points = ends.iter().map(|(point, _)| self.project(rect, *point));
+        let Some(points) = points.collect::<Option<Vec<Pos2>>>() else {
+            return;
+        };
+        let white = Stroke::new(3.0, egui::Color32::WHITE);
+        if is_grid {
+            // Down to its floor if there is nothing to drag there.
+            let last = ends[0].0 - axis * ends[0].1 as f32;
+            let last = points.get(1).copied().or_else(|| self.project(rect, last));
+            painter.extend(last.map(|last| egui::Shape::line_segment([points[0], last], white)));
+        } else {
+            painter.line_segment([points[0], points[1]], white);
+            // The other end of the way of what is drawn.
+            let low = Element {
+                height: element.low,
+                ..element
+            };
+            let edges = lti_render::box_edges(lti_render::element_box(face, low));
+            for [a, b] in edges {
+                if let Some(line) = self.project(rect, a).zip(self.project(rect, b)) {
+                    let stroke = Stroke::new(1.5, END_COLOR);
+                    painter.extend(egui::Shape::dashed_line(
+                        &[line.0, line.1],
+                        stroke,
+                        6.0,
+                        5.0,
+                    ));
+                }
+            }
+        }
+        let mouse = ui.input(|input| input.pointer.hover_pos());
+        for (index, ((origin, _), point)) in ends.iter().zip(&points).enumerate() {
+            let grabbed = match &self.gesture {
+                Some(Gesture::Stretch { end, .. }) => *end == index,
+                Some(_) => false,
+                None => mouse.is_some_and(|pos| pos.distance(*point) < END_REACH),
+            };
+            // Out of the element.
+            let is_first = if is_grid {
+                index == 0
+            } else {
+                ends[index].1 > ends[1 - index].1
+            };
+            let out = if is_first { axis } else { -axis };
+            let direction = self.direction(rect, *origin, out).unwrap_or_default();
+            if grabbed {
+                ui.set_cursor_icon(resize_cursor(direction));
+            }
+            let size = if grabbed { 12.0 } else { 9.0 };
+            let edge = Stroke::new(1.5, egui::Color32::BLACK);
+            if !is_grid && index == 0 {
+                painter.circle(*point, size * 0.8, END_COLOR, edge);
+                continue;
+            }
+            // An axis that points at the camera has no direction on the screen.
+            let ahead = if direction.length() > 1.0 {
+                direction.normalized() * size
+            } else {
+                egui::vec2(0.0, -size)
+            };
+            let corners = [
+                ahead,
+                ahead.rot90() - ahead * 0.5,
+                -ahead.rot90() - ahead * 0.5,
+            ];
+            let corners = corners.map(|corner| *point + corner).to_vec();
+            painter.add(egui::Shape::convex_polygon(corners, END_COLOR, edge));
+        }
+    }
+
+    /// Draws the point that takes the selected element to other places in its block, and
+    /// the points of those places while it is being dragged.
+    fn paint_spots(&self, ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect, level: &Level) {
+        let diamond = |at: Pos2, size: f32, color: egui::Color32| {
+            let corners = [(0.0, -size), (size, 0.0), (0.0, size), (-size, 0.0)];
+            let corners = corners.map(|(x, y)| at + egui::vec2(x, y)).to_vec();
+            let edge = Stroke::new(1.5, egui::Color32::BLACK);
+            painter.add(egui::Shape::convex_polygon(corners, color, edge));
+        };
+        let grabbed = matches!(self.gesture, Some(Gesture::Carry { by_spot: true, .. }));
+        if self.gesture.is_some() && !grabbed {
+            return;
+        }
+        if grabbed && let Some((face, element)) = self.lone_element(level) {
+            for place in level.places(face, element) {
+                if let Some(at) = self.project(rect, spot_of(face, place)) {
+                    diamond(at, 5.0, egui::Color32::WHITE);
+                }
+            }
+        }
+        if let Some((_, at)) = self.spot(rect, level) {
+            let mouse = ui.input(|input| input.pointer.hover_pos());
+            let hovered = mouse.is_some_and(|pos| pos.distance(at) < END_REACH);
+            if grabbed || hovered {
+                ui.set_cursor_icon(egui::CursorIcon::Move);
+            }
+            let size = if grabbed || hovered { 10.0 } else { 8.0 };
+            diamond(at, size, egui::Color32::from_gray(170));
+        }
     }
 
     /// Draws the lines one can drag: the border of the selection, and the box of a volume
@@ -1097,7 +1353,7 @@ impl Viewport {
             }
         }
         let grabbed = match &self.gesture {
-            Some(Gesture::Move(movement)) => Some((movement.origin, movement.axis)),
+            Some(Gesture::Move(movement)) => Some((movement.pull.origin, movement.pull.axis)),
             Some(_) => None,
             None => mouse
                 .filter(|pos| rect.contains(*pos))
@@ -1115,20 +1371,27 @@ impl Viewport {
     }
 }
 
-impl Movement {
-    /// Updates the preview. Returns whether it changed.
-    fn follow(&mut self, ray: &Ray, pos: Pos2, level: &Level) -> bool {
+impl Pull {
+    /// Whole blocks from where the drag started, or `None` while the mouse is at a useless
+    /// angle.
+    fn blocks(&self, ray: &Ray, pos: Pos2) -> Option<i32> {
         let blocks = match self.start {
-            Some(start) => match ray.position_on_axis(self.origin, self.axis) {
-                Some(now) => now - start,
-                // Keeps the last position while the mouse is at a useless angle.
-                None => return false,
-            },
+            Some(start) => ray.position_on_axis(self.origin, self.axis)? - start,
             // Moving the mouse down pulls the face towards the viewer.
             None => (self.press.y - pos.y) / POINTS_PER_BLOCK,
         };
         let limit = 2 * MAX_COORDINATE;
-        let steps = (blocks.round() as i32).clamp(-limit, limit);
+        Some((blocks.round() as i32).clamp(-limit, limit))
+    }
+}
+
+impl Movement {
+    /// Updates the preview. Returns whether it changed.
+    fn follow(&mut self, ray: &Ray, pos: Pos2, level: &Level) -> bool {
+        // Keeps the last position at a useless angle.
+        let Some(steps) = self.pull.blocks(ray, pos) else {
+            return false;
+        };
         if steps == self.steps {
             return false;
         }
@@ -1183,16 +1446,10 @@ const fn turns(face: Face, element: Element) -> bool {
     element.kind.turns_freely() || element.kind.turns_on(face.side)
 }
 
-/// The element, looking the way it does in the game. A door always closes its
-/// corridor.
-fn turned(level: &Level, face: Face, element: Element) -> Element {
-    match element.kind {
-        ElementKind::Door => Element {
-            facing: level.door_facing(face.cell, element.facing),
-            ..element
-        },
-        _ => element,
-    }
+/// Point of the level that stands for the place of an element in its block.
+fn spot_of(face: Face, element: Element) -> Vec3 {
+    let [x, y, z] = element.spot(face).map(|part| part as f32);
+    lti_render::center(face) + Vec3::new(x, y, z) / lti_level::BLOCK_SIZE as f32
 }
 
 /// Draws what has no model: the player, the portals, the field of the emancipation
@@ -1233,9 +1490,12 @@ fn markers(level: &Level, has_models: bool, faulty: &BTreeSet<Face>) -> Vec<Colo
 fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     if element.kind == ElementKind::EmancipationGrid {
-        for cell in level.grid(face, element.facing).unwrap_or_default() {
+        let [r, g, b, opacity] = GRID_COLOR;
+        // Weaker if it is off when the level starts.
+        let share = if level.starts_active(face) { 1.0 } else { 0.3 };
+        for cell in level.grid(face, element).unwrap_or_default() {
             let corners = lti_render::element_box(Face { cell, ..face }, element);
-            vertices.extend(lti_render::solid_box(corners, GRID_COLOR));
+            vertices.extend(lti_render::solid_box(corners, [r, g, b, opacity * share]));
         }
         return vertices;
     }
@@ -1244,7 +1504,7 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
     }
     if element.kind.is_portal() {
         let color = PORTAL_COLORS[usize::from(element.kind == ElementKind::OrangePortal)];
-        vertices.extend(lti_render::portal(face, element.facing, color));
+        vertices.extend(lti_render::portal(face, element, color));
         return vertices;
     }
     if element.kind == ElementKind::Platform {
@@ -1309,10 +1569,10 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
     } else {
         ELEMENT_COLOR
     };
-    let corners = lti_render::element_box(face, turned(level, face, element));
+    let corners = lti_render::element_box(face, level.settled(face, element));
     vertices.extend(lti_render::solid_box(corners, color));
     if is_player {
-        vertices.extend(lti_render::direction(face, element.facing, color));
+        vertices.extend(lti_render::direction(face, element, color));
     }
     vertices
 }

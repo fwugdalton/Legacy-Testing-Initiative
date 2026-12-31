@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::ElementKind;
+use crate::element::{ElementKind, Trace};
 use crate::level::{Face, Level};
 
 /// Largest number of buttons one door can wait for: what the entity that watches
@@ -48,6 +48,7 @@ impl ElementKind {
                 | Self::Incinerator
                 | Self::RocketTurret
                 | Self::Countdown
+                | Self::EmancipationGrid
         ) || self.is_portal()
     }
 }
@@ -84,6 +85,37 @@ impl Level {
     pub fn buttons(&self, face: Face) -> impl Iterator<Item = Face> + '_ {
         self.connections()
             .filter_map(move |Connection { from, to }| (to == face).then_some(from))
+    }
+
+    /// Tells whether a target is active when the level starts. Without a choice, the ones
+    /// with buttons wait for them and the others are active, except for lifts, which wait
+    /// for somebody to step on them, and emancipation grids, which are always active.
+    #[must_use]
+    pub fn starts_active(&self, face: Face) -> bool {
+        let Some(element) = self.element(face) else {
+            return false;
+        };
+        element.active.unwrap_or_else(|| match element.kind {
+            ElementKind::EmancipationGrid => true,
+            ElementKind::Lift => false,
+            _ => self.buttons(face).next().is_none(),
+        })
+    }
+
+    /// Tells whether nothing ever makes a target active.
+    #[must_use]
+    pub fn is_idle(&self, face: Face) -> bool {
+        let obeys = |kind: ElementKind| kind.is_target() && kind != ElementKind::Lift;
+        self.element(face).is_some_and(|e| obeys(e.kind))
+            && !self.starts_active(face)
+            && self.buttons(face).next().is_none()
+    }
+
+    /// How the game shows a connection: the least of what its two elements ask for.
+    #[must_use]
+    pub fn trace(&self, Connection { from, to }: Connection) -> Trace {
+        let ends = [from, to].into_iter().filter_map(|face| self.element(face));
+        ends.map(|element| element.trace).max().unwrap_or_default()
     }
 
     /// Elements connected to the one on this face, whichever gives the orders.
@@ -127,6 +159,35 @@ mod tests {
         // The ones already there can still be removed.
         assert!(level.toggle_connection(floor(0, 0), floor(5, 5)));
         assert_eq!(level.connected(floor(5, 5)).count(), 15);
+    }
+
+    #[test]
+    fn targets_without_buttons_can_be_idle() {
+        let mut level = Level::room("test", [6, 6, 3]);
+        let [button, target] = [1, 3].map(|x| Face {
+            cell: Cell::new(x, 1, 0),
+            side: Side::Down,
+        });
+        let element = Element::new(ElementKind::FloorButton, Facing::East);
+        level.set_element(button, Some(element));
+        for (kind, alone, connected) in [
+            (ElementKind::Panel, true, false),
+            (ElementKind::EmancipationGrid, true, true),
+            (ElementKind::Lift, false, false),
+        ] {
+            let mut element = Element::new(kind, Facing::East);
+            level.set_element(target, Some(element));
+            assert_eq!(level.starts_active(target), alone);
+            assert!(!level.is_idle(target));
+            assert!(level.toggle_connection(button, target));
+            assert_eq!(level.starts_active(target), connected);
+            assert!(level.toggle_connection(button, target));
+            element.active = Some(false);
+            level.set_element(target, Some(element));
+            assert!(!level.starts_active(target));
+            // A lift goes up when somebody steps on it.
+            assert_eq!(level.is_idle(target), kind != ElementKind::Lift);
+        }
     }
 
     #[test]

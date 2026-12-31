@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::{Element, ElementKind, StartingGun, one, usual_tilt};
+use crate::element::{Element, ElementKind, StartingGun, Trace, one, usual_tilt};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
@@ -20,8 +20,9 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 ///
 /// Version 1 had a `player_start` instead of elements, and version 2 had no
 /// connections: every button opened every door. Version 4 added elements that
-/// older builds do not know.
-pub const FORMAT_VERSION: u32 = 4;
+/// older builds do not know. Up to that one, glass and grates were always at an edge, and
+/// emancipation grids always went up to the ceiling.
+pub const FORMAT_VERSION: u32 = 5;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -104,6 +105,14 @@ struct PlacedElement {
     number: u8,
     #[serde(default = "usual_tilt", skip_serializing_if = "is_usual_tilt")]
     tilt: u8,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    low: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aside: Option<Facing>,
+    #[serde(default, skip_serializing_if = "is_usual_trace")]
+    trace: Trace,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -127,6 +136,15 @@ const fn is_zero(value: &u8) -> bool {
 )]
 const fn is_usual_tilt(tilt: &u8) -> bool {
     *tilt == usual_tilt()
+}
+
+/// Tells whether how the connections are shown does not need to be written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+fn is_usual_trace(trace: &Trace) -> bool {
+    *trace == Trace::default()
 }
 
 /// Tells whether an angle does not need to be written.
@@ -198,6 +216,10 @@ impl Level {
                     angle: element.angle,
                     number: element.number,
                     tilt: element.tilt,
+                    low: element.low,
+                    active: element.active,
+                    aside: element.aside,
+                    trace: element.trace,
                     logic: None,
                 })
                 .collect(),
@@ -256,10 +278,14 @@ impl Level {
             angle,
             number,
             tilt,
+            low,
+            active,
+            aside,
+            trace,
             ..
         } in project.elements
         {
-            let element = Element {
+            let mut element = Element {
                 kind,
                 facing,
                 seconds,
@@ -268,7 +294,19 @@ impl Level {
                 angle,
                 number,
                 tilt,
+                low,
+                active,
+                aside,
+                trace,
             };
+            if header.version < 5 && kind.is_thin() {
+                // What these were before there was a choice.
+                let Element { height, aside, .. } = Element::new(kind, facing);
+                element.aside = aside;
+                if !kind.is_pane() {
+                    element.height = height;
+                }
+            }
             level.set_element(Face { cell, side }, Some(element));
         }
         for connection in project.connections {
@@ -350,6 +388,10 @@ mod tests {
             angle: 45,
             number: 7,
             tilt: 30,
+            low: 2,
+            active: Some(false),
+            aside: Some(Facing::North),
+            trace: Trace::Sign,
             ..Element::new(ElementKind::PedestalButton, Facing::East)
         };
         level.set_element(button, Some(element));
@@ -380,6 +422,28 @@ mod tests {
         let level = Level::from_json(old).unwrap();
         let kinds: Vec<_> = level.elements().map(|(_, element)| element.kind).collect();
         assert_eq!(kinds, [ElementKind::Cube]);
+    }
+
+    #[test]
+    fn thin_elements_of_version_4_stay_as_they_were() {
+        let text = |version: u32| {
+            format!(
+                r#"{{
+                    "format": "legacy-testing-initiative", "version": {version}, "name": "test",
+                    "open_cells": ["0 0 0", "1 0 0"], "surfaces": [], "elements": [
+                        {{ "kind": "glass", "cell": "0 0 0", "side": "down", "facing": "north", "height": 2 }},
+                        {{ "kind": "emancipation_grid", "cell": "1 0 0", "side": "down", "facing": "east" }}
+                    ]
+                }}"#
+            )
+        };
+        let look = |version| {
+            let level = Level::from_json(&text(version)).unwrap();
+            let elements = level.elements().map(|(_, e)| (e.height, e.aside.is_some()));
+            elements.collect::<Vec<_>>()
+        };
+        assert_eq!(look(4), [(2, true), (0, false)]);
+        assert_eq!(look(5), [(2, false), (1, false)]);
     }
 
     #[test]

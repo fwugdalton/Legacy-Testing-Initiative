@@ -1316,7 +1316,8 @@ impl Builder<'_> {
         self.dig_way([224, -96, 192], [416, 96, 368]);
         self.door(16, [self.wall, Surface::Portal]);
         self.elevator(128);
-        self.hidden_lamps([32, 120]);
+        // They stop just before the shaft, so its opening keeps a whole edge.
+        self.hidden_lamps([32, 188]);
 
         let grid = 64;
         self.cleanser(grid, &[[0, 0]]);

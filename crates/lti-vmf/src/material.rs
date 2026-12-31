@@ -21,6 +21,9 @@ pub const BLOCK_LIGHT: &str = "TOOLS/TOOLSBLOCKLIGHT";
 /// Lamp at the bottom of pits. The tools make it shine.
 pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
 
+/// Cold light hidden in the edges of a ceiling. The tools make it light what is around.
+pub const CEILING_LAMP: &str = "LIGHTS/LIGHT_RECESSEDCOOL002";
+
 /// Frame around a pit, 16 units high.
 pub const PIT_FRAME: &str = "METAL/METALWALL061F";
 

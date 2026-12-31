@@ -19,6 +19,17 @@ pub enum Surface {
     NoPortal,
 }
 
+/// How large the squares of a metal wall are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Squares {
+    /// Four in a block, along each of its edges.
+    Small,
+    /// Two in a block.
+    Medium,
+    /// One in a block.
+    Large,
+}
+
 /// A visible face, identified from the open side.
 ///
 /// `side` points from the open cell to the solid block that holds the face.
@@ -122,6 +133,40 @@ impl Level {
     #[must_use]
     pub fn surface(&self, face: Face) -> Surface {
         self.surfaces.get(&face).copied().unwrap_or_default()
+    }
+
+    /// Size of the squares in a quarter of a face, if it is of metal. `half` is the quarter,
+    /// counted in halves of a block along each axis.
+    ///
+    /// It looks random, but depends only on the place along the wall. That way a wall
+    /// keeps its look when it is pushed, and the game shows what the editor does. What
+    /// is around an element is always small, which fits the edges of any opening.
+    #[must_use]
+    pub fn squares(&self, face: Face, half: Cell) -> Squares {
+        if self.element(face).is_some() || self.is_opening(face) {
+            return Squares::Small;
+        }
+        let across = face.side.normal().map(|part| part == 0);
+        // Mixes the coordinates along the wall. The numbers are large and odd, and have no
+        // other meaning.
+        let mixed = |cell: Cell| {
+            let place = [cell.x, cell.y, cell.z].into_iter().zip(across);
+            let start = face.side as u32 + 1;
+            let mix = |hash: u32, part: i32| {
+                let hash = (hash ^ part as u32).wrapping_mul(0x9E37_79B1);
+                hash ^ (hash >> 15)
+            };
+            place.fold(start, |hash, (part, along)| {
+                mix(hash, if along { part } else { 0 })
+            })
+        };
+        if mixed(face.cell) % 5 < 2 {
+            Squares::Large
+        } else if mixed(half) % 4 == 0 {
+            Squares::Small
+        } else {
+            Squares::Medium
+        }
     }
 
     /// Changes the surface of a face.
@@ -256,5 +301,33 @@ mod tests {
         let mut level = Level::room("test", [1, 1, 1]);
         level.close_cell(Cell::new(0, 0, 0));
         assert_eq!(level.faces().count(), 0);
+    }
+
+    #[test]
+    fn metal_has_squares_of_every_size() {
+        let mut level = Level::room("test", [8, 8, 4]);
+        let halves = |cell: Cell| {
+            [(0, 0), (0, 1), (1, 0), (1, 1)]
+                .map(|(y, z)| Cell::new(cell.x * 2, cell.y * 2 + y, cell.z * 2 + z))
+        };
+        let wall: Vec<Face> = level.faces().filter(|f| f.side == Side::East).collect();
+        let sizes = |level: &Level, face: Face| halves(face.cell).map(|h| level.squares(face, h));
+        for size in [Squares::Small, Squares::Medium, Squares::Large] {
+            assert!(wall.iter().any(|face| sizes(&level, *face).contains(&size)));
+        }
+        let large = |sizes: [Squares; 4]| sizes.map(|size| size == Squares::Large);
+        let mut found = None;
+        for face in wall {
+            let sizes = large(sizes(&level, face));
+            // A large one takes the whole face.
+            assert!(sizes == [true; 4] || sizes == [false; 4]);
+            if sizes[0] {
+                found = Some(face);
+            }
+        }
+        let face = found.unwrap();
+        let light = Element::new(ElementKind::WhiteLight, Facing::East);
+        level.set_element(face, Some(light));
+        assert_eq!(sizes(&level, face), [Squares::Small; 4]);
     }
 }

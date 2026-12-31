@@ -30,8 +30,8 @@ impl Library {
     pub fn read(install: &PortalInstall) -> Result<Self, AssetError> {
         let files = GameFiles::open(install.root())?;
         let mut images = Vec::new();
-        for (surface, side) in lti_vmf::SURFACE_MATERIALS {
-            images.push(files.texture(lti_vmf::material_name(surface, side))?);
+        for (_, material) in lti_vmf::SURFACE_MATERIALS {
+            images.push(files.texture(material)?);
         }
         // Any face will do, because only the names of what is on it matter here.
         let face = Face {

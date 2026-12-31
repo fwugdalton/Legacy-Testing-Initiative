@@ -3,7 +3,9 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Vec2, Vec3};
 use lti_assets::ModelVertex;
-use lti_level::{BLOCK_SIZE, Element, ElementKind, Face, Facing, Level, Light, Side, Surface};
+use lti_level::{
+    BLOCK_SIZE, Cell, Element, ElementKind, Face, Facing, Level, Light, Side, Squares, Surface,
+};
 
 use crate::pick::{corner, normal};
 
@@ -34,13 +36,13 @@ pub struct ColorVertex {
 /// Position of a material in the list given to the renderer.
 ///
 /// `side` is the side of the open cell, so [`Side::Down`] is a floor.
-const fn material_index(surface: Surface, side: Side) -> u32 {
+const fn material_index(surface: Surface, side: Side, squares: Squares) -> u32 {
     match (surface, side) {
         (Surface::Portal, Side::Down) => 0,
         (Surface::Portal, Side::Up) => 1,
         (Surface::Portal, _) => 2,
         (Surface::NoPortal, Side::Down) => 3,
-        (Surface::NoPortal, _) => 4,
+        (Surface::NoPortal, _) => 4 + squares as u32,
     }
 }
 
@@ -100,7 +102,7 @@ pub fn panel(corners: &[[i32; 3]], side: Side, surface: Surface) -> Vec<SurfaceV
         vertices.extend(triangle.map(|p| SurfaceVertex {
             position: p,
             uv: texture_position(side, p),
-            material: material_index(surface, side.opposite()),
+            material: material_index(surface, side.opposite(), Squares::Small),
             light: light(side.opposite()),
         }));
     }
@@ -112,17 +114,28 @@ pub fn panel(corners: &[[i32; 3]], side: Side, surface: Surface) -> Vec<SurfaceV
 pub fn surfaces(level: &Level, faces: &[Face]) -> Vec<SurfaceVertex> {
     let mut vertices = Vec::with_capacity(faces.len() * TRIANGLES.len());
     for face in faces {
-        let corners = corners(*face);
-        let material = material_index(level.surface(*face), face.side);
-        vertices.extend(TRIANGLES.map(|i| {
-            let p = corners[i];
-            SurfaceVertex {
-                position: p,
-                uv: texture_position(face.side, p),
-                material,
+        let whole = corners(*face);
+        let surface = level.surface(*face);
+        let mut add = |corners: [Vec3; 4], squares| {
+            vertices.extend(TRIANGLES.map(|i| SurfaceVertex {
+                position: corners[i],
+                uv: texture_position(face.side, corners[i]),
+                material: material_index(surface, face.side, squares),
                 light: light(face.side),
-            }
-        }));
+            }));
+        };
+        if surface == Surface::Portal || face.side == Side::Down {
+            add(whole, Squares::Small);
+            continue;
+        }
+        for near in whole {
+            // The quarter that has this corner of the face.
+            let quarter = whole.map(|corner| (corner + near) / 2.0);
+            // Twice its middle, which counts halves of a block.
+            let half = (quarter[0] + quarter[2]).floor().as_ivec3();
+            let half = Cell::new(half.x, half.y, half.z);
+            add(quarter, level.squares(*face, half));
+        }
     }
     vertices
 }
@@ -453,7 +466,6 @@ pub fn model(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lti_level::Cell;
 
     /// Direction from which a triangle is visible.
     fn front([a, b, c]: [Vec3; 3]) -> Vec3 {

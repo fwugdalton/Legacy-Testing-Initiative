@@ -400,13 +400,18 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
     parts.look
 }
 
-/// Middle of the field of an emancipation grid in each of its blocks, in Source units.
+/// Middle of the field of an emancipation grid or of a wall with a hole in each of its
+/// blocks, in Source units. The wall starts with its own block.
 fn tiles(level: &Level, face: Face, element: Element) -> Vec<[i32; 3]> {
-    if element.kind != ElementKind::EmancipationGrid {
-        return Vec::new();
-    }
+    let cells = match element.kind {
+        ElementKind::EmancipationGrid => level.grid(face, element).unwrap_or_default(),
+        kind if kind.is_holed() => std::iter::once(face.cell)
+            .chain(element.blocks(face))
+            .collect(),
+        _ => return Vec::new(),
+    };
     let shift = element.shift(face);
-    let cells = level.grid(face, element).unwrap_or_default().into_iter();
+    let cells = cells.into_iter();
     let middle = |Cell { x, y, z }: Cell| {
         let cell = [x, y, z];
         [0, 1, 2].map(|axis| cell[axis] * BLOCK_SIZE + BLOCK_SIZE / 2 + shift[axis])
@@ -484,7 +489,9 @@ type Place = (ElementKind, Side, Cell, bool);
 /// frame around them, as in the original maps. Each list is one of those groups.
 #[must_use]
 pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
-    let elements = level.elements().filter(|(_, e)| e.kind.is_pane());
+    let elements = level
+        .elements()
+        .filter(|(_, e)| e.kind.is_pane() && !e.kind.is_holed());
     let mut all: BTreeSet<Place> = elements
         .flat_map(|(face, element)| {
             let is_aside = element.aside.is_some();
@@ -863,7 +870,7 @@ struct Builder<'a> {
     wall: Surface,
     /// Distance from the origin to the middle of the face, in the world.
     tile: [i32; 3],
-    /// Middles of its field, from [`tiles`].
+    /// Middles of its field or its wall, from [`tiles`].
     tiles: Vec<[i32; 3]>,
     /// Directions of its field, from [`Element::weave`].
     weave: [Side; 2],
@@ -953,8 +960,9 @@ impl Builder<'_> {
             ElementKind::Lift => self.lift(element, buttons.is_empty()),
             ElementKind::Panel | ElementKind::Pillar => self.panel(element),
             // The ones side by side are built together.
-            // These are not made one by one.
             ElementKind::Goo | ElementKind::Glass | ElementKind::Grate => {}
+            ElementKind::HoledConcrete => self.holed_wall(Surface::Portal),
+            ElementKind::HoledMetal => self.holed_wall(Surface::NoPortal),
             ElementKind::AngledPanel => self.angled_panel(element.slope()),
             ElementKind::Ramp => self.ramp(element.slope()),
             ElementKind::Countdown => self.countdown(element),
@@ -1295,6 +1303,100 @@ impl Builder<'_> {
                 material: covers[side as usize],
             });
         }
+    }
+
+    /// Thin wall with a square hole in its first block, with the sizes of the ones in the
+    /// Portal: The Flash Version maps. A white frame stands out of it on both sides.
+    fn holed_wall(&mut self, surface: Surface) {
+        // Half of the hole and of the thickness of the wall, and how far the frame goes.
+        const HALF: i32 = 16;
+        const EDGE: i32 = 18;
+        // The wall is thin along the first axis.
+        let axis_of = |side: Side| side.normal().iter().position(|part| *part != 0);
+        let thin = axis_of(self.edge).unwrap_or(0);
+        let [a, b] = [(thin + 1) % 3, (thin + 2) % 3];
+        let Some(hole) = self.tiles.first().copied() else {
+            return;
+        };
+        let [mut min, mut max] = [hole; 2];
+        for middle in &self.tiles {
+            for axis in 0..3 {
+                let half = if axis == thin { HALF } else { BLOCK_SIZE / 2 };
+                min[axis] = min[axis].min(middle[axis] - half);
+                max[axis] = max[axis].max(middle[axis] + half);
+            }
+        }
+
+        let side_of = |axis: usize, sign: i32| {
+            let is = |side: &Side| side.normal()[axis] == sign;
+            Side::ALL.into_iter().find(is).unwrap_or(Side::Up)
+        };
+        let covers = material::covers(surface);
+        // One side of a box, for the editor.
+        let flat = |low: [i32; 3], high: [i32; 3], axis: usize, sign: i32| {
+            let (next, last) = ((axis + 1) % 3, (axis + 2) % 3);
+            let corners = [(low, low), (high, low), (high, high), (low, high)];
+            let corners = corners.map(|(on_next, on_last)| {
+                let mut corner = if sign < 0 { low } else { high };
+                (corner[next], corner[last]) = (on_next[next], on_last[last]);
+                corner
+            });
+            let side = side_of(axis, sign);
+            Panel {
+                corners: corners.to_vec(),
+                side,
+                material: covers[side as usize],
+            }
+        };
+        let look = &mut self.parts.look;
+        let ends = [(a, -1), (a, 1), (b, -1), (b, 1)];
+        let outside = ends.map(|(axis, sign)| flat(min, max, axis, sign));
+        look.panels.extend(outside);
+
+        let mut solids = Vec::new();
+        for (axis, sign) in ends {
+            // Two pieces go all along the wall, and the hole is between the other two.
+            let (mut low, mut high) = (min, max);
+            if axis == a {
+                (low[b], high[b]) = (hole[b] - HALF, hole[b] + HALF);
+            }
+            if sign < 0 {
+                high[axis] = hole[axis] - HALF;
+            } else {
+                low[axis] = hole[axis] + HALF;
+            }
+            let mut piece = Brush::plain(low, high, material::NODRAW);
+            piece.sides = covers;
+            piece.sides[side_of(axis, -sign) as usize] = material::PANE_FRAME;
+            solids.push(solid(&piece, self.ids));
+            look.panels
+                .extend([-1, 1].map(|way| flat(low, high, thin, way)));
+
+            // A bar of the frame on each side of the wall. The bars meet in the corners.
+            let rest = 3 - thin - axis;
+            let point = |on_thin: i32, away: i32, along: i32| {
+                let mut point = hole;
+                point[thin] += on_thin;
+                point[axis] += sign * away;
+                point[rest] += along;
+                point
+            };
+            for way in [-1, 1] {
+                let ends = [HALF, EDGE].map(|depth| {
+                    let outline = [(HALF, -HALF), (HALF, HALF), (EDGE, EDGE), (EDGE, -EDGE)];
+                    outline.map(|(away, along)| point(way * depth, away, along))
+                });
+                let materials = [material::WINDOW_FRAME; 3];
+                solids.push(prism([&ends[0], &ends[1]], materials, self.ids));
+            }
+            // In the editor, a single one goes through the hole.
+            let [from, to] = [point(-EDGE, HALF, -EDGE), point(EDGE, EDGE, EDGE)];
+            look.bars.push([
+                [0, 1, 2].map(|axis| from[axis].min(to[axis])),
+                [0, 1, 2].map(|axis| from[axis].max(to[axis])),
+            ]);
+        }
+        self.detail(solids);
     }
 
     /// Room behind a window, which lights the chamber up.
@@ -3548,6 +3650,40 @@ mod tests {
         let names = ["BOXHURT", "TURRET", "COMPANIONCUBE"];
         let names = names.map(|name| format!("SIGNAGE/SIGNAGE_OVERLAY_{name}"));
         assert_eq!(shown(&level), names);
+    }
+
+    #[test]
+    fn walls_with_a_hole_stay_in_their_blocks() {
+        let level = Level::room("", [3, 3, 3]);
+        let cell = Cell::new(1, 1, 1);
+        let [middle, half] = [BLOCK_SIZE * 3 / 2, BLOCK_SIZE / 2];
+        for side in Side::ALL {
+            for facing in [Facing::East, Facing::North, Facing::West, Facing::South] {
+                for aside in [None, Some(facing)] {
+                    let element = Element {
+                        aside,
+                        ..Element::new(ElementKind::HoledMetal, facing)
+                    };
+                    let face = Face { cell, side };
+                    let look = look(&level, face, element);
+                    // Two sides of each piece, and the four ends of the wall.
+                    assert_eq!(look.panels.len(), 12);
+                    for point in look.panels.iter().flat_map(|panel| &panel.corners) {
+                        assert!(point.iter().all(|part| (part - middle).abs() <= half));
+                    }
+                    // The frame is around the hole, in the middle of the block, except
+                    // along the way it can be moved.
+                    let edge = element.edge(face).normal();
+                    for axis in 0..3 {
+                        let bars = look.bars.iter();
+                        let low = bars.clone().map(|[min, _]| min[axis]).min().unwrap();
+                        let high = bars.map(|[_, max]| max[axis]).max().unwrap();
+                        let shift = if aside.is_some() { 48 * edge[axis] } else { 0 };
+                        assert_eq!([low, high], [-18, 18].map(|end| middle + shift + end));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

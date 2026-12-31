@@ -24,8 +24,9 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 /// emancipation grids always went up to the ceiling. Up to version 5, the companion cube
 /// was another element, panels on the floor were pillars and lifts could be of concrete. Up
 /// to version 6, portals on walls were always upright, whatever `facing` said. Up to version
-/// 7, toxic goo was in a hole of its own under each floor that had it.
-pub const FORMAT_VERSION: u32 = 8;
+/// 7, toxic goo was in a hole of its own under each floor that had it. Version 9 added the
+/// walls with a hole.
+pub const FORMAT_VERSION: u32 = 9;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]

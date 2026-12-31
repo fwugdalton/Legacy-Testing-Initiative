@@ -343,7 +343,12 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         let (mut min, mut max) = (near.min(far), near.max(far) + Vec3::ONE);
         // Only a thin slice.
         let edge = IVec3::from_array(element.edge(face).normal()).as_vec3();
-        let rest = edge.abs() * (0.5 - 1.0 / 64.0);
+        let half = if element.kind.is_holed() {
+            1.0 / 8.0
+        } else {
+            1.0 / 64.0
+        };
+        let rest = edge.abs() * (0.5 - half);
         min += rest;
         max -= rest;
         return [min, max];
@@ -472,7 +477,9 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Countdown
         | ElementKind::ObservationRoom
         | ElementKind::WhiteLight
-        | ElementKind::OrangeLight => Vec3::ZERO,
+        | ElementKind::OrangeLight
+        | ElementKind::HoledConcrete
+        | ElementKind::HoledMetal => Vec3::ZERO,
     };
     let across = match face.side {
         Side::East | Side::West => true,

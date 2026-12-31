@@ -48,7 +48,7 @@ cargo run --release -p lti-app
 | Ctrl + `R`, `Delete` | Turn or remove the selected elements |
 | `K`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
-| Drag the ends of the selected element | Change how far a lift or a pillar goes, how large glass or a grate is, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
+| Drag the ends of the selected element | Change how far a lift or a pillar goes, how large glass, a grate or a wall with a hole is, or the height of an emancipation grid. The ball is where a lift or a pillar starts |
 | Drag the gray diamond of the selected element | Choose its place in the block |
 | Right click | Options of the element and its surface: how it starts, angle, time, style, type of cube, visibility of its connections |
 | Drag the background, right button, `Q` `E` `R` `F` | Turn the camera |

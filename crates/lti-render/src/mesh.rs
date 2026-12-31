@@ -86,9 +86,10 @@ const fn texture_position(side: Side, p: Vec3) -> Vec2 {
 }
 
 /// Builds a flat piece of wall that faces `side`. The corners use the units of
-/// the engine and form a convex outline, in any order of turning.
+/// the engine and form a convex outline, in any order of turning. `material` is its
+/// position in the list given to the renderer.
 #[must_use]
-pub fn panel(corners: &[[i32; 3]], side: Side, surface: Surface) -> Vec<SurfaceVertex> {
+pub fn panel(corners: &[[i32; 3]], side: Side, material: u32) -> Vec<SurfaceVertex> {
     let facing = IVec3::from_array(side.normal()).as_vec3();
     let points: Vec<Vec3> = corners
         .iter()
@@ -102,7 +103,7 @@ pub fn panel(corners: &[[i32; 3]], side: Side, surface: Surface) -> Vec<SurfaceV
         vertices.extend(triangle.map(|p| SurfaceVertex {
             position: p,
             uv: texture_position(side, p),
-            material: material_index(surface, side.opposite(), Squares::Small),
+            material,
             light: light(side.opposite()),
         }));
     }
@@ -502,7 +503,7 @@ mod tests {
     fn panels_are_visible_from_the_side_they_face() {
         let corners = [[0, 0, 0], [0, 128, 0], [0, 128, 128], [0, 0, 128]];
         for side in [Side::East, Side::West] {
-            let vertices = panel(&corners, side, Surface::Portal);
+            let vertices = panel(&corners, side, 0);
             assert_eq!(vertices.len(), 6);
             for triangle in vertices.chunks(3) {
                 let facing = front([0, 1, 2].map(|i| triangle[i].position));

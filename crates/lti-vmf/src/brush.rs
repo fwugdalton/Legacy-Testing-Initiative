@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lti_level::{BLOCK_SIZE, Cell, Face, Level, Side, Surface, starts_section};
+use lti_level::{BLOCK_SIZE, Cell, ElementKind, Face, Level, Side, starts_section};
 
-use crate::material;
+use crate::material::{self, Covers};
 
 /// Material shown by each side of a piece of a block, in the order of [`Side::ALL`].
 /// `None` means the side touches something solid and is never seen.
@@ -38,8 +38,8 @@ impl Brush {
     }
 
     /// Returns what is left of the solid after digging a hole, which is given by
-    /// its two corners. The sides of the hole get a surface.
-    fn dig(self, [min, max]: [[i32; 3]; 2], surface: Surface) -> Vec<Self> {
+    /// its two corners and by what covers its sides.
+    fn dig(self, [min, max]: [[i32; 3]; 2], covers: Covers) -> Vec<Self> {
         if (0..3).any(|axis| max[axis] <= self.min[axis] || min[axis] >= self.max[axis]) {
             return vec![self];
         }
@@ -52,18 +52,18 @@ impl Brush {
             if rest.min[axis] < min[axis] {
                 let mut piece = rest.clone();
                 piece.max[axis] = min[axis];
-                piece.sides[positive] = material::for_surface(surface, Side::ALL[positive]);
+                piece.sides[positive] = covers[positive];
                 pieces.push(piece);
                 rest.min[axis] = min[axis];
-                rest.sides[negative] = material::for_surface(surface, Side::ALL[negative]);
+                rest.sides[negative] = covers[negative];
             }
             if rest.max[axis] > max[axis] {
                 let mut piece = rest.clone();
                 piece.min[axis] = max[axis];
-                piece.sides[negative] = material::for_surface(surface, Side::ALL[negative]);
+                piece.sides[negative] = covers[negative];
                 pieces.push(piece);
                 rest.max[axis] = max[axis];
-                rest.sides[positive] = material::for_surface(surface, Side::ALL[positive]);
+                rest.sides[positive] = covers[positive];
             }
         }
         pieces
@@ -97,23 +97,23 @@ impl From<Pieces> for Brush {
 /// `holes` are boxes to dig, given by their two corners in Source units and by what
 /// covers their sides. They must stay inside the blocks reserved by the elements.
 #[must_use]
-pub fn build(level: &Level, holes: &[([[i32; 3]; 2], Surface)]) -> Vec<Brush> {
+pub fn build(level: &Level, holes: &[([[i32; 3]; 2], Covers)]) -> Vec<Brush> {
     let mut brushes: Vec<Brush> = merged(level).into_iter().map(Brush::from).collect();
-    for (hole, surface) in holes {
+    for (hole, covers) in holes {
         let [min, max] = hole;
         // What was hidden may become a side of the hole.
         for brush in &mut brushes {
             if (0..3).all(|axis| brush.min[axis] <= max[axis] && brush.max[axis] >= min[axis]) {
-                for (material, side) in brush.sides.iter_mut().zip(Side::ALL) {
+                for (material, cover) in brush.sides.iter_mut().zip(covers) {
                     if *material == material::NODRAW {
-                        *material = material::for_surface(*surface, side);
+                        *material = cover;
                     }
                 }
             }
         }
         brushes = brushes
             .into_iter()
-            .flat_map(|brush| brush.dig(*hole, *surface))
+            .flat_map(|brush| brush.dig(*hole, *covers))
             .collect();
     }
     brushes
@@ -179,6 +179,10 @@ fn shell(level: &Level) -> BTreeMap<Cell, SideMaterials> {
                 };
                 let is_shown = block(piece.neighbor(side)) != solid && level.has_face(face);
                 is_shown.then(|| {
+                    let kind = level.element(face).map(|element| element.kind);
+                    if kind.is_some_and(ElementKind::is_light) {
+                        return material::light_covers(level.surface(face))[side as usize];
+                    }
                     let squares = level.squares(face, piece);
                     material::for_block(level.surface(face), side, squares)
                 })
@@ -246,6 +250,7 @@ fn cells(min: Cell, max: Cell) -> impl Iterator<Item = Cell> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lti_level::Surface;
 
     /// An L-shaped level with one metal face, enough to exercise merging.
     fn sample() -> Level {
@@ -312,7 +317,7 @@ mod tests {
             [[-64, 128, 0], [0, 256, 128]],
             [[-100, 100, 0], [-64, 280, 128]],
         ]
-        .map(|hole| (hole, Surface::NoPortal));
+        .map(|hole| (hole, material::covers(Surface::NoPortal)));
         for brush in build(&level, &holes) {
             for (material, side) in brush.sides.iter().zip(Side::ALL) {
                 // A thin layer outside this side of the brush.
@@ -345,7 +350,7 @@ mod tests {
         // Through one side, so there are five pieces around it.
         let pieces = brush
             .clone()
-            .dig([[-5, 2, 2], [6, 8, 8]], Surface::NoPortal);
+            .dig([[-5, 2, 2], [6, 8, 8]], material::covers(Surface::NoPortal));
         assert_eq!(pieces.len(), 5);
         assert_eq!(pieces.iter().map(volume).sum::<i32>(), 1000 - 6 * 6 * 6);
         // The end of the hole is covered, and the rest of the wall is not.
@@ -353,9 +358,10 @@ mod tests {
         assert_eq!(pieces[0].sides[0], "WALL");
         assert_ne!(pieces[0].sides[1], "WALL");
         assert_eq!(
-            brush
-                .clone()
-                .dig([[10, 0, 0], [20, 10, 10]], Surface::NoPortal),
+            brush.clone().dig(
+                [[10, 0, 0], [20, 10, 10]],
+                material::covers(Surface::NoPortal)
+            ),
             [brush]
         );
     }

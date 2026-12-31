@@ -26,7 +26,7 @@ use crate::brush::Brush;
 use crate::export::{Ids, entity, prism, side_node, side_points, solid, soundscape};
 use crate::keyvalues::Node;
 use crate::lights::{DIGITS, Sign, changing, first_frames};
-use crate::material;
+use crate::material::{self, Covers};
 
 /// Start of the name of every cube, so that one filter recognizes them all.
 const CUBE: &str = "box";
@@ -241,8 +241,8 @@ pub struct Panel {
     pub corners: Vec<[i32; 3]>,
     /// Direction it faces.
     pub side: Side,
-    /// What covers it.
-    pub surface: Surface,
+    /// What covers it, one of [`material::SURFACE_MATERIALS`].
+    pub material: &'static str,
 }
 
 /// What an element looks like, for showing it outside the game.
@@ -278,7 +278,7 @@ pub struct Model {
 pub struct Parts {
     /// Boxes to dig out of the solid blocks, by their two corners, and what covers
     /// their sides.
-    pub holes: Vec<([[i32; 3]; 2], Surface)>,
+    pub holes: Vec<([[i32; 3]; 2], Covers)>,
     /// Solids of the world that people can enter.
     pub liquids: Vec<Brush>,
     /// Entities.
@@ -617,7 +617,7 @@ fn goo(level: &Level, parts: &mut Parts, ids: &mut Ids) {
         let [east, north] = [x + edge(Side::East), y + edge(Side::North)];
         parts
             .holes
-            .push(([min, [east, north, z]], Surface::NoPortal));
+            .push(([min, [east, north, z]], material::covers(Surface::NoPortal)));
         let mut liquid = Brush::plain(min, [east, north, z - top], material::NODRAW);
         liquid.sides[4] = material::GOO;
         parts.liquids.push(liquid);
@@ -894,8 +894,8 @@ impl Builder<'_> {
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
             ElementKind::SecurityCamera => self.camera(),
             ElementKind::ObservationRoom => self.observation_room(element),
-            ElementKind::WhiteLight => self.light_hole(element, material::WHITE_LAMP),
-            ElementKind::OrangeLight => self.light_hole(element, material::ORANGE_LAMP),
+            ElementKind::WhiteLight => self.light_hole(material::WHITE_LAMP),
+            ElementKind::OrangeLight => self.light_hole(material::ORANGE_LAMP),
         }
     }
 
@@ -954,13 +954,17 @@ impl Builder<'_> {
     /// Digs a box out of the solid blocks. Its sides are of metal.
     fn dig(&mut self, a: [i32; 3], b: [i32; 3]) {
         let hole = self.area(a, b);
-        self.parts.holes.push((hole, Surface::NoPortal));
+        self.parts
+            .holes
+            .push((hole, material::covers(Surface::NoPortal)));
     }
 
     /// The same, but with sides of concrete, for the places people walk through.
     fn dig_way(&mut self, a: [i32; 3], b: [i32; 3]) {
         let hole = self.area(a, b);
-        self.parts.holes.push((hole, Surface::Portal));
+        self.parts
+            .holes
+            .push((hole, material::covers(Surface::Portal)));
     }
 
     /// Text of a direction, relative to the element.
@@ -1187,12 +1191,12 @@ impl Builder<'_> {
             ([x0, y0, 128], [x0, y1, top]),
             ([x1, y0, 128], [x1, y1, top]),
         ];
-        self.show_inside(&pieces, [96, 0, 120], Surface::Portal);
+        self.show_inside(&pieces, [96, 0, 120], material::covers(Surface::Portal));
     }
 
     /// Shows flat pieces of wall outside the game, each given by two of its corners.
     /// They look at the point in the middle.
-    fn show_inside(&mut self, pieces: &[([i32; 3], [i32; 3])], middle: [i32; 3], surface: Surface) {
+    fn show_inside(&mut self, pieces: &[([i32; 3], [i32; 3])], middle: [i32; 3], covers: Covers) {
         let middle = self.at(middle);
         for (a, b) in pieces.iter().copied() {
             let [min, max] = self.area(a, b);
@@ -1211,7 +1215,7 @@ impl Builder<'_> {
             self.parts.look.panels.push(Panel {
                 corners: corners.to_vec(),
                 side,
-                surface,
+                material: covers[side as usize],
             });
         }
     }
@@ -1317,7 +1321,11 @@ impl Builder<'_> {
         let mut pieces = sides(0, neck, middle - half, middle + half, high).to_vec();
         pieces.extend(sides(neck, back, right, left, top));
         pieces.push(([back, right, low], [back, left, top]));
-        self.show_inside(&pieces, [neck / 2, middle, 64], Surface::Portal);
+        self.show_inside(
+            &pieces,
+            [neck / 2, middle, 64],
+            material::covers(Surface::Portal),
+        );
         let (start, end) = if element.height > 1 {
             (middle - BLOCK_SIZE, middle + BLOCK_SIZE)
         } else {
@@ -1329,28 +1337,25 @@ impl Builder<'_> {
             ([0, start, low], [0, middle - half, high]),
             ([0, middle + half, low], [0, end, high]),
         ];
-        self.show_inside(&wall, [-64, middle, 64], self.wall);
+        self.show_inside(&wall, [-64, middle, 64], material::covers(self.wall));
     }
 
-    /// Square hole in a quarter of the face, which fits the squares of the metal walls, with
-    /// a lamp at the bottom. Its size comes from the ones in the original maps.
-    fn light_hole(&mut self, element: Element, lamp: &'static str) {
-        const SIZE: i32 = BLOCK_SIZE / 2;
+    /// Square hole in the middle of the face, which fits the squares around it, with a lamp
+    /// at the bottom. Its size comes from the ones in the original maps.
+    fn light_hole(&mut self, lamp: &'static str) {
+        const HALF: i32 = BLOCK_SIZE / 4;
+        const EDGE: i32 = BLOCK_SIZE / 2;
         const DEPTH: i32 = 48;
-        // Elements on a ceiling are already turned.
-        let [a, b] = match (self.side, element.facing) {
-            (Side::Up, _) | (_, Facing::East) => [0, 0],
-            (_, Facing::North) => [0, -SIZE],
-            (_, Facing::West) => [-SIZE, -SIZE],
-            (_, Facing::South) => [-SIZE, 0],
-        };
-        let (end_a, end_b) = (a + SIZE, b + SIZE);
-        let bottom = self.area(self.off(-DEPTH, a, b), self.off(-DEPTH - 1, end_a, end_b));
-        let hole = self.area(self.off(0, a, b), self.off(-DEPTH - 1, end_a, end_b));
-        self.parts.holes.push((hole, self.wall));
+        let covers = material::light_covers(self.wall);
+        let bottom = self.area(
+            self.off(-DEPTH, -HALF, -HALF),
+            self.off(-DEPTH - 1, HALF, HALF),
+        );
+        let hole = self.area(self.off(0, -HALF, -HALF), self.off(-DEPTH - 1, HALF, HALF));
+        self.parts.holes.push((hole, covers));
         // The brightness of the lamps is fixed by the game and too weak, so this adds to it.
         let down = if self.side == Side::Up { -90 } else { 0 };
-        let middle = self.off(4 - DEPTH, a + SIZE / 2, b + SIZE / 2);
+        let middle = self.off(4 - DEPTH, 0, 0);
         let spot = self
             .point("light_spot", middle)
             .with("angles", self.angles([down, 180, 0]))
@@ -1371,21 +1376,20 @@ impl Builder<'_> {
         self.detail(vec![lamp]);
 
         self.parts.look.glass = Some(bottom);
-        let other = [-SIZE - a, -SIZE - b];
         let wall = [
-            // The other half of the face, and what is left of this one.
-            (self.off(0, other[0], -SIZE), self.off(0, -a, SIZE)),
-            (self.off(0, a, other[1]), self.off(0, end_a, -b)),
+            (self.off(0, -EDGE, -EDGE), self.off(0, -HALF, EDGE)),
+            (self.off(0, HALF, -EDGE), self.off(0, EDGE, EDGE)),
+            (self.off(0, -HALF, -EDGE), self.off(0, HALF, -HALF)),
+            (self.off(0, -HALF, HALF), self.off(0, HALF, EDGE)),
         ];
-        self.show_inside(&wall, self.off(SIZE, 0, 0), self.wall);
+        self.show_inside(&wall, self.off(EDGE, 0, 0), covers);
         let sides = [
-            (self.off(0, a, b), self.off(-DEPTH, a, end_b)),
-            (self.off(0, end_a, b), self.off(-DEPTH, end_a, end_b)),
-            (self.off(0, a, b), self.off(-DEPTH, end_a, b)),
-            (self.off(0, a, end_b), self.off(-DEPTH, end_a, end_b)),
+            (self.off(0, -HALF, -HALF), self.off(-DEPTH, -HALF, HALF)),
+            (self.off(0, HALF, -HALF), self.off(-DEPTH, HALF, HALF)),
+            (self.off(0, -HALF, -HALF), self.off(-DEPTH, HALF, -HALF)),
+            (self.off(0, -HALF, HALF), self.off(-DEPTH, HALF, HALF)),
         ];
-        let middle = self.off(-DEPTH / 2, a + SIZE / 2, b + SIZE / 2);
-        self.show_inside(&sides, middle, self.wall);
+        self.show_inside(&sides, self.off(-DEPTH / 2, 0, 0), covers);
     }
 
     /// Brush that shines, seen only from the side it looks at. That is the opposite of
@@ -1549,7 +1553,7 @@ impl Builder<'_> {
                 self.parts.look.panels.push(Panel {
                     corners,
                     side,
-                    surface,
+                    material: material::for_surface(surface, side),
                 });
             }
         }
@@ -2102,7 +2106,7 @@ impl Builder<'_> {
             self.parts.look.panels.push(Panel {
                 corners,
                 side: self.side.opposite(),
-                surface: self.wall,
+                material: material::for_surface(self.wall, self.side.opposite()),
             });
         }
         self.no_portals();
@@ -3121,7 +3125,7 @@ impl Builder<'_> {
             self.parts.look.panels.push(Panel {
                 corners: vec![near[index], near[next], far[next], far[index]],
                 side,
-                surface: if index == 0 { self.wall } else { others },
+                material: material::for_surface(if index == 0 { self.wall } else { others }, side),
             });
         }
         let other = cross(self.edge.normal(), front.normal());
@@ -3131,7 +3135,7 @@ impl Builder<'_> {
             self.parts.look.panels.push(Panel {
                 corners,
                 side,
-                surface: others,
+                material: material::for_surface(others, side),
             });
         }
     }
@@ -3159,7 +3163,7 @@ impl Builder<'_> {
             self.parts.look.panels.push(Panel {
                 corners,
                 side,
-                surface,
+                material: material::for_surface(surface, side),
             });
         }
     }
@@ -3233,36 +3237,36 @@ mod tests {
     }
 
     #[test]
-    fn lamps_stay_in_a_corner_of_their_face() {
+    fn lamps_are_in_the_middle_of_their_face() {
         let level = Level::room("test", [1, 1, 1]);
-        let facings = [Facing::East, Facing::North, Facing::West, Facing::South];
         for face in level.faces().filter(|face| face.side != Side::Down) {
-            let holes = facings.map(|facing| {
+            for surface in [Surface::Portal, Surface::NoPortal] {
                 let mut level = level.clone();
-                level.set_surface(face, Surface::NoPortal);
-                let light = Element::new(ElementKind::WhiteLight, facing);
+                level.set_surface(face, surface);
+                let light = Element::new(ElementKind::WhiteLight, Facing::East);
                 level.set_element(face, Some(light));
                 let parts = build(&level, &mut Ids::default());
-                let [([min, max], surface)] = parts.holes[..] else {
+                let [([min, max], covers)] = parts.holes[..] else {
                     panic!("there is one hole");
                 };
-                assert_eq!(surface, Surface::NoPortal);
+                assert_eq!(covers, material::light_covers(surface));
                 let behind = face.cell.neighbor(face.side);
-                let edge = light.edge(face).normal();
                 for (axis, block) in [behind.x, behind.y, behind.z].into_iter().enumerate() {
-                    let start = block * BLOCK_SIZE;
-                    assert!(min[axis] >= start && max[axis] <= start + BLOCK_SIZE);
-                    // It touches the edge the element looks at.
-                    match edge[axis] {
-                        1 => assert_eq!(max[axis], start + BLOCK_SIZE),
-                        -1 => assert_eq!(min[axis], start),
-                        _ => {}
+                    if face.side.normal()[axis] == 0 {
+                        let middle = block * BLOCK_SIZE + BLOCK_SIZE / 2;
+                        assert_eq!([min[axis], max[axis]], [middle - 32, middle + 32]);
                     }
                 }
-                min
-            });
-            let corners: std::collections::BTreeSet<_> = holes.into_iter().collect();
-            assert_eq!(corners.len(), 4, "{:?}", face.side);
+                // The wall around it is the same in the game and outside it.
+                let front = face.side.opposite() as usize;
+                let around = covers[front];
+                let shown = parts.look.panels.iter();
+                let mut shown = shown.filter(|panel| panel.side == face.side.opposite());
+                assert!(shown.all(|panel| panel.material == around));
+                let brushes = crate::brush::build(&level, &parts.holes);
+                let mut fronts = brushes.iter().map(|brush| brush.sides[front]);
+                assert!(fronts.all(|front| [around, material::NODRAW].contains(&front)));
+            }
         }
     }
 

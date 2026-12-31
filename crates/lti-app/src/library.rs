@@ -104,7 +104,12 @@ impl Library {
         let mut vertices = Vec::new();
         let look = lti_vmf::look(level, face, element);
         for panel in look.panels {
-            vertices.extend(lti_render::panel(&panel.corners, panel.side, panel.surface));
+            let materials = lti_vmf::SURFACE_MATERIALS.iter();
+            let index = materials
+                .zip(0..)
+                .find(|((_, name), _)| *name == panel.material);
+            let index = index.map_or(0, |(_, index)| index);
+            vertices.extend(lti_render::panel(&panel.corners, panel.side, index));
         }
         for model in look.models {
             vertices.extend(self.model(&model));

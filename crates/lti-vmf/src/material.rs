@@ -95,6 +95,32 @@ const MEDIUM_METAL: &str = "METAL/METALWALL048B_MED";
 /// The same with large ones.
 const LARGE_METAL: &str = "METAL/METALWALL048B_LRG";
 
+/// Materials of the sides of a brush, in the order of [`Side::ALL`].
+pub type Covers = [&'static str; 6];
+
+/// What covers the sides of a hole in a surface.
+pub const fn covers(surface: Surface) -> Covers {
+    let [east, west, north, south, up, down] = Side::ALL;
+    [
+        for_surface(surface, east),
+        for_surface(surface, west),
+        for_surface(surface, north),
+        for_surface(surface, south),
+        for_surface(surface, up),
+        for_surface(surface, down),
+    ]
+}
+
+/// The same for light holes and for the wall around them. The slabs of the concrete
+/// walls meet in the middle of a block, where the hole is, so concrete gets the squares
+/// of the floor.
+pub const fn light_covers(surface: Surface) -> Covers {
+    match surface {
+        Surface::Portal => [for_surface(surface, Side::Up); 6],
+        Surface::NoPortal => covers(surface),
+    }
+}
+
 /// Material of a visible side of the blocks of a level, whose metal has squares of
 /// several sizes.
 #[must_use]

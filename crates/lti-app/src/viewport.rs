@@ -977,12 +977,12 @@ fn markers(level: &Level, has_models: bool) -> Vec<ColorVertex> {
         }
         if matches!(
             element.kind,
-            ElementKind::ObservationRoom | ElementKind::Exit
+            ElementKind::ObservationRoom | ElementKind::Entrance | ElementKind::Exit
         ) {
             let look = lti_vmf::look(level, face, element);
             let bars = look.bars.into_iter().map(|bar| (bar, FRAME_COLOR));
             let color = match element.kind {
-                ElementKind::Exit => GRID_COLOR,
+                ElementKind::Entrance | ElementKind::Exit => GRID_COLOR,
                 _ => GLASS_COLOR,
             };
             let glass = look.glass.map(|glass| (glass, color));

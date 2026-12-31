@@ -145,16 +145,20 @@ const FURNITURE: [(&str, [i32; 3], i32); 5] = [
     ("models/props_bts/bts_chair_static.mdl", [40, 94, 20], 165),
 ];
 
-/// Light of an observation room that shines through its window. It is stronger than in
-/// the original maps, which have others too.
-const WINDOW_LIGHT: [(&str, &str); 7] = [
-    ("pitch", "-27"),
-    ("_light", "183 204 218 6000"),
-    ("_lightHDR", "183 204 218 3000"),
-    ("_quadratic_attn", "1"),
-    ("_inner_cone", "15"),
-    ("_cone", "40"),
-    ("_exponent", "1"),
+/// Light of an observation room that shines through its window, for each size: how
+/// bright it is without and with HDR, its pitch and its cone.
+const WINDOW_LIGHTS: [(i32, i32, i32, i32); 3] = [
+    (1500, 800, -27, 40),
+    (1200, 1200, -27, 40),
+    (1000, 800, -23, 30),
+];
+
+/// Keeps the lights of the observation rooms almost as bright from afar. It is what
+/// makes them reach the whole chamber without a glare around the window.
+const ROOM_ATTENUATION: [(&str, i32); 3] = [
+    ("_constant_attn", 200_000),
+    ("_linear_attn", 0),
+    ("_quadratic_attn", 1),
 ];
 
 /// How the sign of a chamber flickers when it turns on: which look it has after how
@@ -1232,27 +1236,24 @@ impl Builder<'_> {
                 self.scenery(path, [x + moved, wall - side * y, low + 1 + z], side * yaw);
             }
         }
-        // Shines through the window, down to the floor of the chamber.
-        let node = self
+        // Shines through the window, down to the floor of the chamber. The other one is
+        // for the room itself.
+        let (bright, hdr, pitch, cone) = WINDOW_LIGHTS[usize::from(element.height.min(2))];
+        let spot = self
             .point("light_spot", [88 + moved, middle, 105])
-            .with("angles", self.angles([0, 180, 0]))
-            .with("_lightscaleHDR", 1);
-        let node = WINDOW_LIGHT
-            .iter()
-            .fold(node, |node, (key, value)| node.with(key, value));
-        self.add(node);
-        // The first one is for the room. The one in front of the glass is for the
-        // chamber: it gets weaker slowly, because no other light may be there.
-        for (x, brightness, attenuation) in [
-            (48, 300, "_quadratic_attn"),
-            (-24, 250 + 220 * i32::from(element.height), "_linear_attn"),
-        ] {
-            let node = self
-                .point("light", [x, middle, 96])
-                .with("_light", format_args!("183 204 218 {brightness}"))
-                .with("_lightHDR", format_args!("183 204 218 {}", brightness / 2))
-                .with("_lightscaleHDR", 1)
-                .with(attenuation, 1);
+            .with("angles", self.angles([pitch, 180, 0]))
+            .with("pitch", pitch)
+            .with("_inner_cone", 15)
+            .with("_cone", cone)
+            .with("_exponent", 1);
+        let lamp = self.point("light", [48 + moved, middle, 96]);
+        for (node, bright, hdr) in [(spot, bright, hdr), (lamp, 150, 150)] {
+            let node = node
+                .with("_light", format_args!("183 204 218 {bright}"))
+                .with("_lightHDR", format_args!("183 204 218 {hdr}"))
+                .with("_lightscaleHDR", 1);
+            let attenuation = ROOM_ATTENUATION.into_iter();
+            let node = attenuation.fold(node, |node, (key, value)| node.with(key, value));
             self.add(node);
         }
 

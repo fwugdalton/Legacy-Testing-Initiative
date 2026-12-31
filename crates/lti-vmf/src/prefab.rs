@@ -255,7 +255,7 @@ pub struct Look {
     pub signs: Vec<Sign>,
     /// Bars around the glass of a window, by their two corners.
     pub bars: Vec<[[i32; 3]; 2]>,
-    /// Glass of a window.
+    /// Glass of a window, or field of an emancipation grid that is part of the element.
     pub glass: Option<[[i32; 3]; 2]>,
 }
 
@@ -1300,6 +1300,20 @@ impl Builder<'_> {
         self.elevator(128);
         self.lamp([104, 0, 112]);
 
+        // As far from the elevator as in the original maps.
+        let grid = 116;
+        self.cleanser(grid, &[[0, 0]]);
+        self.parts.look.glass = Some(self.area([grid - 1, -54, 0], [grid + 1, 54, 128]));
+        // Past the grid there are no portals to go back through, so the door can stay
+        // closed. The lock keeps the buttons from opening it again.
+        let closing = LEAVES.into_iter().flat_map(|leaf| {
+            let leaf = self.name(leaf);
+            ["Close", "Lock"].map(|input| output("OnStartTouch", &leaf, input, 0))
+        });
+        let closing = closing.collect();
+        let past = [[grid + 28, -64, 0], [192, 64, 104]];
+        self.trigger("trigger_once", past, 1, |node| node, closing);
+
         let opening = self.open_cabin("OnStartTouch", 0);
         let corridor = [[48, -64, 0], [112, 64, 104]];
         self.trigger("trigger_once", corridor, 1, |node| node, opening);
@@ -1861,12 +1875,17 @@ impl Builder<'_> {
     /// Field that destroys cubes and portals, with a post at each end.
     fn grid(&mut self) {
         let tiles = std::mem::take(&mut self.tiles);
+        self.cleanser(0, &tiles);
+    }
+
+    /// Field of an emancipation grid, at `x`, that fills the given blocks.
+    fn cleanser(&mut self, x: i32, tiles: &[[i32; 2]]) {
         let mut solids = Vec::new();
-        for [y, z] in &tiles {
-            let [min, max] = self.area([-1, y - 64, *z], [1, y + 64, z + 128]);
+        for [y, z] in tiles {
+            let [min, max] = self.area([x - 1, y - 64, *z], [x + 1, y + 64, z + 128]);
             solids.push(solid(&Brush::plain(min, max, material::TRIGGER), self.ids));
             let node = self
-                .point("info_particle_system", [0, *y, z + 64])
+                .point("info_particle_system", [x, *y, z + 64])
                 .with("angles", self.angles([0, 270, 0]))
                 .with("effect_name", "portal_cleanser")
                 .with("start_active", 1);
@@ -1874,12 +1893,12 @@ impl Builder<'_> {
             for (side, yaw) in [(-1, 0), (1, 180)] {
                 if !tiles.contains(&[y + side * BLOCK_SIZE, *z]) {
                     let post = "models/props/portal_cleanser_1.mdl";
-                    self.scenery(post, [0, y + side * 54, z + 64], yaw);
+                    self.scenery(post, [x, y + side * 54, z + 64], yaw);
                 }
             }
         }
         let node = self
-            .point("trigger_portal_cleanser", [0, 0, 64])
+            .point("trigger_portal_cleanser", [x, 0, 64])
             // Players and everything else, except debris.
             .with("spawnflags", 65)
             .with("StartDisabled", 0)

@@ -88,6 +88,11 @@ pub enum ElementKind {
     WhiteLight,
     /// The same, with an orange lamp.
     OrangeLight,
+    /// Thin wall of concrete on any face, with a square hole one fires portals through. It
+    /// is where glass would be, and only its own block has the hole.
+    HoledConcrete,
+    /// The same, but of metal, which does not accept portals.
+    HoledMetal,
 }
 
 /// Portal gun the player has at the start.
@@ -142,8 +147,8 @@ pub struct Element {
     /// other elements.
     #[serde(default)]
     pub seconds: u8,
-    /// How many blocks a lift goes up, a panel comes out, or glass and grates go away
-    /// from their face. For an observation room, how wide its window is, where zero is
+    /// How many blocks a lift goes up, a panel comes out, or what [`ElementKind::is_pane`]
+    /// goes away from its face. For an observation room, how wide its window is, where zero is
     /// less than a block. For an emancipation grid, how many rows of blocks it has from
     /// its own on, where zero is all there is room for. Ignored by the other elements.
     #[serde(default = "one")]
@@ -172,7 +177,7 @@ pub struct Element {
     /// Ignored by the other elements.
     #[serde(default)]
     pub low: u8,
-    /// How many blocks glass or a grate goes on beside its own, towards
+    /// How many blocks what [`ElementKind::is_pane`] goes on beside its own, towards
     /// [`Element::across`] and to the other side. Ignored by the other elements.
     #[serde(default)]
     pub sides: [u8; 2],
@@ -234,7 +239,10 @@ impl Element {
             low: 0,
             sides: [0; 2],
             active: None,
-            aside: if kind.is_pane() { Some(facing) } else { None },
+            aside: match kind {
+                ElementKind::Glass | ElementKind::Grate => Some(facing),
+                _ => None,
+            },
             trace: Trace::Lights,
         }
     }
@@ -254,6 +262,8 @@ impl Element {
             ElementKind::EmancipationGrid => 52,
             // The middle of its four units.
             ElementKind::Glass | ElementKind::Grate => 62,
+            // The same for its 32 units.
+            ElementKind::HoledConcrete | ElementKind::HoledMetal => 48,
             // Along the corridor.
             ElementKind::Door if is_along(self.facing.side()) => 44,
             ElementKind::Countdown if is_along(Side::Up) => 44,
@@ -505,7 +515,7 @@ impl Element {
 
 impl ElementKind {
     /// Every kind, in the order of the palette.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 35] = [
         Self::Start,
         Self::Entrance,
         Self::Exit,
@@ -539,6 +549,8 @@ impl ElementKind {
         Self::ObservationRoom,
         Self::WhiteLight,
         Self::OrangeLight,
+        Self::HoledConcrete,
+        Self::HoledMetal,
     ];
 
     /// Tells whether the element is where the player appears.
@@ -576,18 +588,22 @@ impl ElementKind {
             | Self::Door
             | Self::WhiteLight
             | Self::OrangeLight => false,
-            Self::Glass | Self::Grate | Self::EmancipationGrid | Self::AngledPanel | Self::Ramp => {
-                true
-            }
+            Self::EmancipationGrid | Self::AngledPanel | Self::Ramp => true,
             Self::BluePortal | Self::OrangePortal => true,
-            _ => matches!(side, Side::Up | Side::Down),
+            _ => self.is_pane() || matches!(side, Side::Up | Side::Down),
         }
     }
 
     /// Tells whether this is a thin wall or floor one sees through.
     #[must_use]
     pub const fn is_pane(self) -> bool {
-        matches!(self, Self::Glass | Self::Grate)
+        matches!(self, Self::Glass | Self::Grate) || self.is_holed()
+    }
+
+    /// Tells whether this is a thin wall with a hole.
+    #[must_use]
+    pub const fn is_holed(self) -> bool {
+        matches!(self, Self::HoledConcrete | Self::HoledMetal)
     }
 
     /// Tells whether this is flat and goes from one side of the space to another, so that its
@@ -624,6 +640,7 @@ impl ElementKind {
             }
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
             Self::Glass | Self::Grate | Self::Panel | Self::Pillar => true,
+            Self::HoledConcrete | Self::HoledMetal => true,
             Self::WhiteLight | Self::OrangeLight => !matches!(side, Side::Down),
             _ => matches!(side, Side::Down),
         }
@@ -763,7 +780,7 @@ impl Level {
                 }
                 Some(ends)
             }
-            ElementKind::Glass | ElementKind::Grate => {
+            kind if kind.is_pane() => {
                 let across = element.across(face);
                 let [ahead, behind] = element.sides.map(i32::from);
                 Some(vec![
@@ -1059,7 +1076,7 @@ impl Level {
                     element.height > element.low
                         && (0..=last).all(|away| self.is_open(beyond(face, -away)))
                 }
-                ElementKind::Glass | ElementKind::Grate => {
+                _ if kind.is_pane() => {
                     let mut blocks = element.blocks(face);
                     element.height > 0 && blocks.all(|cell| self.is_open(cell))
                 }
@@ -1130,6 +1147,8 @@ impl Level {
             | ElementKind::SecurityCamera
             | ElementKind::Glass
             | ElementKind::Grate
+            | ElementKind::HoledConcrete
+            | ElementKind::HoledMetal
             | ElementKind::AngledPanel
             | ElementKind::Ramp
             | ElementKind::Countdown

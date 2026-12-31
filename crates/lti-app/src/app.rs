@@ -931,6 +931,7 @@ impl App {
         let hidden = [
             ElementKind::Ramp,
             ElementKind::OrangeLight,
+            ElementKind::HoledMetal,
             ElementKind::Panel,
             ElementKind::Cube,
         ];
@@ -1351,13 +1352,14 @@ impl App {
 
     /// Styles of an element, with what chooses each one and whether it is the current one.
     fn choices(element: Element) -> Vec<(&'static str, Action, bool)> {
-        const STYLES: [[ElementKind; 2]; 6] = [
+        const STYLES: [[ElementKind; 2]; 7] = [
             [ElementKind::AngledPanel, ElementKind::Ramp],
             [ElementKind::WhiteLight, ElementKind::OrangeLight],
             [ElementKind::Pillar, ElementKind::Panel],
             [ElementKind::BlueGunPedestal, ElementKind::FullGunPedestal],
             [ElementKind::BluePortal, ElementKind::OrangePortal],
             [ElementKind::Glass, ElementKind::Grate],
+            [ElementKind::HoledConcrete, ElementKind::HoledMetal],
         ];
         match element.kind {
             ElementKind::ObservationRoom => {
@@ -1373,6 +1375,8 @@ impl App {
                     let text = match other {
                         ElementKind::WhiteLight => "light-white",
                         ElementKind::OrangeLight => "light-orange",
+                        ElementKind::HoledConcrete => "wall-concrete",
+                        ElementKind::HoledMetal => "wall-metal",
                         ElementKind::Pillar => "piston-pillar",
                         ElementKind::Panel => "piston-panel",
                         _ => messages::element(other),

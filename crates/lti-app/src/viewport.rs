@@ -1690,7 +1690,7 @@ fn markers(level: &Level, has_models: bool, faulty: &BTreeSet<Face>) -> Vec<Colo
     vertices
 }
 
-/// Draws the parts of an element that have no model, except for panes.
+/// Draws the parts of an element that have no model, except for glass and grates.
 fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     if element.kind == ElementKind::EmancipationGrid {
@@ -1703,7 +1703,7 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
         }
         return vertices;
     }
-    if element.kind.is_pane() {
+    if element.kind.is_pane() && !element.kind.is_holed() {
         return vertices;
     }
     if element.kind.is_portal() {
@@ -1746,6 +1746,8 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
             | ElementKind::Exit
             | ElementKind::WhiteLight
             | ElementKind::OrangeLight
+            | ElementKind::HoledConcrete
+            | ElementKind::HoledMetal
     ) {
         let look = lti_vmf::look(level, face, element);
         let bars = look.bars.into_iter().map(|bar| (bar, FRAME_COLOR));

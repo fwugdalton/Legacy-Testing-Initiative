@@ -107,14 +107,19 @@ impl Session {
 
     /// Drags from one point of the window to another, in small movements.
     fn drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
+        self.drag_with(from, to, Modifiers::NONE);
+    }
+
+    /// The same, with keys down.
+    fn drag_with(&mut self, from: egui::Pos2, to: egui::Pos2, modifiers: Modifiers) {
         self.harness.hover_at(from);
         self.frames(1);
-        self.press(from, true, Modifiers::NONE);
+        self.press(from, true, modifiers);
         for step in 1..=10u8 {
             self.harness.hover_at(from.lerp(to, f32::from(step) / 10.0));
             self.frames(1);
         }
-        self.press(to, false, Modifiers::NONE);
+        self.press(to, false, modifiers);
         self.frames(1);
     }
 
@@ -159,7 +164,7 @@ impl Session {
     /// Connects two elements with the mouse.
     fn connect(&mut self, from: Face, to: Face) {
         self.click(self.on(from), Modifiers::NONE);
-        self.key(Modifiers::NONE, Key::C);
+        self.key(Modifiers::NONE, Key::K);
         self.click(self.on(to), Modifiers::NONE);
     }
 
@@ -187,8 +192,8 @@ impl Session {
         self.drag(self.on(corner), self.on(opposite));
         assert_eq!(self.app().viewport.selection().len(), 9);
 
-        // Grabs a selected face and takes it four blocks further.
-        let grabbed = lti_render::center(face(5, 1, 1, Side::East));
+        // Grabs the border of the selection and takes it four blocks further.
+        let grabbed = Vec3::new(6.0, 3.0, 1.5);
         self.drag(self.at(grabbed), self.at(grabbed + Vec3::X * 4.0));
     }
 }
@@ -225,10 +230,18 @@ fn clicks_select_and_keys_edit() {
     session.button("Accepts portals");
     assert_eq!(session.level().painted_faces().count(), 0);
 
-    session.key(Modifiers::NONE, Key::Plus);
-    assert!(session.level().is_open(Cell::new(6, 2, 1)));
     session.key(Modifiers::NONE, Key::Minus);
+    assert!(session.level().is_open(Cell::new(6, 2, 1)));
+    session.key(Modifiers::NONE, Key::Plus);
     assert_eq!(session.level().open_cells().len(), 6 * 6 * 3);
+
+    // Each face on its own.
+    session.click(session.on(second), Modifiers::NONE);
+    session.key(Modifiers::NONE, Key::P);
+    session.click(session.on(first), Modifiers::COMMAND);
+    session.key(Modifiers::NONE, Key::O);
+    assert_eq!(session.level().surface(first), Surface::NoPortal);
+    assert_eq!(session.level().surface(second), Surface::Portal);
 
     session.click(session.on(second), Modifiers::COMMAND);
     assert_eq!(*session.app().viewport.selection(), [first].into());
@@ -259,8 +272,9 @@ fn escape_cancels_a_drag() {
     let mut session = start(Language::English);
     let grabbed = face(5, 1, 1, Side::East);
     session.click(session.on(grabbed), Modifiers::NONE);
-    let from = session.on(grabbed);
-    let to = session.at(lti_render::center(grabbed) + Vec3::X * 2.0);
+    let border = Vec3::new(6.0, 2.0, 1.5);
+    let from = session.at(border);
+    let to = session.at(border + Vec3::X * 2.0);
     session.press(from, true, Modifiers::NONE);
     session.harness.hover_at(to);
     session.frames(2);
@@ -269,6 +283,68 @@ fn escape_cancels_a_drag() {
     assert_eq!(session.level().open_cells().len(), 6 * 6 * 3);
     assert_eq!(*session.app().viewport.selection(), [grabbed].into());
     assert!(!session.app().document.is_modified());
+}
+
+#[test]
+fn a_drag_over_two_walls_selects_a_volume() {
+    let mut session = start(Language::English);
+    let [wall, floor] = [face(5, 4, 1, Side::East), face(3, 3, 0, Side::Down)];
+    session.drag(session.on(wall), session.on(floor));
+    let volume = |session: &Session| session.app().viewport.volume();
+    assert_eq!(volume(&session), Some([wall.cell, floor.cell]));
+    assert!(session.app().viewport.selection().contains(&wall));
+    session.key(Modifiers::NONE, Key::Plus);
+    assert_eq!(session.level().open_cells().len(), 6 * 6 * 3 - 3 * 2 * 2);
+    session.key(Modifiers::NONE, Key::Minus);
+    assert_eq!(session.level().open_cells().len(), 6 * 6 * 3);
+
+    // The corner on the floor follows the mouse, and the other one stays.
+    let corner = session.at(Vec3::new(3.0, 3.0, 0.0));
+    session.drag(corner, session.on(face(2, 1, 0, Side::Down)));
+    assert_eq!(volume(&session), Some([wall.cell, Cell::new(2, 1, 0)]));
+    session.key(Modifiers::NONE, Key::Escape);
+    assert_eq!(volume(&session), None);
+}
+
+#[test]
+fn the_space_bar_moves_the_selection_from_anywhere() {
+    let mut session = start(Language::English);
+    let wall = face(5, 1, 1, Side::East);
+    session.click(session.on(wall), Modifiers::NONE);
+    let from = session.on(wall);
+    let to = session.at(lti_render::center(wall) + Vec3::X * 2.0);
+    let space = |pressed| egui::Event::Key {
+        key: Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    session.harness.event(space(true));
+    session.drag(from, to);
+    session.harness.event(space(false));
+    assert_eq!(session.level().open_cells().len(), 6 * 6 * 3 + 2);
+}
+
+#[test]
+fn camera_keys_turn_and_slide_the_view() {
+    let mut session = start(Language::English);
+    let corner = Vec3::new(6.0, 6.0, 0.0);
+    for key in [Key::Q, Key::R, Key::W, Key::A] {
+        let before = session.at(corner);
+        session.harness.key_down(key);
+        session.frames(5);
+        session.harness.key_up(key);
+        session.frames(40);
+        assert!(session.at(corner).distance(before) > 5.0, "{key:?}");
+        // Stands still after the glide.
+        let after = session.at(corner);
+        session.frames(1);
+        assert_eq!(session.at(corner), after);
+    }
+    let moved = session.at(corner);
+    session.key(Modifiers::NONE, Key::Home);
+    assert!(session.at(corner).distance(moved) > 5.0);
 }
 
 #[test]
@@ -293,6 +369,13 @@ fn elements_are_dragged_from_the_palette_and_moved() {
 
     session.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(session.kind(cube), Some(ElementKind::Cube));
+
+    // Ctrl leaves the first one where it was.
+    session.drag_with(session.on(cube), session.on(free), Modifiers::COMMAND);
+    assert_eq!(
+        [cube, free].map(|f| session.kind(f)),
+        [Some(ElementKind::Cube); 2]
+    );
 }
 
 #[test]
@@ -308,7 +391,7 @@ fn buttons_are_connected_with_the_mouse() {
 
     // From the door to the button works as well, and Esc gives up.
     session.click(session.on(exit), Modifiers::NONE);
-    session.key(Modifiers::NONE, Key::C);
+    session.key(Modifiers::NONE, Key::K);
     session.key(Modifiers::NONE, Key::Escape);
     session.click(session.on(second), Modifiers::NONE);
     assert_eq!(session.level().connected(exit).count(), 1);
@@ -408,7 +491,7 @@ fn elements_are_placed_turned_copied_and_deleted() {
     let [first, second] = [face(4, 4, 0, Side::Down), face(4, 1, 0, Side::Down)];
     session.click(session.on(first), Modifiers::NONE);
     session.button("Companion Cube");
-    session.key(Modifiers::NONE, Key::R);
+    session.key(Modifiers::COMMAND, Key::R);
     let element = session.level().element(first).unwrap();
     assert_eq!(element.kind, ElementKind::CompanionCube);
     assert_eq!(element.facing, Facing::North);
@@ -649,8 +732,8 @@ fn the_ring_turns_a_turret() {
     assert_eq!(session.app().viewport.selection().len(), 1);
     session.drag(from, to);
     assert!((133..=137).contains(&yaw(&session)), "{}", yaw(&session));
-    // R still turns it, and all of the drag is one step back.
-    session.key(Modifiers::NONE, Key::R);
+    // Ctrl + R still turns it, and all of the drag is one step back.
+    session.key(Modifiers::COMMAND, Key::R);
     assert!((223..=227).contains(&yaw(&session)));
     session.key(Modifiers::COMMAND, Key::Z);
     session.key(Modifiers::COMMAND, Key::Z);

@@ -37,21 +37,24 @@ cargo run --release -p lti-app
 | Click or drag | Select faces |
 | Ctrl + click | Add or remove a face |
 | Double click | Select the whole wall |
-| Drag the selection or its arrow, `+`, `-` | Push or pull |
-| `P` | Switch between accepting and rejecting portals |
+| Drag from one wall to another | Select a volume. Drag its round corners to adjust it |
+| Drag the border of the selection, Space + drag | Push or pull |
+| `+`, `-` | Add or remove blocks |
+| `P`, `O` | Switch between accepting and rejecting portals, together or each face on its own |
 | Drag from the list of elements | Add an element where it is dropped |
 | Click in the list of elements | Add an element to the selected face |
-| Drag an element | Move it |
+| Drag an element | Move it. Ctrl duplicates it, Alt puts it on the hidden walls |
 | Double click an element, then one of its arrows | Choose where it looks. Turrets have a ring to drag instead |
-| `R`, `Delete` | Turn or remove the selected elements |
-| `C`, then click | Connect or disconnect the selected button and a door, in any order |
+| Ctrl + `R`, `Delete` | Turn or remove the selected elements |
+| `K`, then click | Connect or disconnect the selected button and a door, in any order |
 | Ctrl + C, Ctrl + V | Copy surfaces and elements, paste them on the selected face |
+| Right click | Actions of the selection or element |
 | Right click on a lift | Choose glass or concrete |
 | Right click on an angled panel | Turn it into a ramp, or back |
 | Right click on a light hole | Choose white or orange light |
-| Right button | Turn the camera |
-| Middle button, Shift + right button | Move the camera |
-| Wheel, `F` | Zoom, show the whole level |
+| Drag the background, right or middle button, `Q` `E` `R` `F` | Turn the camera |
+| Shift + right or middle button, `W` `A` `S` `D` | Move the camera |
+| Wheel, `Home` | Zoom, reset the camera |
 | Ctrl + Z, Ctrl + Y | Undo, redo (unlimited) |
 | `F9` | Compile and play |
 

@@ -47,8 +47,9 @@ enum Action {
     Push,
     Pull,
     Paint(Surface),
-    /// Switches between the two surfaces.
+    /// Switches between the two surfaces, all together or each face on its own.
     TogglePaint,
+    InvertPaint,
     /// Puts an element on the selected face.
     Place(ElementKind),
     /// Turns the selected elements.
@@ -104,7 +105,7 @@ const GLOBAL_SHORTCUTS: [(KeyboardShortcut, Action); 6] = [
 ];
 
 /// Shortcuts that would get in the way of typing.
-const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 12] = [
+const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 13] = [
     (
         KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
         Action::Redo,
@@ -112,14 +113,16 @@ const EDIT_SHORTCUTS: [(KeyboardShortcut, Action); 12] = [
     (command(Key::Z), Action::Undo),
     (command(Key::Y), Action::Redo),
     (plain(Key::Escape), Action::Escape),
-    (plain(Key::F), Action::Frame),
-    (plain(Key::Plus), Action::Push),
-    (plain(Key::Equals), Action::Push),
-    (plain(Key::Minus), Action::Pull),
+    (plain(Key::Home), Action::Frame),
+    // These add and remove blocks, as in the editor of Portal 2.
+    (plain(Key::Plus), Action::Pull),
+    (plain(Key::Equals), Action::Pull),
+    (plain(Key::Minus), Action::Push),
     (plain(Key::P), Action::TogglePaint),
-    (plain(Key::R), Action::Turn),
+    (plain(Key::O), Action::InvertPaint),
+    (command(Key::R), Action::Turn),
     (plain(Key::Delete), Action::Delete),
-    (plain(Key::C), Action::Connect),
+    (plain(Key::K), Action::Connect),
 ];
 
 /// Something that would lose unsaved changes.
@@ -417,9 +420,14 @@ impl App {
         match action {
             Action::Undo => self.document.can_undo(),
             Action::Redo => self.document.can_redo(),
-            Action::Push | Action::Pull | Action::Paint(_) | Action::TogglePaint | Action::Copy => {
-                !selection.is_empty()
-            }
+            // A full volume has no faces, but can be emptied.
+            Action::Push | Action::Pull if self.viewport.volume().is_some() => true,
+            Action::Push
+            | Action::Pull
+            | Action::Paint(_)
+            | Action::TogglePaint
+            | Action::InvertPaint
+            | Action::Copy => !selection.is_empty(),
             Action::Paste => selection.len() == 1,
             Action::Turn | Action::Delete => {
                 let level = self.document.level();
@@ -530,6 +538,18 @@ impl App {
                     Surface::Portal
                 });
             }
+            Action::InvertPaint => {
+                let faces = self.viewport.selection().clone();
+                self.edit(|level| {
+                    for face in faces {
+                        let surface = match level.surface(face) {
+                            Surface::Portal => Surface::NoPortal,
+                            Surface::NoPortal => Surface::Portal,
+                        };
+                        level.set_surface(face, surface);
+                    }
+                });
+            }
             Action::Place(kind) => self.place(kind),
             Action::Turn => self.change_elements(|element| {
                 Some(Element {
@@ -598,8 +618,19 @@ impl App {
         }
     }
 
-    /// Pushes or pulls the selected faces by one block.
+    /// Pushes or pulls the selected faces by one block, or empties or fills the selected
+    /// volume.
     fn move_selection(&mut self, steps: i32) {
+        if let Some([a, b]) = self.viewport.volume() {
+            self.edit(|level| {
+                if steps > 0 {
+                    level.carve(a, b);
+                } else {
+                    level.fill(a, b);
+                }
+            });
+            return;
+        }
         let faces = self.viewport.selection().clone();
         let mut moved = faces.clone();
         self.edit(|level| (moved, _) = level.move_faces(&faces, steps));
@@ -1000,11 +1031,47 @@ impl App {
         chosen
     }
 
-    /// Menu of the lift, the angled panel, the ramp, the observation room or the lamp that was
-    /// clicked with the other mouse button.
+    /// Menu of what was clicked with the other mouse button: the selected faces or an
+    /// element, which may have a choice of its own.
     fn context_menu(&self, response: &egui::Response) -> Option<Action> {
-        let element = self.document.level().element(self.selected_face()?)?;
-        let options = match element.kind {
+        let level = self.document.level();
+        let selected = self.selected_face();
+        let element = selected.and_then(|face| level.element(face));
+        if self.viewport.selection().is_empty() {
+            return None;
+        }
+        let options = element.map(Self::choices);
+        let actions: &[_] = if element.is_some() {
+            &[
+                ("action-connect", Action::Connect),
+                ("action-turn", Action::Turn),
+                ("action-delete", Action::Delete),
+            ]
+        } else {
+            &[
+                ("action-pull", Action::Pull),
+                ("action-push", Action::Push),
+                ("action-portal-surface", Action::Paint(Surface::Portal)),
+                ("action-no-portal-surface", Action::Paint(Surface::NoPortal)),
+            ]
+        };
+        let mut chosen = None;
+        egui::Popup::context_menu(response).show(|ui| {
+            for (text, action, current) in options.into_iter().flatten() {
+                if ui.radio(current, self.texts.get(text)).clicked() && !current {
+                    chosen = Some(action);
+                }
+            }
+            for (text, action) in actions {
+                chosen = chosen.or(self.button(ui, text, *action));
+            }
+        });
+        chosen
+    }
+
+    /// Styles of an element, with what chooses each one and whether it is the current one.
+    fn choices(element: Element) -> Vec<(&'static str, Action, bool)> {
+        match element.kind {
             ElementKind::Lift => vec![
                 ("lift-glass", Action::Concrete(false), !element.concrete),
                 ("lift-concrete", Action::Concrete(true), element.concrete),
@@ -1034,17 +1101,8 @@ impl App {
                     option("light-orange", ElementKind::OrangeLight),
                 ]
             }
-            _ => return None,
-        };
-        let mut chosen = None;
-        egui::Popup::context_menu(response).show(|ui| {
-            for (text, action, current) in options {
-                if ui.radio(current, self.texts.get(text)).clicked() && !current {
-                    chosen = Some(action);
-                }
-            }
-        });
-        chosen
+            _ => Vec::new(),
+        }
     }
 
     /// Panel with information about the level.
@@ -1106,7 +1164,10 @@ impl App {
             "control-select",
             "control-add",
             "control-wall",
+            "control-volume",
             "control-move",
+            "control-amount",
+            "control-paint",
             "control-carry",
             "control-turn",
             "control-arrows",

@@ -85,6 +85,25 @@ impl Ray {
     }
 }
 
+/// Returns the closest face hit by the ray among the ones seen from behind, which the
+/// view hides.
+#[must_use]
+pub fn pick_hidden(faces: &[Face], ray: &Ray) -> Option<Face> {
+    // Seen from the other end of the ray, they are the visible ones, and the closest one
+    // is the farthest.
+    let far = 1e4;
+    let back = Ray {
+        origin: ray.origin + ray.direction * far,
+        direction: -ray.direction,
+    };
+    let hits = faces.iter().filter_map(|face| {
+        let distance = back.distance_to(*face).filter(|distance| *distance < far)?;
+        (back.cell_on_plane(*face)? == face.cell).then_some((distance, *face))
+    });
+    hits.max_by(|(a, _), (b, _)| a.total_cmp(b))
+        .map(|(_, face)| face)
+}
+
 /// Returns the closest visible face hit by the ray, and how far it is.
 #[must_use]
 pub fn pick(faces: &[Face], ray: &Ray) -> Option<(f32, Face)> {

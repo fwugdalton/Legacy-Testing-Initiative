@@ -1,5 +1,7 @@
 //! Converts levels into triangles.
 
+use std::collections::BTreeSet;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Vec2, Vec3};
 use lti_assets::ModelVertex;
@@ -70,6 +72,39 @@ fn corners(face: Face) -> [Vec3; 4] {
     };
     let start = corner(face.cell) + normal.max(Vec3::ZERO);
     [start, start + u, start + u + v, start + v]
+}
+
+/// Edges of a group of faces, without the ones between two of them on the same plane.
+#[must_use]
+pub fn outline<'a>(faces: impl IntoIterator<Item = &'a Face>) -> Vec<[Vec3; 2]> {
+    let edges: BTreeSet<[[i32; 3]; 2]> = faces
+        .into_iter()
+        .flat_map(|face| {
+            let corners = corners(*face).map(|corner| corner.as_ivec3().to_array());
+            [0, 1, 2, 3].map(|i| [corners[i], corners[(i + 1) % 4]])
+        })
+        .collect();
+    // Faces side by side go along their common edge in opposite directions.
+    let border = edges.iter().filter(|[a, b]| !edges.contains(&[*b, *a]));
+    border
+        .map(|edge| edge.map(|corner| IVec3::from_array(corner).as_vec3()))
+        .collect()
+}
+
+/// The twelve edges of a box, given by its two corners.
+#[must_use]
+pub fn box_edges(corners: [Vec3; 2]) -> [[Vec3; 2]; 12] {
+    std::array::from_fn(|index| {
+        // Each group of four goes along one axis.
+        let axis = index / 4;
+        [0, 1].map(|end| {
+            let mut point = Vec3::ZERO;
+            point[axis] = corners[end][axis];
+            point[(axis + 1) % 3] = corners[index % 2][(axis + 1) % 3];
+            point[(axis + 2) % 3] = corners[index / 2 % 2][(axis + 2) % 3];
+            point
+        })
+    })
 }
 
 /// Order of the corners in the two triangles of a square.
@@ -485,6 +520,21 @@ mod tests {
                 assert_eq!(front(points), -normal(*face), "{face:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_outline_has_no_inner_edges() {
+        let level = Level::room("test", [3, 2, 1]);
+        let floor: Vec<_> = level.faces().filter(|f| f.side == Side::Down).collect();
+        let outline = outline(&floor);
+        assert_eq!(outline.len(), 10);
+        for [a, b] in outline {
+            let middle = (a + b) / 2.0;
+            assert!([0.0, 3.0].contains(&middle.x) || [0.0, 2.0].contains(&middle.y));
+        }
+        let edges = box_edges([Vec3::ZERO, Vec3::new(1.0, 2.0, 3.0)]);
+        let total: f32 = edges.iter().map(|[a, b]| a.distance(*b)).sum();
+        assert!((total - 24.0).abs() < 1e-4);
     }
 
     #[test]

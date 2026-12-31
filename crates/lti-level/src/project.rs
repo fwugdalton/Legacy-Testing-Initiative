@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::{Element, ElementKind, StartingGun, Trace, one, usual_tilt};
+use crate::element::{CubeType, Element, ElementKind, StartingGun, Trace, always, one, usual_tilt};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
@@ -21,8 +21,9 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 /// Version 1 had a `player_start` instead of elements, and version 2 had no
 /// connections: every button opened every door. Version 4 added elements that
 /// older builds do not know. Up to that one, glass and grates were always at an edge, and
-/// emancipation grids always went up to the ceiling.
-pub const FORMAT_VERSION: u32 = 5;
+/// emancipation grids always went up to the ceiling. Up to version 5, the companion cube
+/// was another element, panels on the floor were pillars and lifts could be of concrete.
+pub const FORMAT_VERSION: u32 = 6;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -97,8 +98,10 @@ struct PlacedElement {
     seconds: u8,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     height: u8,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    concrete: bool,
+    #[serde(default, skip_serializing_if = "is_usual_cube")]
+    cube: CubeType,
+    #[serde(default = "always", skip_serializing_if = "Clone::clone")]
+    respawn: bool,
     #[serde(default, skip_serializing_if = "no_angle")]
     angle: u16,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -113,6 +116,9 @@ struct PlacedElement {
     aside: Option<Facing>,
     #[serde(default, skip_serializing_if = "is_usual_trace")]
     trace: Trace,
+    /// Whether a lift accepted portals, up to version 5.
+    #[serde(default, skip_serializing)]
+    concrete: bool,
     /// The first files of version 3 could ask for only one of the buttons of a
     /// door. Now it always waits for all of them.
     #[serde(default, skip_serializing)]
@@ -147,6 +153,15 @@ fn is_usual_trace(trace: &Trace) -> bool {
     *trace == Trace::default()
 }
 
+/// Tells whether what a cube is does not need to be written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+fn is_usual_cube(cube: &CubeType) -> bool {
+    *cube == CubeType::default()
+}
+
 /// Tells whether an angle does not need to be written.
 #[expect(
     clippy::trivially_copy_pass_by_ref,
@@ -165,12 +180,19 @@ const fn is_one(height: &u8) -> bool {
     *height == one()
 }
 
-/// Takes out the elements that no longer exist, so that files with them still open.
+/// Takes out the elements that no longer exist, so that files with them still open, and
+/// makes the companion cube of older versions a type of cube.
 fn retire(project: &mut serde_json::Value) {
     if let Some(elements) = project
         .get_mut("elements")
         .and_then(serde_json::Value::as_array_mut)
     {
+        for element in elements.iter_mut() {
+            if element.get("kind").and_then(serde_json::Value::as_str) == Some("companion_cube") {
+                element["kind"] = "cube".into();
+                element["cube"] = "companion".into();
+            }
+        }
         elements.retain(|element| {
             let kind = element.get("kind").and_then(serde_json::Value::as_str);
             !matches!(
@@ -212,7 +234,8 @@ impl Level {
                     facing: element.facing,
                     seconds: element.seconds,
                     height: element.height,
-                    concrete: element.concrete,
+                    cube: element.cube,
+                    respawn: element.respawn,
                     angle: element.angle,
                     number: element.number,
                     tilt: element.tilt,
@@ -220,6 +243,7 @@ impl Level {
                     active: element.active,
                     aside: element.aside,
                     trace: element.trace,
+                    concrete: false,
                     logic: None,
                 })
                 .collect(),
@@ -274,7 +298,8 @@ impl Level {
             facing,
             seconds,
             height,
-            concrete,
+            cube,
+            respawn,
             angle,
             number,
             tilt,
@@ -282,6 +307,7 @@ impl Level {
             active,
             aside,
             trace,
+            concrete,
             ..
         } in project.elements
         {
@@ -290,7 +316,8 @@ impl Level {
                 facing,
                 seconds,
                 height,
-                concrete,
+                cube,
+                respawn,
                 angle,
                 number,
                 tilt,
@@ -307,7 +334,16 @@ impl Level {
                     element.height = height;
                 }
             }
-            level.set_element(Face { cell, side }, Some(element));
+            let face = Face { cell, side };
+            if header.version < 6 && kind == ElementKind::Panel && side == Side::Down {
+                element.kind = ElementKind::Pillar;
+            }
+            // One that moves when somebody steps on it can only be of glass now.
+            if concrete && project.connections.iter().any(|link| link.to == face) {
+                element.kind = ElementKind::Panel;
+                level.set_surface(face, Surface::Portal);
+            }
+            level.set_element(face, Some(element));
         }
         for connection in project.connections {
             level.set_connection(connection, true);
@@ -384,7 +420,8 @@ mod tests {
         let element = Element {
             seconds: 10,
             height: 3,
-            concrete: true,
+            cube: CubeType::Sphere,
+            respawn: false,
             angle: 45,
             number: 7,
             tilt: 30,
@@ -444,6 +481,42 @@ mod tests {
         };
         assert_eq!(look(4), [(2, true), (0, false)]);
         assert_eq!(look(5), [(2, false), (1, false)]);
+    }
+
+    #[test]
+    fn pistons_and_cubes_of_version_5_become_what_they_were() {
+        let old = r#"{
+            "format": "legacy-testing-initiative", "version": 5, "name": "test",
+            "open_cells": ["0 0 0", "1 0 0", "2 0 0", "3 0 0", "4 0 0"],
+            "surfaces": [{ "cell": "1 0 0", "side": "down", "surface": "no_portal" }],
+            "elements": [
+                { "kind": "panel", "cell": "0 0 0", "side": "down", "facing": "east" },
+                { "kind": "lift", "cell": "1 0 0", "side": "down", "facing": "east", "concrete": true },
+                { "kind": "lift", "cell": "2 0 0", "side": "down", "facing": "east", "concrete": true },
+                { "kind": "companion_cube", "cell": "3 0 0", "side": "down", "facing": "east" },
+                { "kind": "floor_button", "cell": "4 0 0", "side": "down", "facing": "east" },
+                { "kind": "panel", "cell": "0 0 0", "side": "west", "facing": "east" }
+            ],
+            "connections": [
+                { "from": { "cell": "4 0 0", "side": "down" }, "to": { "cell": "1 0 0", "side": "down" } }
+            ]
+        }"#;
+        let level = Level::from_json(old).unwrap();
+        let at = |x, side| Face {
+            cell: Cell::new(x, 0, 0),
+            side,
+        };
+        let element = |x| level.element(at(x, Side::Down)).unwrap();
+        assert_eq!(element(0).kind, ElementKind::Pillar);
+        assert_eq!(element(1).kind, ElementKind::Panel);
+        assert_eq!(level.surface(at(1, Side::Down)), Surface::Portal);
+        assert!(!level.starts_active(at(1, Side::Down)));
+        assert_eq!(element(2).kind, ElementKind::Lift);
+        assert_eq!(element(3).kind, ElementKind::Cube);
+        assert_eq!(element(3).cube, CubeType::Companion);
+        let wall = level.element(at(0, Side::West)).unwrap();
+        assert_eq!(wall.kind, ElementKind::Panel);
+        assert_eq!(Level::from_json(&level.to_json().unwrap()).unwrap(), level);
     }
 
     #[test]

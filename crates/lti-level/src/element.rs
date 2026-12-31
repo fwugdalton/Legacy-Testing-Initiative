@@ -27,11 +27,9 @@ pub enum ElementKind {
     FloorButton,
     /// Small button on a stand, which people press by hand.
     PedestalButton,
-    /// Weighted storage cube.
+    /// Cube on the floor, of any [`CubeType`].
     Cube,
-    /// Weighted companion cube.
-    CompanionCube,
-    /// Tube in the ceiling that drops cubes.
+    /// Tube in the ceiling that drops cubes, one at a time.
     CubeDropper,
     /// Pedestal with a portal gun that only fires blue portals.
     BlueGunPedestal,
@@ -57,9 +55,10 @@ pub enum ElementKind {
     /// Piston with a platform on top, which goes up to a higher floor. One leaves it
     /// the way it faces.
     Lift,
-    /// Piece of a wall that a piston pushes into the room, or of a floor that
-    /// rises as a solid pillar.
+    /// Piece of any surface that a piston pushes into the room.
     Panel,
+    /// The same, but the piece is as thick as the way it goes.
+    Pillar,
     /// Piece of floor that is a pool of toxic liquid. The ones side by side are the
     /// same pool.
     Goo,
@@ -105,6 +104,19 @@ pub enum StartingGun {
     Full,
 }
 
+/// What a cube is, and what a dropper drops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CubeType {
+    /// Weighted storage cube.
+    #[default]
+    Storage,
+    /// Weighted companion cube.
+    Companion,
+    /// Ball that does everything a cube does.
+    Sphere,
+}
+
 /// How the game shows a connection. The last ones show less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,10 +148,13 @@ pub struct Element {
     /// its own on, where zero is all there is room for. Ignored by the other elements.
     #[serde(default = "one")]
     pub height: u8,
-    /// Whether a lift has a floor of concrete, which accepts portals, instead of
-    /// glass. Ignored by the other elements.
+    /// What a cube is, or what a dropper drops. Ignored by the other elements.
     #[serde(default)]
-    pub concrete: bool,
+    pub cube: CubeType,
+    /// Whether a dropper drops another cube when something destroys the last one. Ignored
+    /// by the other elements.
+    #[serde(default = "always")]
+    pub respawn: bool,
     /// How many degrees a turret is turned to the left of `facing`. Ignored by the
     /// other elements.
     #[serde(default)]
@@ -157,7 +172,8 @@ pub struct Element {
     /// Ignored by the other elements.
     #[serde(default)]
     pub low: u8,
-    /// Whether it is active at the start, in which case the buttons turn it off. See
+    /// Whether it is active at the start, in which case the buttons turn it off. For a
+    /// dropper, whether the first cube falls without waiting for them. See
     /// [`Level::starts_active`] for when nobody chose. Only for targets.
     #[serde(default)]
     pub active: Option<bool>,
@@ -176,9 +192,19 @@ pub(crate) const fn usual_tilt() -> u8 {
     45
 }
 
+/// What droppers do in files that say nothing about it.
+pub(crate) const fn always() -> bool {
+    true
+}
+
 /// Height of a lift in files that say nothing about it.
 pub(crate) const fn one() -> u8 {
     1
+}
+
+impl CubeType {
+    /// Every type, in the order of the menu.
+    pub const ALL: [Self; 3] = [Self::Storage, Self::Companion, Self::Sphere];
 }
 
 impl Element {
@@ -196,7 +222,8 @@ impl Element {
                 ElementKind::EmancipationGrid => 0,
                 _ => 1,
             },
-            concrete: false,
+            cube: CubeType::Storage,
+            respawn: true,
             angle: 0,
             number: 0,
             tilt: usual_tilt(),
@@ -212,7 +239,7 @@ impl Element {
     fn room_aside(self, face: Face, edge: Side) -> i32 {
         let is_along = |side: Side| edge == side || edge == side.opposite();
         match self.kind {
-            ElementKind::Cube | ElementKind::CompanionCube | ElementKind::SecurityCamera => 40,
+            ElementKind::Cube | ElementKind::SecurityCamera => 40,
             ElementKind::Turret | ElementKind::Start => 44,
             ElementKind::PedestalButton => 48,
             ElementKind::BlueGunPedestal | ElementKind::FullGunPedestal => 24,
@@ -355,7 +382,7 @@ impl Element {
                 });
                 return (pit.collect(), Vec::new());
             }
-            ElementKind::Lift | ElementKind::Panel => {
+            ElementKind::Lift | ElementKind::Panel | ElementKind::Pillar => {
                 // The pit, and behind it the piston while the element is in.
                 let hole = (1..=i32::from(self.height) + 1).map(|depth| beyond(face, depth));
                 return (hole.collect(), Vec::new());
@@ -446,7 +473,6 @@ impl ElementKind {
         Self::FloorButton,
         Self::PedestalButton,
         Self::Cube,
-        Self::CompanionCube,
         Self::CubeDropper,
         Self::BlueGunPedestal,
         Self::FullGunPedestal,
@@ -459,6 +485,7 @@ impl ElementKind {
         Self::Platform,
         Self::Lift,
         Self::Panel,
+        Self::Pillar,
         Self::AngledPanel,
         Self::Goo,
         Self::Incinerator,
@@ -551,11 +578,9 @@ impl ElementKind {
             | Self::Countdown
             | Self::ObservationRoom => !matches!(side, Side::Up | Side::Down),
             Self::CubeDropper => matches!(side, Side::Up),
-            Self::Panel | Self::AngledPanel | Self::Ramp | Self::EmancipationGrid => {
-                !matches!(side, Side::Up)
-            }
+            Self::AngledPanel | Self::Ramp | Self::EmancipationGrid => !matches!(side, Side::Up),
             Self::BallLauncher | Self::BallCatcher | Self::BluePortal | Self::OrangePortal => true,
-            Self::Glass | Self::Grate => true,
+            Self::Glass | Self::Grate | Self::Panel | Self::Pillar => true,
             Self::WhiteLight | Self::OrangeLight => !matches!(side, Side::Down),
             _ => matches!(side, Side::Down),
         }
@@ -667,7 +692,7 @@ impl Level {
     pub fn ends(&self, face: Face) -> Option<(Side, Vec<i32>)> {
         let element = self.element(face)?;
         match element.kind {
-            ElementKind::Lift | ElementKind::Panel => {
+            ElementKind::Lift | ElementKind::Panel | ElementKind::Pillar => {
                 let mut ends = vec![element.low.into(), element.height.into()];
                 if self.starts_active(face) {
                     ends.reverse();
@@ -952,7 +977,7 @@ impl Level {
                     // People go up to the height of the next block.
                     self.has_face(floor) && self.is_open(floor.cell.neighbor(Side::Up))
                 }),
-                ElementKind::Lift | ElementKind::Panel => {
+                ElementKind::Lift | ElementKind::Panel | ElementKind::Pillar => {
                     // The last one of a lift is for the people on it.
                     let people = i32::from(kind == ElementKind::Lift);
                     let last = i32::from(element.height) - 1 + people;
@@ -1026,6 +1051,7 @@ impl Level {
             | ElementKind::OrangePortal
             | ElementKind::Platform
             | ElementKind::Panel
+            | ElementKind::Pillar
             | ElementKind::SecurityCamera
             | ElementKind::Glass
             | ElementKind::Grate
@@ -1097,6 +1123,29 @@ impl Level {
         }
         self.relocate(&[(from, to)]);
         true
+    }
+
+    /// Puts a dropper over the cube of a face, or takes it away and leaves the cube on the
+    /// floor. Returns where the element is now, or `None` if it has no place there.
+    pub fn toggle_dropper(&mut self, face: Face) -> Option<Face> {
+        let element = self.element(face)?;
+        let kind = match element.kind {
+            ElementKind::Cube => ElementKind::CubeDropper,
+            ElementKind::CubeDropper => ElementKind::Cube,
+            _ => return None,
+        };
+        let element = Element {
+            kind,
+            aside: None,
+            ..element
+        };
+        let to = self.landing(face, kind);
+        if !self.fits(to, element, Some(face)) {
+            return None;
+        }
+        self.set_element(face, None);
+        self.set_element(to, Some(element));
+        Some(to)
     }
 
     /// Way a door has to look so that it closes the corridor it is in, which may
@@ -1476,8 +1525,8 @@ mod tests {
     fn panels_need_room_to_come_out_and_to_go_in() {
         let mut level = Level::room("test", [3, 3, 2]);
         let kind = ElementKind::Panel;
-        assert!(!level.can_place(face(1, 1, 1, Side::Up), kind, None));
         for (place, limit) in [
+            (face(1, 1, 1, Side::Up), 2),
             (face(0, 1, 1, Side::West), 3),
             (face(1, 1, 0, Side::Down), 2),
         ] {
@@ -1492,6 +1541,28 @@ mod tests {
         }
         level.open_cell(Cell::new(-2, 1, 1));
         assert!(!level.can_place(face(0, 1, 1, Side::West), kind, None));
+    }
+
+    #[test]
+    fn cubes_get_and_lose_their_dropper() {
+        let mut level = Level::room("test", [3, 3, 4]);
+        let [floor, ceiling] = [face(1, 1, 0, Side::Down), face(1, 1, 3, Side::Up)];
+        let cube = Element {
+            cube: CubeType::Sphere,
+            aside: Some(Facing::North),
+            ..element(ElementKind::Cube)
+        };
+        level.set_element(floor, Some(cube));
+        assert_eq!(level.toggle_dropper(floor), Some(ceiling));
+        assert_eq!(level.element(floor), None);
+        let dropper = level.element(ceiling).unwrap();
+        assert_eq!(dropper.kind, ElementKind::CubeDropper);
+        assert_eq!(dropper.cube, CubeType::Sphere);
+        assert_eq!(level.toggle_dropper(ceiling), Some(floor));
+        // There is no room for the tube in the ceiling.
+        level.open_cell(Cell::new(1, 1, 5));
+        assert_eq!(level.toggle_dropper(floor), None);
+        assert_eq!(level.element(floor).unwrap().kind, ElementKind::Cube);
     }
 
     #[test]

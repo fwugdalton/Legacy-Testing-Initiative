@@ -196,6 +196,8 @@ impl Level {
                         | ElementKind::Platform
                         | ElementKind::Lift
                         | ElementKind::Panel
+                        | ElementKind::Pillar
+                        | ElementKind::CubeDropper
                         | ElementKind::AngledPanel
                         | ElementKind::RocketTurret
                         | ElementKind::Countdown
@@ -339,6 +341,8 @@ impl Level {
                 ElementKind::Exit
                     | ElementKind::Lift
                     | ElementKind::Panel
+                    | ElementKind::Pillar
+                    | ElementKind::CubeDropper
                     | ElementKind::AngledPanel
                     | ElementKind::RocketTurret
             ) || element.kind.is_portal()
@@ -361,7 +365,6 @@ impl Level {
             | Some(
                 ElementKind::Start
                 | ElementKind::Cube
-                | ElementKind::CompanionCube
                 | ElementKind::Turret
                 | ElementKind::SecurityCamera
                 | ElementKind::Glass

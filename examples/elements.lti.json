@@ -285,10 +285,17 @@
       "facing": "north"
     },
     {
+      "kind": "pillar",
+      "cell": "2 2 2",
+      "side": "up",
+      "facing": "east"
+    },
+    {
       "kind": "cube_dropper",
       "cell": "4 4 2",
       "side": "up",
-      "facing": "north"
+      "facing": "north",
+      "cube": "sphere"
     },
     {
       "kind": "stairs",

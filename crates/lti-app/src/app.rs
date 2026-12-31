@@ -9,8 +9,8 @@ use eframe::egui::containers::menu::MenuConfig;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, ViewportCommand};
 use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
-    Cell, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER, MAX_PANE,
-    MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
+    Cell, CubeType, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER,
+    MAX_PANE, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -66,11 +66,16 @@ enum Action {
     /// Sets how many blocks the selected lifts go up and the panels come out, or how wide
     /// the windows are.
     Height(u8),
-    /// Sets whether the selected lifts are of concrete.
-    Concrete(bool),
+    /// Sets what the selected cubes and droppers have.
+    Cube(CubeType),
+    /// Puts a dropper over the selected cube, or takes it away.
+    ToggleDropper,
+    /// Sets whether the selected droppers replace a cube that something destroys.
+    Respawn(bool),
     /// Sets how steep the selected angled panels and ramps are, in degrees.
     Tilt(u8),
-    /// Turns the selected angled panels into ramps, or the other way around.
+    /// Turns the selected elements into another kind that goes in the same place, such as
+    /// angled panels into ramps.
     Kind(ElementKind),
     /// Removes the selected elements.
     Delete,
@@ -82,6 +87,7 @@ enum Action {
     Play,
     ChooseFolder,
     Language(Language),
+    Light(bool),
     FullQuality(bool),
 }
 
@@ -187,6 +193,9 @@ pub struct App {
     /// Error shown at the top of the window.
     notice: Option<String>,
     title: String,
+    /// Element whose name is under the pictures of the palette: the last one the mouse was
+    /// over.
+    named: Option<ElementKind>,
     /// Open the game after compiling. Tests turn this off.
     launch_game: bool,
 }
@@ -194,7 +203,6 @@ pub struct App {
 impl App {
     /// Prepares the program. `data` is the folder for its own files.
     pub fn new(cc: &eframe::CreationContext<'_>, data: Option<PathBuf>) -> Self {
-        cc.egui_ctx.set_theme(egui::Theme::Dark);
         let settings = data.as_deref().map(Settings::load).unwrap_or_default();
         let texts = Texts::new(settings.language.unwrap_or_else(Language::of_system));
         let copies = data.as_ref().map(|folder| folder.join("autosave"));
@@ -232,11 +240,24 @@ impl App {
             job: None,
             notice,
             title: String::new(),
+            named: None,
             launch_game: true,
         };
+        app.apply_theme();
         app.load_library();
         app.replace(app.document.clone(), None);
         app
+    }
+
+    /// Makes the window as light or dark as the settings say.
+    fn apply_theme(&mut self) {
+        let light = self.settings.light;
+        self.ctx.set_theme(if light {
+            egui::Theme::Light
+        } else {
+            egui::Theme::Dark
+        });
+        self.viewport.set_light(light);
     }
 
     /// Shows an error at the top of the window.
@@ -503,6 +524,25 @@ impl App {
         });
     }
 
+    /// Puts a dropper over the selected cube or takes it away, and keeps it selected.
+    /// Explains it if there is no room.
+    fn toggle_dropper(&mut self) {
+        let Some(face) = self.selected_face() else {
+            return;
+        };
+        let mut place = None;
+        self.edit(|level| place = level.toggle_dropper(face));
+        if let Some(place) = place {
+            self.viewport.select([place].into());
+        } else {
+            let other = match face.side {
+                Side::Up => ElementKind::Cube,
+                _ => ElementKind::CubeDropper,
+            };
+            self.notice = Some(self.texts.get(messages::fit(other)));
+        }
+    }
+
     /// Pastes copied faces on the selected one.
     fn paste(&mut self, text: &str) {
         let Some(face) = self.selected_face() else {
@@ -601,14 +641,13 @@ impl App {
             Action::Kind(kind) => {
                 self.change_elements(|element| Some(Element { kind, ..element }));
             }
-            Action::Concrete(concrete) => {
-                self.change_elements(|element| {
-                    Some(Element {
-                        concrete,
-                        ..element
-                    })
-                });
+            Action::Cube(cube) => {
+                self.change_elements(|element| Some(Element { cube, ..element }));
             }
+            Action::Respawn(respawn) => {
+                self.change_elements(|element| Some(Element { respawn, ..element }));
+            }
+            Action::ToggleDropper => self.toggle_dropper(),
             Action::Delete => self.change_elements(|_| None),
             Action::Connect => {
                 if let Some(face) = self.selected_face() {
@@ -631,6 +670,11 @@ impl App {
             Action::Language(language) => {
                 self.texts = Texts::new(language);
                 self.settings.language = Some(language);
+                self.save_settings();
+            }
+            Action::Light(light) => {
+                self.settings.light = light;
+                self.apply_theme();
                 self.save_settings();
             }
             Action::FullQuality(full) => {
@@ -829,6 +873,13 @@ impl App {
                     }
                 }
             });
+            let mut light = self.settings.light;
+            if ui
+                .checkbox(&mut light, self.texts.get("light-mode"))
+                .clicked()
+            {
+                chosen = Some(Action::Light(light));
+            }
             ui.menu_button(self.texts.get("quality"), |ui| {
                 for (text, full) in [("quality-fast", false), ("quality-final", true)] {
                     let current = self.settings.full_quality == full;
@@ -867,24 +918,72 @@ impl App {
         chosen.or(self.button(ui, "action-play", Action::Play))
     }
 
-    /// Panel with the elements, to drag into the view or to click.
-    fn palette(&self, ui: &mut egui::Ui) -> Option<Action> {
+    /// Panel with the elements, to drag into the view or to click. They are pictures if
+    /// there are models to draw, with the name of one of them at the bottom.
+    fn palette(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        const COLUMNS: usize = 4;
         let texts = &self.texts;
         let mut chosen = None;
         ui.add_space(6.0);
         ui.heading(texts.get("panel-elements"));
-        // These come from the menus of an angled panel and of a white light.
-        let hidden = [ElementKind::Ramp, ElementKind::OrangeLight];
+        // These come from the menus of others.
+        let hidden = [
+            ElementKind::Ramp,
+            ElementKind::OrangeLight,
+            ElementKind::Panel,
+            ElementKind::Cube,
+        ];
         let kinds = ElementKind::ALL.into_iter();
-        for kind in kinds.filter(|kind| !hidden.contains(kind)) {
-            let button = egui::Button::new(texts.get(messages::element(kind)))
-                .sense(egui::Sense::click_and_drag())
-                .min_size(egui::vec2(ui.available_width(), 26.0));
-            let response = ui.add(button).on_hover_text(texts.get(messages::fit(kind)));
+        let kinds: Vec<_> = kinds.filter(|kind| !hidden.contains(kind)).collect();
+        let spacing = 4.0;
+        let width = (ui.available_width() - spacing * (COLUMNS - 1) as f32) / COLUMNS as f32;
+        let mut named = self.named;
+        let mut show = |ui: &mut egui::Ui, kind: ElementKind| {
+            let name = texts.get(messages::element(kind));
+            let button = match self.viewport.picture(kind) {
+                Some(id) => {
+                    let size = egui::Vec2::splat(width - 6.0);
+                    egui::Button::image(egui::load::SizedTexture::new(id, size))
+                        .min_size(egui::Vec2::splat(width))
+                }
+                None => egui::Button::new(&name).min_size(egui::vec2(ui.available_width(), 26.0)),
+            };
+            let response = ui.add(button.sense(egui::Sense::click_and_drag()));
+            // Pictures say nothing to who cannot see them.
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name)
+            });
+            let response = response.on_hover_text(texts.get(messages::fit(kind)));
+            if response.hovered() {
+                named = Some(kind);
+            }
             response.dnd_set_drag_payload(kind);
             if response.clicked() {
                 chosen = Some(Action::Place(kind));
             }
+        };
+        if self.viewport.picture(ElementKind::Door).is_some() {
+            ui.spacing_mut().button_padding = egui::Vec2::splat(3.0);
+            egui::Grid::new("pictures")
+                .spacing(egui::Vec2::splat(spacing))
+                .min_col_width(width)
+                .show(ui, |ui| {
+                    for row in kinds.chunks(COLUMNS) {
+                        for kind in row {
+                            show(ui, *kind);
+                        }
+                        ui.end_row();
+                    }
+                });
+        } else {
+            for kind in kinds {
+                show(ui, kind);
+            }
+        }
+        if named != self.named {
+            // The name is drawn before the pictures.
+            self.named = named;
+            ui.ctx().request_repaint();
         }
         ui.weak(texts.get("elements-hint"));
         ui.add_space(10.0);
@@ -1002,7 +1101,7 @@ impl App {
                 .choose(ui, "countdown-time", seconds, options, name)
                 .map(Action::Seconds);
         }
-        if let ElementKind::Lift | ElementKind::Panel = kind {
+        if let ElementKind::Lift | ElementKind::Panel | ElementKind::Pillar = kind {
             let text = match kind {
                 ElementKind::Lift => "lift-height",
                 _ => "panel-reach",
@@ -1014,6 +1113,8 @@ impl App {
         let has_buttons = level.buttons(face).next().is_some();
         if level.is_idle(face) {
             ui.colored_label(ui.visuals().warn_fg_color, texts.get("menu-idle"));
+        } else if kind == ElementKind::CubeDropper {
+            ui.label(texts.get("dropper-all"));
         } else if has_buttons && level.starts_active(face) {
             ui.label(texts.get("starts-active"));
         } else if kind == ElementKind::Lift && level.starts_active(face) {
@@ -1028,8 +1129,8 @@ impl App {
                 (ElementKind::Platform, _) => "platform-all",
                 (ElementKind::Lift, 0) => "lift-step",
                 (ElementKind::Lift, _) => "lift-all",
-                (ElementKind::Panel, 0) => "panel-out",
-                (ElementKind::Panel, _) => "panel-all",
+                (ElementKind::Panel | ElementKind::Pillar, 0) => "panel-out",
+                (ElementKind::Panel | ElementKind::Pillar, _) => "panel-all",
                 (ElementKind::AngledPanel, 0) => "angled-panel-up",
                 (ElementKind::AngledPanel, _) => "angled-panel-all",
                 (ElementKind::Incinerator, 0) => "incinerator-open",
@@ -1164,11 +1265,40 @@ impl App {
                 options(ui, tilts.map(option).collect());
             });
         }
+        let has_cube = matches!(kind, ElementKind::Cube | ElementKind::CubeDropper);
+        if has_cube {
+            ui.menu_button(texts.get("cube-type"), |ui| {
+                let option = |cube| {
+                    let current = element.cube == cube;
+                    (texts.get(messages::cube(cube)), Action::Cube(cube), current)
+                };
+                options(ui, CubeType::ALL.map(option).into());
+            });
+        }
         let styles = Self::choices(element).into_iter();
         let styles = styles.map(|(text, action, current)| (texts.get(text), action, current));
         options(ui, styles.collect());
         if let ElementKind::PedestalButton | ElementKind::Countdown = kind {
             chosen = chosen.or(self.timer(ui, element));
+        }
+        if has_cube {
+            let mut enabled = obeys;
+            if ui
+                .checkbox(&mut enabled, texts.get("dropper-enabled"))
+                .clicked()
+            {
+                chosen = Some(Action::ToggleDropper);
+            }
+            // Without the dropper, these wait until it is back.
+            if !obeys {
+                for (mut current, text) in [
+                    (element.active != Some(false), "dropper-drops"),
+                    (element.respawn, "dropper-respawns"),
+                ] {
+                    let checkbox = egui::Checkbox::new(&mut current, texts.get(text));
+                    ui.add_enabled(false, checkbox);
+                }
+            }
         }
         // A countdown always waits.
         if obeys && kind != ElementKind::Countdown {
@@ -1178,6 +1308,15 @@ impl App {
                 .clicked()
             {
                 chosen = Some(Action::Active(active));
+            }
+        }
+        if kind == ElementKind::CubeDropper {
+            let mut respawn = element.respawn;
+            if ui
+                .checkbox(&mut respawn, texts.get("dropper-respawns"))
+                .clicked()
+            {
+                chosen = Some(Action::Respawn(respawn));
             }
         }
         if obeys || kind.is_activator() {
@@ -1227,16 +1366,12 @@ impl App {
         const STYLES: [[ElementKind; 2]; 6] = [
             [ElementKind::AngledPanel, ElementKind::Ramp],
             [ElementKind::WhiteLight, ElementKind::OrangeLight],
-            [ElementKind::Cube, ElementKind::CompanionCube],
+            [ElementKind::Pillar, ElementKind::Panel],
             [ElementKind::BlueGunPedestal, ElementKind::FullGunPedestal],
             [ElementKind::BluePortal, ElementKind::OrangePortal],
             [ElementKind::Glass, ElementKind::Grate],
         ];
         match element.kind {
-            ElementKind::Lift => vec![
-                ("lift-glass", Action::Concrete(false), !element.concrete),
-                ("lift-concrete", Action::Concrete(true), element.concrete),
-            ],
             ElementKind::ObservationRoom => {
                 let option = |blocks| {
                     let current = element.height == blocks;
@@ -1250,6 +1385,8 @@ impl App {
                     let text = match other {
                         ElementKind::WhiteLight => "light-white",
                         ElementKind::OrangeLight => "light-orange",
+                        ElementKind::Pillar => "piston-pillar",
+                        ElementKind::Panel => "piston-panel",
                         _ => messages::element(other),
                     };
                     (text, Action::Kind(other), kind == other)
@@ -1487,8 +1624,17 @@ impl eframe::App for App {
                 action = action.or(chosen.inner);
             });
         egui::Panel::left("elements")
-            .default_size(200.0)
+            .default_size(270.0)
             .show(ui, |ui| {
+                if self.viewport.picture(ElementKind::Door).is_some() {
+                    egui::Panel::bottom("named").show(ui, |ui| {
+                        let name = self
+                            .named
+                            .map(|kind| self.texts.get(messages::element(kind)));
+                        let name = name.unwrap_or_default().to_uppercase();
+                        ui.vertical_centered(|ui| ui.strong(name));
+                    });
+                }
                 let chosen = egui::ScrollArea::vertical().show(ui, |ui| self.palette(ui));
                 action = action.or(chosen.inner);
             });

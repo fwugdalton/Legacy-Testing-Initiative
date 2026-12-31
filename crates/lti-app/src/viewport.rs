@@ -103,6 +103,9 @@ const POINTS_PER_BLOCK: f32 = 45.0;
 /// How fast the wheel changes the distance.
 const ZOOM_SPEED: f32 = 0.0025;
 
+/// Size of the pictures of the palette, in pixels.
+const PICTURE_SIZE: [u32; 2] = [160; 2];
+
 /// Mouse movement that a second with a camera key down is worth, in points.
 const KEY_SPEED: f32 = 600.0;
 
@@ -228,6 +231,8 @@ pub struct Viewport {
     screen: Option<Screen>,
     /// Models of the game, if it was found.
     library: Option<Library>,
+    /// Picture of each element for the palette, if there are models to draw.
+    pictures: BTreeMap<ElementKind, egui::TextureId>,
     /// Where the element being dragged would land, and whether it fits there.
     landing: Option<(Face, bool)>,
     /// Lines of lights of the level on screen, one for each connection.
@@ -258,6 +263,7 @@ impl Viewport {
                 texture: None,
             }),
             library: None,
+            pictures: BTreeMap::new(),
             landing: None,
             lights: BTreeMap::new(),
             connecting: None,
@@ -272,7 +278,31 @@ impl Viewport {
         }
         // The graphics card has its own copy now.
         library.images = Vec::new();
+        if let Some(screen) = &self.screen {
+            let mut renderer = screen.state.renderer.write();
+            for (_, old) in std::mem::take(&mut self.pictures) {
+                renderer.free_texture(&old);
+            }
+            let filter = eframe::wgpu::FilterMode::Linear;
+            for kind in ElementKind::ALL {
+                let view = draw_picture(&screen.renderer, &library, kind);
+                let id = renderer.register_native_texture(&screen.state.device, &view, filter);
+                self.pictures.insert(kind, id);
+            }
+        }
         self.library = Some(library);
+    }
+
+    /// Picture of an element for the palette.
+    pub fn picture(&self, kind: ElementKind) -> Option<egui::TextureId> {
+        self.pictures.get(&kind).copied()
+    }
+
+    /// Chooses whether what is behind the level is light.
+    pub const fn set_light(&mut self, light: bool) {
+        if let Some(screen) = &mut self.screen {
+            screen.renderer.light = light;
+        }
     }
 
     /// Selected faces.
@@ -895,9 +925,9 @@ impl Viewport {
         let ray = self.ray(rect, pos);
         level
             .elements()
-            .filter_map(|(face, element)| {
-                let corners = lti_render::element_box(face, level.settled(face, element));
-                Some((ray.distance_to_box(corners)?, face))
+            .flat_map(|(face, element)| {
+                let boxes = boxes(level, face, element).into_iter();
+                boxes.filter_map(move |corners| Some((ray.distance_to_box(corners)?, face)))
             })
             .chain(lti_render::pick(&self.faces, &ray))
             .min_by(|(a, _), (b, _)| a.total_cmp(b))
@@ -1133,16 +1163,18 @@ impl Viewport {
             ] {
                 for face in faces {
                     if let Some(element) = level.element(*face) {
-                        let corners = lti_render::element_box(*face, level.settled(*face, element));
-                        overlay.extend(lti_render::solid_box(corners, color));
+                        for corners in boxes(level, *face, element) {
+                            overlay.extend(lti_render::solid_box(corners, color));
+                        }
                     }
                 }
             }
             // What can be connected to the chosen element.
             for (face, element) in level.elements() {
                 if (self.connecting).is_some_and(|from| level.connection(from, face).is_some()) {
-                    let corners = lti_render::element_box(face, level.settled(face, element));
-                    overlay.extend(lti_render::solid_box(corners, FIT_COLORS[0]));
+                    for corners in boxes(level, face, element) {
+                        overlay.extend(lti_render::solid_box(corners, FIT_COLORS[0]));
+                    }
                 }
             }
             if let Some((face, fits)) = &self.landing {
@@ -1446,6 +1478,74 @@ const fn turns(face: Face, element: Element) -> bool {
     element.kind.turns_freely() || element.kind.turns_on(face.side)
 }
 
+/// Draws an element on its own, seen from inside the room it would be in.
+fn draw_picture(
+    renderer: &Renderer,
+    library: &Library,
+    kind: ElementKind,
+) -> eframe::wgpu::TextureView {
+    // The dropper is over its cube.
+    let height = if kind == ElementKind::CubeDropper {
+        2
+    } else {
+        1
+    };
+    let mut level = Level::room("", [1, 1, height]);
+    level.set_element(
+        Face {
+            cell: Cell::new(0, 0, 0),
+            side: Side::Down,
+        },
+        None,
+    );
+    let mut sides = [Side::Down, Side::North, Side::Up].into_iter();
+    let face = Face {
+        cell: Cell::new(0, 0, 0),
+        side: sides.find(|side| kind.goes_on(*side)).unwrap_or(Side::Down),
+    };
+    let face = level.landing(face, kind);
+    let element = Element::new(kind, Facing::East);
+    level.set_element(face, Some(element));
+    let surfaces = library.element(&level, face, element);
+    let overlay = markers(&level, true, &BTreeSet::new());
+    let points = surfaces.iter().map(|vertex| vertex.position);
+    let points = points.chain(overlay.iter().map(|vertex| vertex.position));
+    let (min, max) = points.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(min, max), point| {
+        (min.min(point), max.max(point))
+    });
+    let mut camera = Camera::default();
+    if face.side == Side::North {
+        // Closer to the front.
+        (camera.azimuth, camera.elevation) = (-1.95, 0.35);
+    }
+    camera.frame(min, max);
+    // The corners of the box are usually empty.
+    camera.zoom(0.85);
+    renderer.picture(PICTURE_SIZE, &camera, &surfaces, &overlay)
+}
+
+/// Boxes around everything that belongs to an element, where a click finds it.
+fn boxes(level: &Level, face: Face, element: Element) -> Vec<[Vec3; 2]> {
+    let mut faces = vec![(face, level.settled(face, element))];
+    match element.kind {
+        ElementKind::EmancipationGrid => {
+            let cells = level.grid(face, element).unwrap_or_default().into_iter();
+            let others = cells.filter(|cell| *cell != face.cell);
+            faces.extend(others.map(|cell| (Face { cell, ..face }, element)));
+        }
+        // The cube is where it falls.
+        ElementKind::CubeDropper => {
+            let kind = ElementKind::Cube;
+            faces.push((level.landing(face, kind), Element { kind, ..element }));
+        }
+        _ => {}
+    }
+    let boxes = faces.into_iter();
+    boxes
+        .map(|(face, element)| lti_render::element_box(face, element))
+        .collect()
+}
+
 /// Point of the level that stands for the place of an element in its block.
 fn spot_of(face: Face, element: Element) -> Vec3 {
     let [x, y, z] = element.spot(face).map(|part| part as f32);
@@ -1519,14 +1619,12 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
             vertices.extend(lti_render::solid_box(corners, GRID_COLOR));
         }
     }
-    if element.kind == ElementKind::Lift && !element.concrete {
+    if element.kind == ElementKind::Lift {
         let [_, top] = lti_render::element_box(face, element);
         let glass = inside_frame(top);
         vertices.extend(lti_render::solid_box(glass, GRID_COLOR));
     }
-    let is_piston = element.kind == ElementKind::Lift
-        || (element.kind == ElementKind::Panel && face.side != Side::Down);
-    if is_piston {
+    if let ElementKind::Lift | ElementKind::Panel = element.kind {
         let out = -IVec3::from_array(face.side.normal()).as_vec3();
         let foot = lti_render::center(face);
         let end = foot + out * (f32::from(element.height) - 0.06);
@@ -1569,8 +1667,9 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
     } else {
         ELEMENT_COLOR
     };
-    let corners = lti_render::element_box(face, level.settled(face, element));
-    vertices.extend(lti_render::solid_box(corners, color));
+    for corners in boxes(level, face, element) {
+        vertices.extend(lti_render::solid_box(corners, color));
+    }
     if is_player {
         vertices.extend(lti_render::direction(face, element, color));
     }

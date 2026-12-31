@@ -332,10 +332,9 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         let base = corner(face.cell);
         return [base, base + Vec3::new(1.0, 1.0, 0.01)];
     }
-    if element.kind == ElementKind::Panel {
+    if let ElementKind::Panel | ElementKind::Pillar = element.kind {
         let out = f32::from(element.height);
-        // On the floor it is a solid pillar.
-        let back = if face.side == Side::Down {
+        let back = if element.kind == ElementKind::Pillar {
             0.0
         } else {
             out - 0.0625
@@ -356,7 +355,7 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         ElementKind::Door => Vec3::new(1.0, 0.27, 0.85),
         ElementKind::FloorButton => Vec3::new(0.94, 0.94, 0.12),
         ElementKind::PedestalButton => Vec3::new(0.25, 0.25, 0.375),
-        ElementKind::Cube | ElementKind::CompanionCube => Vec3::splat(0.32),
+        ElementKind::Cube => Vec3::splat(0.32),
         ElementKind::Turret => Vec3::new(0.25, 0.25, 0.5),
         ElementKind::RocketTurret => Vec3::new(0.4, 0.4, 0.45),
         ElementKind::CubeDropper => Vec3::new(0.85, 0.85, 0.72),
@@ -370,6 +369,7 @@ fn centered_box(face: Face, element: Element) -> [Vec3; 2] {
         | ElementKind::Platform
         | ElementKind::Lift
         | ElementKind::Panel
+        | ElementKind::Pillar
         | ElementKind::Goo
         | ElementKind::Incinerator
         | ElementKind::SecurityCamera

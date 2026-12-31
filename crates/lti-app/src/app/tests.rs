@@ -171,6 +171,15 @@ impl Session {
         self.frames(1);
     }
 
+    /// Puts a cube on the floor, by taking away the dropper over it.
+    fn bring_cube(&mut self, to: Face) {
+        self.bring("Cube dropper", to);
+        self.open_menu(to);
+        self.option("Dropper enabled");
+        assert_eq!(self.kind(to), Some(ElementKind::Cube));
+        self.key(Modifiers::NONE, Key::Escape);
+    }
+
     /// Connects two elements with the mouse.
     fn connect(&mut self, from: Face, to: Face) {
         self.click(self.on(from), Modifiers::NONE);
@@ -181,7 +190,7 @@ impl Session {
     /// Adds a cube, a dropper, a button that opens the exit, and a pedestal to
     /// the initial room.
     fn build_chamber(&mut self) {
-        self.bring("Storage cube", face(1, 4, 0, Side::Down));
+        self.bring_cube(face(1, 4, 0, Side::Down));
         self.bring("Floor button", face(4, 4, 0, Side::Down));
         self.bring("Pedestal: blue portal", face(4, 1, 0, Side::Down));
         self.connect(face(4, 4, 0, Side::Down), face(3, 5, 0, Side::North));
@@ -346,7 +355,7 @@ fn elements_with_a_problem_are_red() {
     assert!(session.app().viewport.faulty().is_empty());
     session.key(Modifiers::NONE, Key::Escape);
     let cube = face(1, 4, 0, Side::Down);
-    session.bring("Storage cube", cube);
+    session.bring_cube(cube);
 
     // It turns red over the cube, where it does not fit, until it is let go.
     let [from, to] = [button, cube].map(|place| session.on(place));
@@ -480,16 +489,58 @@ fn the_time_of_a_pedestal_button_is_chosen_in_the_panel() {
 }
 
 #[test]
-fn the_style_of_a_lift_is_chosen_with_the_other_mouse_button() {
+fn a_pillar_becomes_a_panel_on_any_surface() {
     let mut session = start(Language::English);
-    let place = face(4, 4, 0, Side::Down);
-    session.bring("Lift", place);
-    session.click(session.on(face(1, 1, 0, Side::Down)), Modifiers::NONE);
-    session.open_menu(place);
-    session.button("Concrete that accepts portals");
-    assert!(session.level().element(place).unwrap().concrete);
-    session.key(Modifiers::COMMAND, Key::Z);
-    assert!(!session.level().element(place).unwrap().concrete);
+    for place in [face(4, 4, 0, Side::Down), face(1, 5, 1, Side::North)] {
+        session.click(session.on(place), Modifiers::NONE);
+        session.button("Moving panel or pillar");
+        assert_eq!(session.kind(place), Some(ElementKind::Pillar));
+        session.click(session.on(face(1, 1, 0, Side::Down)), Modifiers::NONE);
+        session.open_menu(place);
+        session.option("Panel");
+        assert_eq!(session.kind(place), Some(ElementKind::Panel));
+        session.key(Modifiers::NONE, Key::Escape);
+    }
+    let level = session.level();
+    assert!(level.can_place(face(2, 1, 2, Side::Up), ElementKind::Pillar, None));
+}
+
+#[test]
+fn a_dropper_has_the_options_of_its_cube() {
+    let mut session = start(Language::English);
+    let [button, floor] = [face(4, 2, 0, Side::Down), face(1, 3, 0, Side::Down)];
+    let ceiling = face(1, 3, 2, Side::Up);
+    session.bring("Floor button", button);
+    session.bring("Cube dropper", floor);
+    session.connect(button, floor);
+    assert!(session.level().buttons(ceiling).eq([button]));
+    // The cube on the floor stands for it.
+    session.open_menu(floor);
+    session.option("Cube type");
+    session.option("Sphere");
+    session.option("Drop the first cube automatically");
+    session.option("Replace the cube automatically");
+    let dropper = session.level().element(ceiling).unwrap();
+    assert_eq!(dropper.cube, CubeType::Sphere);
+    assert!(!session.level().starts_active(ceiling) && !dropper.respawn);
+    session.option("Dropper enabled");
+    let cube = session.level().element(floor).unwrap();
+    assert_eq!((cube.kind, cube.cube), (ElementKind::Cube, dropper.cube));
+    assert_eq!(session.level().element(ceiling), None);
+    assert_eq!(session.level().connections().count(), 0);
+    // It is still selected, and gets the same dropper back.
+    session.option("Dropper enabled");
+    assert_eq!(session.level().element(ceiling), Some(dropper));
+}
+
+#[test]
+fn light_mode_is_remembered() {
+    let mut session = start(Language::English);
+    assert!(session.app().ctx.global_style().visuals.dark_mode);
+    session.button("Settings");
+    session.button("Light mode");
+    assert!(!session.app().ctx.global_style().visuals.dark_mode);
+    assert!(Settings::load(session.folder.path()).light);
 }
 
 #[test]
@@ -546,11 +597,11 @@ fn an_angled_panel_becomes_a_ramp() {
 fn elements_are_placed_turned_copied_and_deleted() {
     let mut session = start(Language::English);
     let [first, second] = [face(4, 4, 0, Side::Down), face(4, 1, 0, Side::Down)];
+    session.bring_cube(first);
     session.click(session.on(first), Modifiers::NONE);
-    session.button("Companion Cube");
     session.key(Modifiers::COMMAND, Key::R);
     let element = session.level().element(first).unwrap();
-    assert_eq!(element.kind, ElementKind::CompanionCube);
+    assert_eq!(element.kind, ElementKind::Cube);
     assert_eq!(element.facing, Facing::North);
 
     session.harness.event(egui::Event::Copy);
@@ -567,7 +618,7 @@ fn elements_are_placed_turned_copied_and_deleted() {
 
     session.key(Modifiers::NONE, Key::Delete);
     assert_eq!(session.kind(second), None);
-    assert_eq!(session.kind(first), Some(ElementKind::CompanionCube));
+    assert_eq!(session.kind(first), Some(ElementKind::Cube));
 
     // A door needs a corridor, which must be explained.
     session.click(session.on(face(5, 0, 0, Side::East)), Modifiers::NONE);
@@ -675,8 +726,7 @@ fn pictures_of_the_window() {
         session.build_l_shape();
         // The names in the palette change with the language.
         for (kind, face) in [
-            (ElementKind::Cube, face(1, 4, 0, Side::Down)),
-            (ElementKind::CompanionCube, face(1, 1, 0, Side::Down)),
+            (ElementKind::Turret, face(1, 1, 0, Side::Down)),
             (ElementKind::FloorButton, face(4, 4, 0, Side::Down)),
             (ElementKind::FloorButton, face(1, 2, 0, Side::Down)),
             (ElementKind::CubeDropper, face(3, 3, 0, Side::Down)),
@@ -804,7 +854,7 @@ fn arrows_turn_the_other_elements() {
     let mut session = start(Language::English);
     // On the floor and on a wall, where the edges are up, down and to the sides.
     for (label, place, side) in [
-        ("Storage cube", face(3, 2, 0, Side::Down), Side::South),
+        ("Floor button", face(3, 2, 0, Side::Down), Side::South),
         ("Angled panel", face(1, 5, 1, Side::North), Side::East),
         ("Angled panel", face(1, 5, 1, Side::North), Side::West),
     ] {
@@ -933,13 +983,20 @@ fn a_grid_grows_with_its_arrows() {
     assert_eq!(grid(&session), 2 * row);
     session.drag(at(&session, ends[1]), at(&session, ends[1] - 1));
     assert_eq!(grid(&session), 3 * row);
+    // A click on any of its posts selects it.
+    session.key(Modifiers::NONE, Key::Escape);
+    for post in [Vec3::new(5.9, 3.5, 0.5), Vec3::new(5.9, 3.5, 2.5)] {
+        session.click(session.on(face(1, 1, 0, Side::Down)), Modifiers::NONE);
+        session.click(session.at(post), Modifiers::NONE);
+        assert_eq!(*session.app().viewport.selection(), [wall].into());
+    }
 }
 
 #[test]
 fn the_diamond_takes_an_element_to_the_edges_of_its_block() {
     let mut session = start(Language::English);
     let [first, second] = [face(3, 2, 0, Side::Down), face(4, 2, 0, Side::Down)];
-    session.bring("Storage cube", first);
+    session.bring_cube(first);
     session.click(session.on(first), Modifiers::NONE);
     let edge = Vec3::X * 0.31;
     let center = lti_render::center;

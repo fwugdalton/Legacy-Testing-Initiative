@@ -153,9 +153,9 @@ const WINDOW_LIGHTS: [(i32, i32, i32, i32); 3] = [
     (1000, 800, -23, 30),
 ];
 
-/// Keeps the lights of the observation rooms almost as bright from afar. It is what
-/// makes them reach the whole chamber without a glare around the window.
-const ROOM_ATTENUATION: [(&str, i32); 3] = [
+/// Keeps a light almost as bright from afar. It is what makes the ones of the observation
+/// rooms reach the whole chamber without a glare around the window.
+const EVEN_ATTENUATION: [(&str, i32); 3] = [
     ("_constant_attn", 200_000),
     ("_linear_attn", 0),
     ("_quadratic_attn", 1),
@@ -218,8 +218,9 @@ const ICON_PLACES: ([i32; 5], [i32; 2]) = ([-28, -13, 1, 16, 30], [-53, -67]);
 /// Edge of each of those pictures.
 const ICON_SIZE: i32 = 13;
 
-/// Room between the elevator and the chamber, by two corners.
-const LOBBY: [[i32; 3]; 2] = [[32, -176, 0], [176, 176, 240]];
+/// Corridor between the elevator and the door of the chamber, by two corners. It is two
+/// blocks long.
+const LOBBY: [[i32; 3]; 2] = [[32, -64, 0], [288, 64, 240]];
 
 /// Half of the outline of a pillar, which has eight sides.
 const PILLAR: [[i32; 2]; 8] = [
@@ -757,6 +758,16 @@ fn glow(brush: &Brush, deep: Side, ids: &mut Ids) -> Node {
     Node::new("solid").with("id", id).with_children(sides)
 }
 
+/// Gives a light its brightness, without and with HDR, which it keeps from afar.
+fn even(node: Node, bright: i32, hdr: i32) -> Node {
+    let node = node
+        .with("_light", format_args!("183 204 218 {bright}"))
+        .with("_lightHDR", format_args!("183 204 218 {hdr}"))
+        .with("_lightscaleHDR", 1);
+    let attenuation = EVEN_ATTENUATION.into_iter();
+    attenuation.fold(node, |node, (key, value)| node.with(key, value))
+}
+
 /// Direction that is square to two others.
 fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
     [
@@ -1020,17 +1031,23 @@ impl Builder<'_> {
         self.add(node);
     }
 
-    /// Lights a corridor from two narrow slots in its ceiling, along the walls, between
-    /// two places. They have the size of the ones in the original maps.
-    fn hidden_lamps(&mut self, [from, to]: [i32; 2]) {
+    /// Lights a corridor from two narrow slots along its walls, between two places. They
+    /// are in its floor or in its ceiling, and have the size of the ones in the original
+    /// maps.
+    fn hidden_lamps(&mut self, [from, to]: [i32; 2], into: Side) {
+        let [edge, lamp, end] = if into == Side::Up {
+            [128, 144, 146]
+        } else {
+            [0, -16, -18]
+        };
         let mut lamps = Vec::new();
         for y in [-64, 60] {
-            self.dig_way([from, y, 128], [to, y + 4, 146]);
-            let [min, max] = self.area([from, y, 144], [to, y + 4, 146]);
+            self.dig_way([from, y, edge], [to, y + 4, end]);
+            let [min, max] = self.area([from, y, lamp], [to, y + 4, end]);
             let mut lamp = Brush::plain(min, max, material::NODRAW);
             for (material, side) in lamp.sides.iter_mut().zip(Side::ALL) {
-                if side == Side::Down {
-                    *material = material::CEILING_LAMP;
+                if side == into.opposite() {
+                    *material = material::HIDDEN_LAMP;
                 }
             }
             lamps.push(solid(&lamp, self.ids));
@@ -1112,15 +1129,19 @@ impl Builder<'_> {
         ]
     }
 
-    /// Elevator that brings the player, and a small room with the sign of the chamber,
+    /// Elevator that brings the player, and a corridor with the sign of the chamber,
     /// whose door opens when somebody enters.
     fn entrance(&mut self, element: Element, gun: StartingGun) {
         let [near, far] = LOBBY;
         self.dig_way([0, -64, 0], [near[0], 64, 128]);
         self.dig_way(near, far);
+        self.hidden_lamps([near[0], far[0]], Side::Down);
+        // Weak light all over, as in the corridor these lamps come from.
+        let node = self.point("light", [(near[0] + far[0]) / 2, 0, 64]);
+        self.add(even(node, 40, 20));
         self.show_lobby();
         self.door(16, [self.wall, Surface::Portal]);
-        // Light goes through doors for the tools, and the sign has to be the only one here.
+        // Light goes through doors for the tools, and the one of the chamber has to stay out.
         // The floor would vanish where this touches it.
         let [min, max] = self.area([15, -64, 1], [17, 64, 128]);
         let blocker = Brush::plain(min, max, material::BLOCK_LIGHT);
@@ -1139,25 +1160,19 @@ impl Builder<'_> {
         self.add(connect(node, self.open_cabin("OnMapSpawn", 2)));
     }
 
-    /// Shows the inside of the room of the entrance outside the game, without its
+    /// Shows the inside of the corridor of the entrance outside the game, without its
     /// ceiling, which would never be seen.
     fn show_lobby(&mut self) {
         let [[x0, y0, _], [x1, y1, top]] = LOBBY;
-        let mut pieces = vec![
-            ([x0, y0, 0], [x1, y1, 0]),
+        let pieces = [
+            // The floor goes on to the chamber.
+            ([0, y0, 0], [x1, y1, 0]),
             ([x0, y0, 0], [x1, y0, top]),
             ([x0, y1, 0], [x1, y1, top]),
-            // The way to the chamber.
-            ([0, -64, 0], [x0, 64, 0]),
+            // Over the openings.
+            ([x0, y0, 128], [x0, y1, top]),
+            ([x1, y0, 128], [x1, y1, top]),
         ];
-        for x in [x0, x1] {
-            // Around the openings.
-            pieces.extend([
-                ([x, y0, 0], [x, -64, top]),
-                ([x, 64, 0], [x, y1, top]),
-                ([x, -64, 128], [x, 64, top]),
-            ]);
-        }
         self.show_inside(&pieces, [96, 0, 120], Surface::Portal);
     }
 
@@ -1273,15 +1288,8 @@ impl Builder<'_> {
             .with("_cone", cone)
             .with("_exponent", 1);
         let lamp = self.point("light", [48 + moved, middle, 96]);
-        for (node, bright, hdr) in [(spot, bright, hdr), (lamp, 150, 150)] {
-            let node = node
-                .with("_light", format_args!("183 204 218 {bright}"))
-                .with("_lightHDR", format_args!("183 204 218 {hdr}"))
-                .with("_lightscaleHDR", 1);
-            let attenuation = ROOM_ATTENUATION.into_iter();
-            let node = attenuation.fold(node, |node, (key, value)| node.with(key, value));
-            self.add(node);
-        }
+        self.add(even(spot, bright, hdr));
+        self.add(even(lamp, 150, 150));
 
         // What can be seen from the chamber: the wall around the window and the room.
         let sides = |x0: i32, x1: i32, right: i32, left: i32, top: i32| {
@@ -1317,7 +1325,7 @@ impl Builder<'_> {
         self.door(16, [self.wall, Surface::Portal]);
         self.elevator(128);
         // They stop just before the shaft, so its opening keeps a whole edge.
-        self.hidden_lamps([32, 188]);
+        self.hidden_lamps([32, 188], Side::Up);
 
         let grid = 64;
         self.cleanser(grid, &[[0, 0]]);
@@ -2835,16 +2843,16 @@ impl Builder<'_> {
     fn chamber_sign(&mut self, number: u8) {
         let sign = self.name("sign");
         let path = CHAMBER_SIGNS[usize::from(number.min(MAX_NUMBER))];
-        let [[wall, _, _], [far, side, _]] = LOBBY;
-        // On the wall one sees from the elevator, beside the way out.
-        let [across, height] = [120, 128];
+        let [near, far] = LOBBY;
+        // On the wall to the left of who comes from the elevator, in the middle.
+        let (wall, along, height) = (near[1], (near[0] + far[0]) / 2, 112);
         let node = self
             .model(
                 "prop_dynamic",
                 path,
                 CHAMBER_SIGN_SKIN,
-                [wall + 2, across, height],
-                [0; 3],
+                [along, wall + 2, height],
+                [0, 90, 0],
             )
             // Dark until somebody comes.
             .replace("skin", 1)
@@ -2852,21 +2860,25 @@ impl Builder<'_> {
         self.add(node);
         let icons = self.name("icons");
         let (columns, rows) = ICON_PLACES;
+        let out = [0, 1, 2].map(|axis| self.at([0, -1, 0])[axis] - self.origin[axis]);
+        let is = |side: &Side| side.normal() == out;
+        let side = Side::ALL.into_iter().find(is).unwrap_or(self.side);
         for (place, material) in self.icons.clone() {
             let [column, row] = [place % 5, place / 5].map(|index| index as usize);
             let front = wall + 5;
-            let corner = [front, across + columns[column], height + rows[row]];
-            let end = [front, corner[1] + ICON_SIZE, corner[2] + ICON_SIZE];
+            // The columns go away from the elevator.
+            let corner = [along - columns[column], front, height + rows[row]];
+            let end = [corner[0] - ICON_SIZE, front, corner[2] + ICON_SIZE];
             // The game draws the picture before the sign and lets the sign cover it, so
             // the part of the sign behind it has to be hidden by something else.
-            let [min, max] = self.area([wall, corner[1], corner[2]], end);
+            let [min, max] = self.area([corner[0], wall, corner[2]], end);
             let plate = Brush::plain(min, max, material::PANE_FRAME);
             let plate = solid(&plate, self.ids);
             self.detail(vec![plate]);
             let [min, max] = self.area(corner, end);
             let icon = Sign {
                 place: Light {
-                    side: self.side.opposite(),
+                    side,
                     min,
                     max,
                     axis: None,
@@ -2879,14 +2891,14 @@ impl Builder<'_> {
             self.add(node);
             self.parts.look.signs.push(icon);
         }
-        // The only light of the room comes from the sign. It is some steps away from it,
-        // so that the wall around the sign is not black.
+        // The sign lights a little. The light is some steps away from it, so that the wall
+        // around the sign is not black.
         let lamp = self.name("sign_light");
         let node = self
-            .point("light", [wall + 48, across, height])
+            .point("light", [along, wall + 48, height])
             .with("targetname", &lamp)
-            .with("_light", "183 204 218 350")
-            .with("_lightHDR", "183 204 218 175")
+            .with("_light", "183 204 218 100")
+            .with("_lightHDR", "183 204 218 50")
             .with("_lightscaleHDR", 1)
             // Large, so it does not get weaker as fast as a small lamp.
             .with("_linear_attn", 1)
@@ -2895,7 +2907,7 @@ impl Builder<'_> {
         self.add(node);
         let hum = self.name("hum");
         let node = self
-            .point("ambient_generic", [wall + 20, across, height])
+            .point("ambient_generic", [along, wall + 20, height])
             .with("targetname", &hum)
             .with("message", "Portal.fluorescent_light_hum")
             .with("health", 10)
@@ -2918,8 +2930,13 @@ impl Builder<'_> {
             }
         }
         lit.extend(LEAVES.map(|leaf| output("OnStartTouch", &self.name(leaf), "Open", 0)));
-        let room = [[wall, -side, 0], [far, side, 128]];
-        self.trigger("trigger_once", room, 1, |node| node, lit);
+        self.trigger(
+            "trigger_once",
+            [near, [far[0], far[1], 128]],
+            1,
+            |node| node,
+            lit,
+        );
     }
 
     /// Position in the world, relative to the middle of the face: towards the edge

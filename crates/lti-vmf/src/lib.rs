@@ -14,5 +14,5 @@ mod prefab;
 
 pub use export::{ExportError, export};
 pub use lights::{SIGN, SIGN_DEPTH, Sign, sign_frame, signs};
-pub use material::SURFACE_MATERIALS;
+pub use material::{BOLTED_FRAME, EXTRA_MATERIALS, SURFACE_MATERIALS};
 pub use prefab::{CHAMBER_SIGN_SKIN, CHAMBER_SIGNS, ICONS, Look, Model, Panel, look, panes};

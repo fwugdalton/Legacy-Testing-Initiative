@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use lti_level::{
     BLOCK_SIZE, Cell, CubeType, Element, ElementKind, Face, Facing, GOO_DEPTH, Hazard, Level,
-    Light, MAX_BUTTONS, MAX_NUMBER, Side, StartingGun, Surface,
+    Light, MAX_BUTTONS, MAX_NUMBER, Side, Song, StartingGun, Surface,
 };
 
 use crate::brush::Brush;
@@ -337,6 +337,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             active: level.starts_active(face),
             icons: icons(level),
             prefix: names[&face].clone(),
+            music: level.music,
         }
         .element(element, level.starting_gun, &buttons);
     }
@@ -405,6 +406,7 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         active: true,
         icons: icons(level),
         prefix: String::new(),
+        music: None,
     }
     .element(element, StartingGun::None, &[]);
     parts.look
@@ -948,6 +950,8 @@ struct Builder<'a> {
     rivals: Vec<String>,
     /// Start of the names of the entities, unique for each element.
     prefix: String,
+    /// What plays when the player enters the chamber.
+    music: Option<Song>,
 }
 
 impl Builder<'_> {
@@ -1007,7 +1011,14 @@ impl Builder<'_> {
             self.obey(buttons, &LEAVES, ["Open", "Close"]);
         }
         match element.kind {
-            ElementKind::Start => self.player([0, 0, 1], 0, gun),
+            ElementKind::Start => {
+                self.player([0, 0, 1], 0, gun);
+                if self.music.is_some() {
+                    let play = self.music("OnMapSpawn");
+                    let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
+                    self.add(connect(node, play));
+                }
+            }
             ElementKind::Entrance => self.entrance(element, gun),
             ElementKind::Exit => self.exit(),
             ElementKind::Door => {
@@ -1197,6 +1208,31 @@ impl Builder<'_> {
         self.add(node);
     }
 
+    /// Adds the song of the level, if it has one, and returns what makes it play.
+    fn music(&mut self, event: &'static str) -> Option<(&'static str, String)> {
+        // The names in `level_sounds_music_portal.txt`, which also has their volumes.
+        let song = match self.music? {
+            Song::SubjectNameHere => "Portal.song1",
+            Song::TasteOfBlood => "Portal.song2",
+            Song::AndroidHell => "Portal.song3",
+            Song::SelfEsteemFund => "Portal.song4",
+            Song::ProceduralJiggleBone => "Portal.song5",
+            Song::DegreesKelvin => "Portal.room9_OFortuna",
+            Song::StopWhatYouAreDoing => "Portal.song7",
+            Song::PartyEscort => "Portal.song8",
+            Song::NotAGoodPerson => "Portal.song9",
+            Song::NoCakeForYou => "Portal.song10",
+            Song::YouCantEscape => "Portal.song11",
+            Song::StillAlive => "Portal.song_credits",
+        };
+        self.sound("music", song, [0, 0, 64]);
+        // Heard everywhere, besides what the other sounds have.
+        if let Some(node) = self.parts.entities.last_mut() {
+            *node = node.clone().replace("spawnflags", 49);
+        }
+        Some(output(event, &self.name("music"), "PlaySound", 0))
+    }
+
     /// Adds a background sound, see [`soundscape`].
     fn background(&mut self, at: [i32; 3], sound: &str, radius: i32) {
         let node = soundscape(self.at(at), sound, radius, self.ids);
@@ -1315,10 +1351,13 @@ impl Builder<'_> {
         self.detail(vec![blocker]);
         // Its posts almost touch the frame of the door.
         self.field(46);
-        let closing = LEAVES.map(|leaf| output("OnStartTouch", &self.name(leaf), "Close", 0));
+        let mut outputs: Vec<_> = LEAVES
+            .map(|leaf| output("OnStartTouch", &self.name(leaf), "Close", 0))
+            .into();
+        outputs.extend(self.music("OnStartTouch"));
         // Who touches this is already past the door, even along the wall.
         let past = [[-64, -64, 0], [-24, 64, 104]];
-        self.trigger("trigger_once", past, 1, |node| node, closing.to_vec());
+        self.trigger("trigger_once", past, 1, |node| node, outputs);
         self.chamber_sign(element.number);
         self.background([(near[0] + far[0]) / 2, 0, 96], "tight_space", 256);
 

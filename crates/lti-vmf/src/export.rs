@@ -440,6 +440,17 @@ mod tests {
     }
 
     #[test]
+    fn music_starts_with_the_level_when_there_is_no_door() {
+        let mut level = Level::room("test", [4, 4, 2]);
+        let silent = export(&level).unwrap();
+        level.music = Some(lti_level::Song::StillAlive);
+        let vmf = export(&level).unwrap();
+        for text in ["Portal.song_credits", "music,PlaySound,,0,-1"] {
+            assert!(vmf.contains(text) && !silent.contains(text), "{text}");
+        }
+    }
+
+    #[test]
     fn no_corridor_is_left_without_cubemaps() {
         // A bent corridor: every cell must have a cubemap in it or next to it.
         let mut level = Level::new("corridor");

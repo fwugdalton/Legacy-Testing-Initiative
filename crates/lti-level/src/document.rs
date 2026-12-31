@@ -6,6 +6,7 @@ use crate::element::{Element, StartingGun};
 use crate::grid::Cell;
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
+use crate::music::Song;
 
 /// A level being edited.
 ///
@@ -38,6 +39,7 @@ struct Swap<T> {
 struct Change {
     name: Option<Swap<String>>,
     starting_gun: Option<Swap<StartingGun>>,
+    music: Option<Swap<Option<Song>>>,
     /// Cells that went from solid to open.
     opened: Vec<Cell>,
     /// Cells that went from open to solid.
@@ -97,6 +99,10 @@ impl Change {
                 before: before.starting_gun,
                 after: after.starting_gun,
             }),
+            music: (before.music != after.music).then_some(Swap {
+                before: before.music,
+                after: after.music,
+            }),
             opened: missing(after, before),
             closed: missing(before, after),
             surfaces,
@@ -117,6 +123,9 @@ impl Change {
         }
         if let Some(swap) = &self.starting_gun {
             level.starting_gun = *pick(swap, forward);
+        }
+        if let Some(swap) = &self.music {
+            level.music = *pick(swap, forward);
         }
         let (open, close) = if forward {
             (&self.opened, &self.closed)
@@ -282,6 +291,7 @@ mod tests {
                 drop(elements);
                 level.set_element(start, None);
                 level.starting_gun = StartingGun::Full;
+                level.music = Some(Song::StillAlive);
             },
             &|level| {
                 level.move_faces(&[face].into(), -1);

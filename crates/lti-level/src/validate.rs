@@ -22,7 +22,7 @@ pub enum Problem {
     MissingStart,
     /// There is no exit. The level can still be tested.
     MissingExit,
-    /// Nothing lights the level up, because it has no observation room.
+    /// Nothing lights the level up, because it has neither observation rooms nor lamps.
     Dark,
     /// The button does nothing.
     Unconnected(Face, ElementKind),
@@ -97,7 +97,8 @@ impl Level {
         if count(ElementKind::Exit) == 0 {
             problems.push(Problem::MissingExit);
         }
-        if count(ElementKind::ObservationRoom) == 0 {
+        let lights = |kind: ElementKind| kind == ElementKind::ObservationRoom || kind.is_light();
+        if !self.elements().any(|(_, element)| lights(element.kind)) {
             problems.push(Problem::Dark);
         }
 
@@ -190,6 +191,10 @@ mod tests {
         };
         let room = Element::new(ElementKind::ObservationRoom, Facing::East);
         assert!(level.place(window, room));
+        assert_eq!(level.validate(), []);
+        // Lamps in the walls are enough too.
+        let lamp = Element::new(ElementKind::OrangeLight, Facing::East);
+        level.set_element(window, Some(lamp));
         assert_eq!(level.validate(), []);
 
         // Digging into the elevator shaft.

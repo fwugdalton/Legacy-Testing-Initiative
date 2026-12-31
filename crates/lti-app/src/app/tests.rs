@@ -353,6 +353,19 @@ fn the_style_of_a_lift_is_chosen_with_the_other_mouse_button() {
 }
 
 #[test]
+fn the_color_of_a_lamp_is_chosen_with_the_other_mouse_button() {
+    let mut session = start(Language::English);
+    let place = face(1, 5, 1, Side::North);
+    session.click(session.on(place), Modifiers::NONE);
+    session.button("Light hole");
+    let kind = |session: &Session| session.level().element(place).unwrap().kind;
+    assert_eq!(kind(&session), ElementKind::WhiteLight);
+    session.open_menu(place);
+    session.button("Orange light");
+    assert_eq!(kind(&session), ElementKind::OrangeLight);
+}
+
+#[test]
 fn windows_have_three_sizes() {
     let mut session = start(Language::English);
     let place = face(1, 5, 1, Side::North);

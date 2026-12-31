@@ -256,7 +256,7 @@ pub struct Look {
     pub signs: Vec<Sign>,
     /// Bars around the glass of a window, by their two corners.
     pub bars: Vec<[[i32; 3]; 2]>,
-    /// Glass of a window, or field of an emancipation grid that is part of the element.
+    /// Glass of a window, lamp in a hole, or field of an emancipation grid that is part of the element.
     pub glass: Option<[[i32; 3]; 2]>,
 }
 
@@ -768,6 +768,15 @@ fn even(node: Node, bright: i32, hdr: i32) -> Node {
     attenuation.fold(node, |node, (key, value)| node.with(key, value))
 }
 
+/// Gives a light the color of the lamps of the pits and its brightness, without and with
+/// HDR.
+fn orange(node: Node, [ldr, hdr]: [i32; 2]) -> Node {
+    node.with("_light", format_args!("236 135 74 {ldr}"))
+        .with("_lightHDR", format_args!("255 156 83 {hdr}"))
+        .with("_lightscaleHDR", 1)
+        .with("_quadratic_attn", 1)
+}
+
 /// Direction that is square to two others.
 fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
     [
@@ -885,6 +894,8 @@ impl Builder<'_> {
             ElementKind::RocketTurret => self.rocket_turret(element.yaw()),
             ElementKind::SecurityCamera => self.camera(),
             ElementKind::ObservationRoom => self.observation_room(element),
+            ElementKind::WhiteLight => self.light_hole(element, material::WHITE_LAMP),
+            ElementKind::OrangeLight => self.light_hole(element, material::ORANGE_LAMP),
         }
     }
 
@@ -1043,14 +1054,8 @@ impl Builder<'_> {
         let mut lamps = Vec::new();
         for y in [-64, 60] {
             self.dig_way([from, y, edge], [to, y + 4, end]);
-            let [min, max] = self.area([from, y, lamp], [to, y + 4, end]);
-            let mut lamp = Brush::plain(min, max, material::NODRAW);
-            for (material, side) in lamp.sides.iter_mut().zip(Side::ALL) {
-                if side == into.opposite() {
-                    *material = material::HIDDEN_LAMP;
-                }
-            }
-            lamps.push(solid(&lamp, self.ids));
+            let area = self.area([from, y, lamp], [to, y + 4, end]);
+            lamps.push(self.shining(area, into, material::HIDDEN_LAMP));
         }
         self.detail(lamps);
     }
@@ -1325,6 +1330,72 @@ impl Builder<'_> {
             ([0, middle + half, low], [0, end, high]),
         ];
         self.show_inside(&wall, [-64, middle, 64], self.wall);
+    }
+
+    /// Square hole in a quarter of the face, which fits the squares of the metal walls, with
+    /// a lamp at the bottom. Its size comes from the ones in the original maps.
+    fn light_hole(&mut self, element: Element, lamp: &'static str) {
+        const SIZE: i32 = BLOCK_SIZE / 2;
+        const DEPTH: i32 = 48;
+        // Elements on a ceiling are already turned.
+        let [a, b] = match (self.side, element.facing) {
+            (Side::Up, _) | (_, Facing::East) => [0, 0],
+            (_, Facing::North) => [0, -SIZE],
+            (_, Facing::West) => [-SIZE, -SIZE],
+            (_, Facing::South) => [-SIZE, 0],
+        };
+        let (end_a, end_b) = (a + SIZE, b + SIZE);
+        let bottom = self.area(self.off(-DEPTH, a, b), self.off(-DEPTH - 1, end_a, end_b));
+        let hole = self.area(self.off(0, a, b), self.off(-DEPTH - 1, end_a, end_b));
+        self.parts.holes.push((hole, self.wall));
+        if lamp == material::ORANGE_LAMP {
+            // Alone it only lights the pits, so this makes it reach the chamber as much as
+            // the white one does.
+            let down = if self.side == Side::Up { -90 } else { 0 };
+            let spot = self
+                .point(
+                    "light_spot",
+                    self.off(4 - DEPTH, a + SIZE / 2, b + SIZE / 2),
+                )
+                .with("angles", self.angles([down, 180, 0]))
+                .with("pitch", down)
+                .with("_inner_cone", 0)
+                .with("_cone", 90)
+                .with("_exponent", 1);
+            let spot = orange(spot, [2000; 2]);
+            self.add(spot);
+        }
+        let lamp = self.shining(bottom, self.side, lamp);
+        self.detail(vec![lamp]);
+
+        self.parts.look.glass = Some(bottom);
+        let other = [-SIZE - a, -SIZE - b];
+        let wall = [
+            // The other half of the face, and what is left of this one.
+            (self.off(0, other[0], -SIZE), self.off(0, -a, SIZE)),
+            (self.off(0, a, other[1]), self.off(0, end_a, -b)),
+        ];
+        self.show_inside(&wall, self.off(SIZE, 0, 0), self.wall);
+        let sides = [
+            (self.off(0, a, b), self.off(-DEPTH, a, end_b)),
+            (self.off(0, end_a, b), self.off(-DEPTH, end_a, end_b)),
+            (self.off(0, a, b), self.off(-DEPTH, end_a, b)),
+            (self.off(0, a, end_b), self.off(-DEPTH, end_a, end_b)),
+        ];
+        let middle = self.off(-DEPTH / 2, a + SIZE / 2, b + SIZE / 2);
+        self.show_inside(&sides, middle, self.wall);
+    }
+
+    /// Brush that shines, seen only from the side it looks at. That is the opposite of
+    /// the one where it is.
+    fn shining(&mut self, [min, max]: [[i32; 3]; 2], side: Side, material: &'static str) -> Node {
+        let mut lamp = Brush::plain(min, max, material::NODRAW);
+        for (sides, other) in lamp.sides.iter_mut().zip(Side::ALL) {
+            if other == side.opposite() {
+                *sides = material;
+            }
+        }
+        solid(&lamp, self.ids)
     }
 
     /// Door, short corridor and elevator that ends the level.
@@ -2288,15 +2359,9 @@ impl Builder<'_> {
         });
         let solids = solids.collect();
         self.detail(solids);
-        let [ldr, hdr] = light;
-        let node = self
-            // Not too close to the grate.
-            .point("light", self.off((92 - lamp).min(-60), 0, -32))
-            .with("_light", format_args!("236 135 74 {ldr}"))
-            .with("_lightHDR", format_args!("255 156 83 {hdr}"))
-            .with("_lightscaleHDR", 1)
-            .with("_quadratic_attn", 1);
-        self.add(node);
+        // Not too close to the grate.
+        let node = self.point("light", self.off((92 - lamp).min(-60), 0, -32));
+        self.add(orange(node, light));
     }
 
     /// Platform on a piston, which rests on the floor and goes up some blocks.
@@ -3162,6 +3227,40 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn lamps_stay_in_a_corner_of_their_face() {
+        let level = Level::room("test", [1, 1, 1]);
+        let facings = [Facing::East, Facing::North, Facing::West, Facing::South];
+        for face in level.faces().filter(|face| face.side != Side::Down) {
+            let holes = facings.map(|facing| {
+                let mut level = level.clone();
+                level.set_surface(face, Surface::NoPortal);
+                let light = Element::new(ElementKind::WhiteLight, facing);
+                level.set_element(face, Some(light));
+                let parts = build(&level, &mut Ids::default());
+                let [([min, max], surface)] = parts.holes[..] else {
+                    panic!("there is one hole");
+                };
+                assert_eq!(surface, Surface::NoPortal);
+                let behind = face.cell.neighbor(face.side);
+                let edge = light.edge(face).normal();
+                for (axis, block) in [behind.x, behind.y, behind.z].into_iter().enumerate() {
+                    let start = block * BLOCK_SIZE;
+                    assert!(min[axis] >= start && max[axis] <= start + BLOCK_SIZE);
+                    // It touches the edge the element looks at.
+                    match edge[axis] {
+                        1 => assert_eq!(max[axis], start + BLOCK_SIZE),
+                        -1 => assert_eq!(min[axis], start),
+                        _ => {}
+                    }
+                }
+                min
+            });
+            let corners: std::collections::BTreeSet<_> = holes.into_iter().collect();
+            assert_eq!(corners.len(), 4, "{:?}", face.side);
         }
     }
 

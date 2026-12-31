@@ -20,7 +20,7 @@ pub use element::{
     Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_PANE, MAX_WINDOW, MIN_TILT, StartingGun,
 };
 pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, starts_section};
-pub use level::{Face, Level, Surface};
+pub use level::{Face, Level, Squares, Surface};
 pub use lights::{Light, Line};
 pub use link::{Connection, MAX_BUTTONS};
 pub use project::{FORMAT_NAME, FORMAT_VERSION, ProjectError};

@@ -7,9 +7,13 @@ use lti_level::{BLOCK_SIZE, Cell, Face, Level, Side, Surface, starts_section};
 
 use crate::material;
 
-/// Surface shown by each side of a block, in the order of [`Side::ALL`].
-/// `None` means the side touches another solid block and is never seen.
-type SideSurfaces = [Option<Surface>; 6];
+/// Material shown by each side of a piece of a block, in the order of [`Side::ALL`].
+/// `None` means the side touches something solid and is never seen.
+type SideMaterials = [Option<&'static str>; 6];
+
+/// Edge of the pieces blocks are made of, in Source units. The squares of a metal wall
+/// may change from one piece to the next.
+const PIECE: i32 = BLOCK_SIZE / 2;
 
 /// An axis-aligned solid, in Source units.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,29 +70,24 @@ impl Brush {
     }
 }
 
-/// Solid blocks that form a box and can become one brush.
+/// Solid pieces that form a box and can become one brush. Their coordinates count
+/// halves of a block.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Blocks {
-    /// Block with the smallest coordinates.
+struct Pieces {
+    /// Piece with the smallest coordinates.
     min: Cell,
-    /// Block with the largest coordinates, included in the box.
+    /// Piece with the largest coordinates, included in the box.
     max: Cell,
-    /// Visible surface of each side, in the order of [`Side::ALL`].
-    sides: SideSurfaces,
+    /// What each side shows, in the order of [`Side::ALL`].
+    sides: SideMaterials,
 }
 
-impl From<Blocks> for Brush {
-    fn from(Blocks { min, max, sides }: Blocks) -> Self {
-        let mut materials = [material::NODRAW; 6];
-        for ((material, side), shown) in materials.iter_mut().zip(Side::ALL).zip(sides) {
-            if let Some(surface) = shown {
-                *material = material::for_surface(surface, side);
-            }
-        }
+impl From<Pieces> for Brush {
+    fn from(Pieces { min, max, sides }: Pieces) -> Self {
         Self {
-            min: [min.x, min.y, min.z].map(|block| block * BLOCK_SIZE),
-            max: [max.x, max.y, max.z].map(|block| (block + 1) * BLOCK_SIZE),
-            sides: materials,
+            min: [min.x, min.y, min.z].map(|piece| piece * PIECE),
+            max: [max.x, max.y, max.z].map(|piece| (piece + 1) * PIECE),
+            sides: sides.map(|shown| shown.unwrap_or(material::NODRAW)),
         }
     }
 }
@@ -124,11 +123,11 @@ pub fn build(level: &Level, holes: &[([[i32; 3]; 2], Surface)]) -> Vec<Brush> {
 ///
 /// Every solid block that touches an open cell is included, even if only by an
 /// edge or a corner. That makes the shell watertight by construction.
-fn merged(level: &Level) -> Vec<Blocks> {
+fn merged(level: &Level) -> Vec<Pieces> {
     let mut pending = shell(level);
     let mut boxes = Vec::new();
     while let Some((&start, &sides)) = pending.first_key_value() {
-        let mut blocks = Blocks {
+        let mut blocks = Pieces {
             min: start,
             max: start,
             sides,
@@ -148,8 +147,8 @@ fn merged(level: &Level) -> Vec<Blocks> {
 }
 
 /// Finds the solid blocks around the open cells, the ones the elements need, and
-/// what each side shows.
-fn shell(level: &Level) -> BTreeMap<Cell, SideSurfaces> {
+/// what each side shows. They are cut into pieces.
+fn shell(level: &Level) -> BTreeMap<Cell, SideMaterials> {
     let solids: BTreeSet<Cell> = level
         .open_cells()
         .flat_map(|c| {
@@ -166,29 +165,44 @@ fn shell(level: &Level) -> BTreeMap<Cell, SideSurfaces> {
         .collect();
     solids
         .into_iter()
-        .map(|solid| {
+        .flat_map(|solid| {
+            let first = Cell::new(solid.x * 2, solid.y * 2, solid.z * 2);
+            let last = Cell::new(first.x + 1, first.y + 1, first.z + 1);
+            cells(first, last).map(move |piece| (solid, piece))
+        })
+        .map(|(solid, piece)| {
             let sides = Side::ALL.map(|side| {
                 // The face belongs to the open cell, seen from the other side.
                 let face = Face {
                     cell: solid.neighbor(side),
                     side: side.opposite(),
                 };
-                level.has_face(face).then(|| level.surface(face))
+                let is_shown = block(piece.neighbor(side)) != solid && level.has_face(face);
+                is_shown.then(|| {
+                    let squares = level.squares(face, piece);
+                    material::for_block(level.surface(face), side, squares)
+                })
             });
-            (solid, sides)
+            (piece, sides)
         })
         .collect()
 }
 
+/// Block a piece belongs to.
+const fn block(piece: Cell) -> Cell {
+    let [x, y, z] = [piece.x, piece.y, piece.z];
+    Cell::new(x.div_euclid(2), y.div_euclid(2), z.div_euclid(2))
+}
+
 /// Extends the box by one layer, or returns `None` if the layer does not fit.
-fn grow(blocks: &Blocks, side: Side, pending: &BTreeMap<Cell, SideSurfaces>) -> Option<Blocks> {
+fn grow(blocks: &Pieces, side: Side, pending: &BTreeMap<Cell, SideMaterials>) -> Option<Pieces> {
     let max = blocks.max.neighbor(side);
     let ahead = match side {
         Side::East | Side::West => max.x,
         Side::North | Side::South => max.y,
         Side::Up | Side::Down => max.z,
     };
-    if starts_section(ahead) {
+    if ahead.rem_euclid(2) == 0 && starts_section(ahead / 2) {
         return None;
     }
     // The new layer has the shape of the box, flattened along `side`.
@@ -201,7 +215,7 @@ fn grow(blocks: &Blocks, side: Side, pending: &BTreeMap<Cell, SideSurfaces>) -> 
     for cell in cells(min, max) {
         sides = merge(sides, *pending.get(&cell)?)?;
     }
-    Some(Blocks {
+    Some(Pieces {
         min: blocks.min,
         max,
         sides,
@@ -209,8 +223,8 @@ fn grow(blocks: &Blocks, side: Side, pending: &BTreeMap<Cell, SideSurfaces>) -> 
 }
 
 /// Combines two sets of sides, or returns `None` if they show different
-/// surfaces. A hidden side accepts anything.
-fn merge(a: SideSurfaces, b: SideSurfaces) -> Option<SideSurfaces> {
+/// materials. A hidden side accepts anything.
+fn merge(a: SideMaterials, b: SideMaterials) -> Option<SideMaterials> {
     let mut merged = a;
     for (slot, other) in merged.iter_mut().zip(b) {
         match (*slot, other) {
@@ -253,7 +267,7 @@ mod tests {
         let mut covered = BTreeSet::new();
         for brush in merged(&level) {
             for cell in cells(brush.min, brush.max) {
-                assert!(!level.is_open(cell), "brush covers open cell {cell:?}");
+                assert!(!level.is_open(block(cell)), "brush covers open {cell:?}");
                 assert!(covered.insert(cell), "overlap at {cell:?}");
             }
         }
@@ -262,16 +276,22 @@ mod tests {
 
     #[test]
     fn merging_preserves_every_visible_surface() {
-        let level = sample();
+        let mut level = sample();
+        let faces: Vec<Face> = level.faces().collect();
+        for face in faces.into_iter().filter(|face| face.side == Side::East) {
+            level.set_surface(face, Surface::NoPortal);
+        }
         for brush in merged(&level) {
-            for cell in cells(brush.min, brush.max) {
+            for piece in cells(brush.min, brush.max) {
                 for (side, shown) in Side::ALL.into_iter().zip(brush.sides) {
                     let face = Face {
-                        cell: cell.neighbor(side),
+                        cell: block(piece.neighbor(side)),
                         side: side.opposite(),
                     };
                     if level.has_face(face) {
-                        assert_eq!(shown, Some(level.surface(face)));
+                        let squares = level.squares(face, piece);
+                        let material = material::for_block(level.surface(face), side, squares);
+                        assert_eq!(shown, Some(material));
                     }
                 }
             }

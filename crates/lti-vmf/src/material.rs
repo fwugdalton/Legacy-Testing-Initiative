@@ -4,7 +4,7 @@
 //! Metal materials carry `%noportal` in the game files, which is what makes the
 //! engine reject portals on them.
 
-use lti_level::{Side, Surface};
+use lti_level::{Side, Squares, Surface};
 
 /// Covers faces nobody can see. `vbsp` removes them from the final map.
 pub const NODRAW: &str = "TOOLS/TOOLSNODRAW";
@@ -74,17 +74,41 @@ pub const HAZARD_HEIGHT: i32 = 8;
 /// Texture scale that maps one 512 pixel texture to one 128 unit block.
 pub const TEXTURE_SCALE: &str = "0.25";
 
-/// One representative of every material a surface can have, as arguments for
-/// [`for_surface`]. The walls stand for the four horizontal sides.
-pub const SURFACE_MATERIALS: [(Surface, Side); 5] = [
-    (Surface::Portal, Side::Up),
-    (Surface::Portal, Side::Down),
-    (Surface::Portal, Side::East),
-    (Surface::NoPortal, Side::Up),
-    (Surface::NoPortal, Side::East),
+/// Every material a surface can have, in the order the renderer expects: floor, ceiling
+/// and wall of concrete, floor of metal, and the squares of metal from small to large.
+pub const SURFACE_MATERIALS: [(Surface, &str); 7] = [
+    (Surface::Portal, for_surface(Surface::Portal, Side::Up)),
+    (Surface::Portal, for_surface(Surface::Portal, Side::Down)),
+    (Surface::Portal, for_surface(Surface::Portal, Side::East)),
+    (Surface::NoPortal, for_surface(Surface::NoPortal, Side::Up)),
+    (Surface::NoPortal, METAL),
+    (Surface::NoPortal, MEDIUM_METAL),
+    (Surface::NoPortal, LARGE_METAL),
 ];
 
-/// Chooses the material of a visible brush side.
+/// Metal wall with small squares.
+const METAL: &str = "METAL/METALWALL048B";
+
+/// The same with medium ones.
+const MEDIUM_METAL: &str = "METAL/METALWALL048B_MED";
+
+/// The same with large ones.
+const LARGE_METAL: &str = "METAL/METALWALL048B_LRG";
+
+/// Material of a visible side of the blocks of a level, whose metal has squares of
+/// several sizes.
+#[must_use]
+pub const fn for_block(surface: Surface, side: Side, squares: Squares) -> &'static str {
+    match (surface, side, squares) {
+        (Surface::Portal, ..) | (_, Side::Up, _) | (.., Squares::Small) => {
+            for_surface(surface, side)
+        }
+        (.., Squares::Medium) => MEDIUM_METAL,
+        (.., Squares::Large) => LARGE_METAL,
+    }
+}
+
+/// Chooses the material of a visible brush side. Metal has small squares.
 ///
 /// `side` is the side of the solid block, so [`Side::Up`] is a floor.
 #[must_use]
@@ -94,6 +118,6 @@ pub const fn for_surface(surface: Surface, side: Side) -> &'static str {
         (Surface::Portal, Side::Down) => "CONCRETE/CONCRETE_MODULAR_CEILING001A",
         (Surface::Portal, _) => "CONCRETE/CONCRETE_MODULAR_WALL001A",
         (Surface::NoPortal, Side::Up) => "METAL/METAL_MODULAR_FLOOR001",
-        (Surface::NoPortal, _) => "METAL/METALWALL048B",
+        (Surface::NoPortal, _) => METAL,
     }
 }

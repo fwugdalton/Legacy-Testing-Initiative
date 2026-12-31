@@ -6,15 +6,14 @@
 use lti_assets::GameFiles;
 use lti_compile::PortalInstall;
 use lti_level::{Element, ElementKind, Facing, Level};
-use lti_vmf::{SURFACE_MATERIALS, material_name};
+use lti_vmf::SURFACE_MATERIALS;
 
 #[test]
 #[ignore = "needs Portal"]
 fn every_surface_has_a_texture_and_the_right_portal_rule() {
     let install = PortalInstall::detect().unwrap();
     let files = GameFiles::open(install.root()).unwrap();
-    for (surface, side) in SURFACE_MATERIALS {
-        let name = material_name(surface, side);
+    for (surface, name) in SURFACE_MATERIALS {
         // The generator assumes that one texture covers exactly one block.
         let image = files.texture(name).unwrap();
         assert_eq!((image.width, image.height), (512, 512), "{name}");

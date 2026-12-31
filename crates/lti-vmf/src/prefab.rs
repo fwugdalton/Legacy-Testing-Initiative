@@ -1348,23 +1348,25 @@ impl Builder<'_> {
         let bottom = self.area(self.off(-DEPTH, a, b), self.off(-DEPTH - 1, end_a, end_b));
         let hole = self.area(self.off(0, a, b), self.off(-DEPTH - 1, end_a, end_b));
         self.parts.holes.push((hole, self.wall));
-        if lamp == material::ORANGE_LAMP {
-            // Alone it only lights the pits, so this makes it reach the chamber as much as
-            // the white one does.
-            let down = if self.side == Side::Up { -90 } else { 0 };
-            let spot = self
-                .point(
-                    "light_spot",
-                    self.off(4 - DEPTH, a + SIZE / 2, b + SIZE / 2),
-                )
-                .with("angles", self.angles([down, 180, 0]))
-                .with("pitch", down)
-                .with("_inner_cone", 0)
-                .with("_cone", 90)
-                .with("_exponent", 1);
-            let spot = orange(spot, [2000; 2]);
-            self.add(spot);
-        }
+        // The brightness of the lamps is fixed by the game and too weak, so this adds to it.
+        let down = if self.side == Side::Up { -90 } else { 0 };
+        let middle = self.off(4 - DEPTH, a + SIZE / 2, b + SIZE / 2);
+        let spot = self
+            .point("light_spot", middle)
+            .with("angles", self.angles([down, 180, 0]))
+            .with("pitch", down)
+            .with("_inner_cone", 0)
+            .with("_cone", 90)
+            .with("_exponent", 1);
+        let spot = if lamp == material::ORANGE_LAMP {
+            orange(spot, [1500; 2])
+        } else {
+            spot.with("_light", "250 240 205 550")
+                .with("_lightHDR", "250 240 205 550")
+                .with("_lightscaleHDR", 1)
+                .with("_quadratic_attn", 1)
+        };
+        self.add(spot);
         let lamp = self.shining(bottom, self.side, lamp);
         self.detail(vec![lamp]);
 

@@ -5,7 +5,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::element::{CubeType, Element, ElementKind, StartingGun, Trace, always, one, usual_tilt};
+use crate::element::{
+    CubeType, Element, ElementKind, Hazard, StartingGun, Trace, always, one, usual_tilt,
+};
 use crate::grid::{Cell, Facing, Side};
 use crate::level::{Face, Level, Surface};
 use crate::link::Connection;
@@ -25,8 +27,8 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 /// was another element, panels on the floor were pillars and lifts could be of concrete. Up
 /// to version 6, portals on walls were always upright, whatever `facing` said. Up to version
 /// 7, toxic goo was in a hole of its own under each floor that had it. Version 9 added the
-/// walls with a hole.
-pub const FORMAT_VERSION: u32 = 9;
+/// walls with a hole, and version 10 the other fields of emancipation grids.
+pub const FORMAT_VERSION: u32 = 10;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]
@@ -121,6 +123,8 @@ struct PlacedElement {
     aside: Option<Facing>,
     #[serde(default, skip_serializing_if = "is_usual_trace")]
     trace: Trace,
+    #[serde(default, skip_serializing_if = "is_usual_hazard")]
+    hazard: Hazard,
     /// Whether a lift accepted portals, up to version 5.
     #[serde(default, skip_serializing)]
     concrete: bool,
@@ -161,6 +165,15 @@ const fn is_usual_tilt(tilt: &u8) -> bool {
 )]
 fn is_usual_trace(trace: &Trace) -> bool {
     *trace == Trace::default()
+}
+
+/// Tells whether what an emancipation grid does does not need to be written.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+fn is_usual_hazard(hazard: &Hazard) -> bool {
+    *hazard == Hazard::default()
 }
 
 /// Tells whether what a cube is does not need to be written.
@@ -254,6 +267,7 @@ impl Level {
                     active: element.active,
                     aside: element.aside,
                     trace: element.trace,
+                    hazard: element.hazard,
                     concrete: false,
                     logic: None,
                 })
@@ -319,6 +333,7 @@ impl Level {
             active,
             aside,
             trace,
+            hazard,
             concrete,
             ..
         } in project.elements
@@ -338,6 +353,7 @@ impl Level {
                 active,
                 aside,
                 trace,
+                hazard,
             };
             if header.version < 5 && kind.is_thin() {
                 // What these were before there was a choice.
@@ -465,6 +481,7 @@ mod tests {
             active: Some(false),
             aside: Some(Facing::North),
             trace: Trace::Sign,
+            hazard: Hazard::Force,
             ..Element::new(ElementKind::PedestalButton, Facing::East)
         };
         level.set_element(button, Some(element));

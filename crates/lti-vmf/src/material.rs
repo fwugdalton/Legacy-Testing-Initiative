@@ -37,6 +37,12 @@ pub const PIT_GLOW: &str = "METAL/METALWALL048C_GRADIENT";
 /// Surface of the toxic goo. It makes the brush liquid.
 pub const GOO: &str = "NATURE/HAZARD_LIQUID";
 
+/// Red beams that go from one side of the picture to the other.
+pub const LASER_FIELD: &str = "EFFECTS/LASERPLANE";
+
+/// Net of light, which shows less from afar.
+pub const FORCE_FIELD: &str = "EFFECTS/COMBINESHIELD/COMSHIELDWALL3";
+
 /// Glass, also the one on the platforms. Their model is only the frame.
 pub const GLASS: &str = "GLASS/GLASSWINDOW_FROSTED_003";
 

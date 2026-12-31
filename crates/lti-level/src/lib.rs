@@ -18,8 +18,8 @@ mod validate;
 
 pub use document::Document;
 pub use element::{
-    CubeType, Element, ElementKind, MAX_LIFT, MAX_NUMBER, MAX_SECONDS, MAX_WINDOW, MIN_TILT,
-    StartingGun, Trace,
+    CubeType, Element, ElementKind, Hazard, MAX_LIFT, MAX_NUMBER, MAX_SECONDS, MAX_WINDOW,
+    MIN_TILT, StartingGun, Trace,
 };
 pub use goo::GOO_DEPTH;
 pub use grid::{BLOCK_SIZE, Cell, Facing, MAX_COORDINATE, ParseCellError, Side, starts_section};

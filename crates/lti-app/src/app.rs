@@ -9,8 +9,8 @@ use eframe::egui::containers::menu::MenuConfig;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, ViewportCommand};
 use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
-    Cell, CubeType, Document, Element, ElementKind, Face, Facing, Level, MAX_LIFT, MAX_NUMBER,
-    MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
+    Cell, CubeType, Document, Element, ElementKind, Face, Facing, Hazard, Level, MAX_LIFT,
+    MAX_NUMBER, MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -69,6 +69,8 @@ enum Action {
     Height(u8),
     /// Sets what the selected cubes and droppers have.
     Cube(CubeType),
+    /// Sets what the selected emancipation grids do.
+    Hazard(Hazard),
     /// Puts a dropper over the selected cube, or takes it away.
     ToggleDropper,
     /// Sets whether the selected droppers replace a cube that something destroys.
@@ -644,6 +646,9 @@ impl App {
             }
             Action::Cube(cube) => {
                 self.change_elements(|element| Some(Element { cube, ..element }));
+            }
+            Action::Hazard(hazard) => {
+                self.change_elements(|element| Some(Element { hazard, ..element }));
             }
             Action::Respawn(respawn) => {
                 self.change_elements(|element| Some(Element { respawn, ..element }));
@@ -1256,6 +1261,16 @@ impl App {
                     (format!("{tilt}°"), Action::Tilt(tilt), current)
                 };
                 options(ui, tilts.map(option).collect());
+            });
+        }
+        if kind == ElementKind::EmancipationGrid {
+            ui.menu_button(texts.get("hazard-type"), |ui| {
+                let option = |hazard| {
+                    let current = element.hazard == hazard;
+                    let text = texts.get(messages::hazard(hazard));
+                    (text, Action::Hazard(hazard), current)
+                };
+                options(ui, Hazard::ALL.map(option).into());
             });
         }
         let has_cube = matches!(kind, ElementKind::Cube | ElementKind::CubeDropper);

@@ -16,7 +16,7 @@ const MAX_GRID_WIDTH: usize = 8;
 pub enum ElementKind {
     /// The player simply appears here.
     Start,
-    /// Elevator that brings the player, behind a wall. A small room with the sign of the
+    /// Elevator that brings the player, behind a wall. A corridor with the sign of the
     /// chamber comes after it.
     Entrance,
     /// Door and elevator that end the level, behind a wall. There is a sign over the door.
@@ -225,7 +225,7 @@ impl Element {
     #[must_use]
     pub fn footprint(self, face: Face) -> (Vec<Cell>, Vec<Cell>) {
         let (depth, height) = match self.kind {
-            ElementKind::Entrance => (4, 2),
+            ElementKind::Entrance => (5, 2),
             ElementKind::Exit => (4, 3),
             ElementKind::CubeDropper => {
                 let first = face.cell.neighbor(Side::Up);

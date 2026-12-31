@@ -214,7 +214,7 @@ mod tests {
         assert!(level.toggle_connection(first, second));
         assert!(level.buttons(first).eq([button]));
         assert!(level.buttons(second).eq([first]));
-        // The line leaves from the edge of the hatch.
+        // The line leaves from the edge of the tube, in the middle of its four blocks.
         let connection = Connection {
             from: first,
             to: second,
@@ -223,10 +223,10 @@ mod tests {
         assert!(!line.lights.is_empty());
         for light in &line.lights {
             assert!(
-                light.max[0] <= 2 * 128
-                    || light.min[0] >= 4 * 128
-                    || light.max[1] <= 2 * 128
-                    || light.min[1] >= 4 * 128,
+                light.max[0] <= 3 * 128 - 72
+                    || light.min[0] >= 3 * 128 + 72
+                    || light.max[1] <= 3 * 128 - 72
+                    || light.min[1] >= 3 * 128 + 72,
                 "{light:?}"
             );
         }

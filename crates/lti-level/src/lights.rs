@@ -7,7 +7,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use crate::element::{Element, ElementKind, Trace};
+use crate::element::{ElementKind, Trace};
 use crate::grid::{BLOCK_SIZE, Cell, Side, starts_section};
 use crate::level::{Face, Level};
 use crate::link::Connection;
@@ -28,6 +28,17 @@ const ROWS: [&[i32]; 3] = [&[64], &[64, 24], &[88, 48, 8]];
 /// How far the line of each row is from the middle of its sign. The lines to the
 /// upper signs go behind the lower ones.
 const ROW_LANES: [i32; 3] = [0, 8, -8];
+
+/// How far from its best lane a line can go so that it does not run over another one, from
+/// the best to the worst.
+const ASIDE: [i32; 7] = [0, 16, -16, 32, -32, 48, -48];
+
+/// The last lane of a block.
+const LAST_LANE: i32 = BLOCK_SIZE / 2 - 2 * HALF_WIDTH;
+
+/// Extra cost of a way that ends at a grid without touching the side of a post. The
+/// others may take a few blocks more.
+const NOT_BESIDE_POST: i32 = 60;
 
 /// Smallest distance between the middles of two signs: the width of the frame.
 const SIGN_SPACE: i32 = 36;
@@ -53,6 +64,21 @@ pub struct Light {
     pub axis: Option<usize>,
 }
 
+/// Plate with some dots, as in the original maps. Every plate of what gives the order has as
+/// many, so one can tell what it is connected to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plate {
+    /// The square it takes, without an axis.
+    pub place: Light,
+    /// Where the upper side of its picture is.
+    pub up: Side,
+    /// How many dots it has, from one to [`MAX_DOTS`].
+    pub dots: u8,
+}
+
+/// Most dots a plate of the game has.
+pub const MAX_DOTS: u8 = 4;
+
 /// Everything that shows whether the button of a connection is down.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -61,6 +87,9 @@ pub struct Line {
     /// Sign on the wall beside the door: a square without an axis. There is none
     /// if no wall near the door is free.
     pub sign: Option<Light>,
+    /// Plates at its ends. With a line, there is only one, where it gets to something that
+    /// is not a door. There is none where it does not fit.
+    pub plates: Vec<Plate>,
 }
 
 /// Place for a sign on a block of wall.
@@ -74,12 +103,40 @@ struct Slot {
     lane: i32,
 }
 
+impl Slot {
+    /// Place for a plate right under the sign.
+    fn under(self) -> Self {
+        Self {
+            height: self.height - 40,
+            ..self
+        }
+    }
+}
+
 /// A face, and the direction in which the line enters it.
 type Step = (Face, Side);
 
-/// Faces a line goes over, with the directions in which it leaves the middle of
-/// each one.
-type Route = BTreeMap<Face, BTreeSet<Side>>;
+/// Faces a line goes over, in order, with the directions in which it leaves the middle of
+/// each one: first the way back, and then the way on.
+type Route = Vec<(Face, Vec<Side>)>;
+
+/// Where a line touches an element on one of its faces.
+#[derive(Debug, Clone, Copy)]
+struct End {
+    /// Distance from the middle of the face to the one of the element.
+    shift: [i32; 3],
+    /// How far the element goes from its middle, along each axis.
+    reach: [i32; 3],
+    /// Whether a line can go on under it.
+    is_over: bool,
+}
+
+impl End {
+    /// Lane that points at the element, for lines that run across an axis.
+    fn lane(&self, axis: usize) -> i32 {
+        self.shift[axis].min(LAST_LANE)
+    }
+}
 
 impl Level {
     /// The line of lights of every connection.
@@ -94,6 +151,9 @@ impl Level {
     pub fn lights(&self) -> BTreeMap<Connection, Line> {
         let mut signs: BTreeMap<Face, Vec<Slot>> = BTreeMap::new();
         let mut lines: BTreeMap<Connection, Line> = BTreeMap::new();
+        // shortcut: the game has only plates with up to four dots, so a fifth button with
+        // plates begins again at one. Use other pictures if levels need more.
+        let mut dots: BTreeMap<Face, u8> = BTreeMap::new();
         let elements = self.elements();
         let covered: BTreeSet<Face> = elements
             .flat_map(|(face, element)| self.covered(face, element))
@@ -105,17 +165,23 @@ impl Level {
             if trace == Trace::Hidden {
                 continue;
             }
+            // Only plates, without a line.
+            let is_plain = trace == Trace::Sign;
             // The free slots of each wall, and how good the best one is.
             let mut free = BTreeMap::new();
             let mut goals = BTreeMap::new();
-            for (face, (slots, distance)) in self.sign_places(to, &covered) {
+            for (face, (slots, distance)) in self.sign_places(to, &covered, is_plain) {
                 let taken = signs.get(&face).map_or(&[][..], Vec::as_slice);
                 let slots: Vec<Slot> = slots
                     .into_iter()
                     .filter(|slot| {
-                        taken.iter().all(|other| {
-                            (slot.column - other.column).abs() >= SIGN_SPACE
-                                || (slot.height - other.height).abs() >= SIGN_SPACE
+                        let under = is_plain.then(|| slot.under());
+                        let mut parts = [*slot].into_iter().chain(under);
+                        parts.all(|slot| {
+                            taken.iter().all(|other| {
+                                (slot.column - other.column).abs() >= SIGN_SPACE
+                                    || (slot.height - other.height).abs() >= SIGN_SPACE
+                            })
                         })
                     })
                     .collect();
@@ -128,57 +194,161 @@ impl Level {
                     free.insert(face, slots);
                 }
             }
-            // The line of a small element has to begin right at it, and end there if it is not
-            // in the middle.
-            let mut ends = BTreeMap::new();
-            for face in [from, to] {
-                let Some(element) = self.element(face) else {
+            let mut line = if let Some(route) = self.route(from, &goals, &signs, &goo) {
+                let Some((face, _)) = route.last() else {
                     continue;
                 };
-                let shift = element.shift(face);
-                let is_small = face == from && element.kind == ElementKind::PedestalButton;
-                if is_small || (shift != [0; 3] && element.kind.is_activator()) {
-                    ends.insert(face, shift);
-                }
-            }
-            let mut line = if let Some((face, route)) = self.route(from, &goals, &signs, &goo) {
-                let slots = free.remove(&face).unwrap_or_default();
-                let options = slots.into_iter().map(|slot| {
-                    let line = pieces(&route, &ends, Some((face, slot)), slot.lane);
-                    (slot, line)
+                let slots = free.remove(face).unwrap_or_default();
+                let start = self.end(from, route[0].0);
+                let options = slots.into_iter().flat_map(|slot| {
+                    let stop = Stop::Sign(slot);
+                    lanes(&route, start, stop).map(move |lanes| (slot, stop, lanes))
                 });
+                let options = options
+                    .map(|(slot, stop, lanes)| (slot, pieces(&route, start, stop, lanes, trace)));
                 let Some((slot, line)) = clearest(options, &lines) else {
                     continue;
                 };
-                signs.entry(face).or_default().push(slot);
+                let taken = signs.entry(*face).or_default();
+                taken.push(slot);
+                if is_plain {
+                    taken.push(slot.under());
+                }
                 line
             } else {
-                let faces = self.element(to).map(|element| self.covered(to, element));
-                let faces = faces.unwrap_or_default().into_iter();
-                let goals = faces.flat_map(|face| Side::ALL.map(|side| ((face, side), 0)));
-                let goals = goals.collect();
-                let Some((_, route)) = self.route(from, &goals, &signs, &goo) else {
+                let goals = self.touches(to);
+                let Some(route) = self.route(from, &goals, &signs, &goo) else {
                     continue;
                 };
-                let lanes = COLUMNS[0].into_iter();
-                let options = lanes.map(|lane| ((), pieces(&route, &ends, None, lane)));
-                let Some((_, line)) = clearest(options, &lines) else {
+                let Some((face, _)) = route.last() else {
+                    continue;
+                };
+                let start = self.end(from, route[0].0);
+                let end = self.end(to, *face);
+                let line = |has_plate| {
+                    let stop = Stop::Element(end, has_plate);
+                    let options = lanes(&route, start, stop);
+                    let options =
+                        options.map(|lanes| ((), pieces(&route, start, stop, lanes, trace)));
+                    clearest(options, &lines)
+                };
+                // Without room for another plate, the line goes all the way.
+                let is_free = |line: &Line| {
+                    let others = lines.values().flat_map(|line| &line.plates);
+                    let mut others = others
+                        .flat_map(|other| line.plates.iter().map(move |plate| (plate, other)));
+                    !others.any(|(plate, other)| overlap(&plate.place, &other.place))
+                };
+                let with_plate = line(true).filter(|(_, line)| is_plain || is_free(line));
+                let Some((_, line)) = with_plate.or_else(|| line(false)) else {
                     continue;
                 };
                 line
             };
-            if trace == Trace::Sign {
+            if is_plain {
                 line.lights.clear();
+            }
+            // The first plate beside a button is enough for everything it is connected to.
+            let old = lines.iter().filter(|(other, _)| other.from == from);
+            let old: Vec<Plate> = old.flat_map(|(_, line)| line.plates.clone()).collect();
+            if is_plain && !old.is_empty() && line.plates.len() > 1 {
+                let same = |plate: &Plate| old.iter().any(|old| old.place == plate.place);
+                line.plates.retain(|plate| !same(plate));
+            }
+            for plate in &mut line.plates {
+                let next = dots.len() as u8 % MAX_DOTS + 1;
+                plate.dots = *dots.entry(from).or_insert(next);
             }
             lines.insert(connection, line);
         }
         lines
     }
 
+    /// Ways in which a line can get to an element without a sign, with their extra cost.
+    fn touches(&self, to: Face) -> BTreeMap<Step, i32> {
+        let Some(element) = self.element(to) else {
+            return BTreeMap::new();
+        };
+        let faces = self.covered(to, element).into_iter();
+        if element.kind != ElementKind::EmancipationGrid {
+            let steps = faces.flat_map(|face| Side::ALL.map(|side| ((face, side), 0)));
+            return steps.collect();
+        }
+        let [across, next] = element.weave(to);
+        let steps = faces.flat_map(|face| {
+            let is_post = axis_of(face.side) == axis_of(across);
+            Side::ALL.map(|side| {
+                let is_beside = is_post && axis_of(side) != axis_of(next);
+                ((face, side), if is_beside { 0 } else { NOT_BESIDE_POST })
+            })
+        });
+        steps.collect()
+    }
+
+    /// Where lines touch an element on one of the faces it covers.
+    fn end(&self, place: Face, face: Face) -> End {
+        let half = BLOCK_SIZE / 2;
+        let mut end = End {
+            shift: [0; 3],
+            reach: [half; 3],
+            is_over: false,
+        };
+        let Some(element) = self.element(place) else {
+            return end;
+        };
+        // The dots of all pieces stay in step.
+        end.shift = element.shift(place).map(|part| part / 8 * 8);
+        match element.kind {
+            ElementKind::FloorButton | ElementKind::Door => end.is_over = true,
+            ElementKind::BallCatcher => (end.reach, end.is_over) = ([48; 3], true),
+            ElementKind::PedestalButton => (end.reach, end.is_over) = ([16; 3], true),
+            // Its long side lies along the wall.
+            ElementKind::Countdown => (end.reach, end.is_over) = ([48, 48, 16], true),
+            // Its posts, on the walls.
+            ElementKind::EmancipationGrid => {
+                let [_, next] = element.weave(place);
+                end.reach = [16; 3];
+                end.reach[axis_of(next)] = half;
+                end.is_over = true;
+            }
+            ElementKind::CubeDropper => end.reach = [56; 3],
+            // The tube in the middle of its four blocks.
+            ElementKind::Incinerator => {
+                let at = |cell: Cell| [cell.x, cell.y, cell.z];
+                let floors = element.floors(place).into_iter();
+                let aside = floors
+                    .map(|floor| [0, 1, 2].map(|axis| at(floor.cell)[axis] - at(face.cell)[axis]));
+                let sum = aside.fold([0; 3], |sum, aside| {
+                    [0, 1, 2].map(|axis| sum[axis] + aside[axis])
+                });
+                end.shift = sum.map(|part| part.signum() * half);
+                end.reach = [72; 3];
+            }
+            // What sends its beam is over the middle.
+            ElementKind::Platform => {
+                end.shift[2] = 32;
+                (end.reach, end.is_over) = ([16; 3], true);
+            }
+            kind if kind.is_portal() => {
+                end.reach = [40; 3];
+                end.reach[axis_of(element.top(place))] = half;
+            }
+            // These take the whole face.
+            _ => {}
+        }
+        end
+    }
+
     /// Walls near a door where signs can be, with their slots from the best to
     /// the worst, and how many blocks away from the door they are. `covered` are
-    /// the faces that are not free.
-    fn sign_places(&self, to: Face, covered: &BTreeSet<Face>) -> BTreeMap<Face, (Vec<Slot>, i32)> {
+    /// the faces that are not free. `is_single` asks for only one row, which has room for
+    /// plates under it.
+    fn sign_places(
+        &self,
+        to: Face,
+        covered: &BTreeSet<Face>,
+        is_single: bool,
+    ) -> BTreeMap<Face, (Vec<Slot>, i32)> {
         // Where one stands in front of the door, and the way to it from there.
         let fronts = match self.element(to) {
             Some(element) if element.kind == ElementKind::Door => {
@@ -234,7 +404,11 @@ impl Level {
             let walls: Vec<_> = walls.filter(|(face, _)| is_free(face)).collect();
             // More rows only if the blocks that touch the door need them.
             let columns = COLUMNS[0].len() * walls.len().max(1);
-            let rows = ROWS[buttons.div_ceil(columns).clamp(1, ROWS.len()) - 1];
+            let rows = if is_single {
+                ROWS[0]
+            } else {
+                ROWS[buttons.div_ceil(columns).clamp(1, ROWS.len()) - 1]
+            };
             for (mut face, away) in walls {
                 let columns = COLUMNS[usize::from(away.normal()[axis_of(away)] < 0)];
                 let slots = rows.iter().zip(ROW_LANES).flat_map(|(height, lane)| {
@@ -258,14 +432,14 @@ impl Level {
     }
 
     /// Finds the shortest way to one of the goals, given with their extra cost.
-    /// Returns the face it reached and the way there.
+    /// Returns the way there.
     fn route(
         &self,
         from: Face,
         goals: &BTreeMap<Step, i32>,
         signs: &BTreeMap<Face, Vec<Slot>>,
         goo: &BTreeMap<Cell, bool>,
-    ) -> Option<(Face, Route)> {
+    ) -> Option<Route> {
         let mut best: BTreeMap<Step, i32> = BTreeMap::new();
         let mut previous: BTreeMap<Step, Step> = BTreeMap::new();
         let mut queue = BinaryHeap::new();
@@ -316,42 +490,21 @@ impl Level {
                 }
             }
         }
-        let mut arms = Route::from([(from, BTreeSet::new())]);
-        let mut current = reached;
-        while let Some(step) = current {
-            current = previous.get(&step).copied();
-            if let Some((face, _)) = current {
-                // Some faces are openings, so the line stops before.
-                if self.has_floor_for_lights(step.0) {
-                    let back = step.1.opposite();
-                    arms.entry(step.0).or_default().insert(back);
-                }
-                let leaving = Side::ALL
-                    .into_iter()
-                    .find(|side| along(face, *side) && self.across(face, *side) == step);
-                arms.entry(face).or_default().extend(leaving);
-            }
+        let mut current = reached?;
+        let mut route = vec![(current.0, vec![current.1.opposite()])];
+        while let Some(before) = previous.get(&current) {
+            let (face, entered) = *before;
+            let back = previous.contains_key(before).then(|| entered.opposite());
+            let on = Side::ALL
+                .into_iter()
+                .find(|side| along(face, *side) && self.across(face, *side) == current);
+            let arms = back.into_iter().chain(on).collect();
+            route.push((face, arms));
+            current = *before;
         }
-        // A hatch is an opening too, so its line begins at the edge.
-        arms.retain(|face, _| !self.is_opening(*face));
-        reached.map(|(face, _)| (face, arms))
-    }
-
-    /// Tells whether the middle of a face can hold lights.
-    fn has_floor_for_lights(&self, face: Face) -> bool {
-        let is_opening = |element: Element| {
-            matches!(
-                element.kind,
-                ElementKind::Exit
-                    | ElementKind::Lift
-                    | ElementKind::Panel
-                    | ElementKind::Pillar
-                    | ElementKind::CubeDropper
-                    | ElementKind::AngledPanel
-                    | ElementKind::RocketTurret
-            ) || element.kind.is_portal()
-        };
-        !self.element(face).is_some_and(is_opening) && !self.is_opening(face)
+        route.reverse();
+        // It has to go somewhere.
+        (route.len() > 1).then_some(route)
     }
 
     /// Cost of taking a line over a face, or `None` if something is in the way.
@@ -430,12 +583,42 @@ fn clearest<T>(
     options: impl Iterator<Item = (T, Line)>,
     others: &BTreeMap<Connection, Line>,
 ) -> Option<(T, Line)> {
-    options.min_by_key(|(_, line)| {
-        let others = others.values().flat_map(|other| &other.lights);
-        others
+    let mut best = None;
+    for (tag, line) in options {
+        let lights = others.values().flat_map(|other| &other.lights);
+        let cost = lights
             .flat_map(|other| line.lights.iter().map(|light| covered(light, other)))
-            .sum::<i32>()
-    })
+            .sum::<i32>();
+        // Plates cover what is under them, too.
+        let squares = |line: &'_ Line| -> Vec<Light> {
+            line.plates.iter().map(|plate| plate.place).collect()
+        };
+        let mine = squares(&line);
+        let hidden = others.values().flat_map(|other| {
+            let theirs = squares(other).into_iter();
+            let both = theirs.chain(other.lights.iter().copied());
+            both.filter(|other| mine.iter().any(|plate| overlap(plate, other)))
+                .collect::<Vec<_>>()
+        });
+        let cost = cost + hidden.count() as i32 * BLOCK_SIZE;
+        if best.as_ref().is_none_or(|(least, _)| cost < *least) {
+            best = Some((cost, (tag, line)));
+        }
+        if cost == 0 {
+            break;
+        }
+    }
+    best.map(|(_, option)| option)
+}
+
+/// Tells whether two pieces have an area in common.
+fn overlap(a: &Light, b: &Light) -> bool {
+    let flat = axis_of(a.side);
+    a.side == b.side
+        && (0..3).all(|axis| {
+            let common = a.max[axis].min(b.max[axis]) - a.min[axis].max(b.min[axis]);
+            common > 0 || axis == flat && common == 0
+        })
 }
 
 /// Length two pieces have in common if they run over each other.
@@ -450,93 +633,357 @@ fn covered(a: &Light, b: &Light) -> i32 {
     if over { common[along] } else { 0 }
 }
 
-/// Turns the directions on each face into pieces, as long as a section allows.
-/// `ends` are the faces where the line begins or ends right at an element instead of in its
-/// lane, with how far from the middle each one is. `sign_at` is where the sign goes.
-fn pieces(
-    arms: &Route,
-    ends: &BTreeMap<Face, [i32; 3]>,
-    sign_at: Option<(Face, Slot)>,
+/// What is at the end of a line.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// The last face has a sign.
+    Sign(Slot),
+    /// The last face has what the line turns on, with or without a plate.
+    Element(End, bool),
+}
+
+/// Axis that a line which leaves a face in some direction runs across.
+fn cross_axis(face: Face, arm: Side) -> usize {
+    3 - axis_of(face.side) - axis_of(arm)
+}
+
+/// Lanes a line can take, from the best to the worst: for each axis, how far from the middle
+/// of the blocks the pieces that run across it are. A line keeps its lanes from face to face,
+/// also up the walls, and a turn changes the axis. So the way out of the first element and
+/// the way into the last one can both have the lane that points at the middle.
+fn lanes(route: &Route, start: End, stop: Stop) -> impl Iterator<Item = [i32; 3]> + use<> {
+    let axis = |place: Option<&(Face, Vec<Side>)>| {
+        let (face, arms) = place?;
+        arms.first().map(|arm| cross_axis(*face, *arm))
+    };
+    let mut best = [0; 3];
+    if let Some(axis) = axis(route.first()) {
+        best[axis] = start.lane(axis);
+    }
+    let mut fixed = None;
+    if let Some(axis) = axis(route.last()) {
+        best[axis] = match stop {
+            Stop::Sign(slot) => {
+                fixed = Some(axis);
+                slot.lane
+            }
+            Stop::Element(end, _) => end.lane(axis),
+        };
+    }
+    let options = ASIDE.into_iter().flat_map(|x| {
+        let rest = ASIDE.into_iter();
+        rest.flat_map(move |y| ASIDE.map(|z| [x, y, z]))
+    });
+    let mut options: Vec<[i32; 3]> = options
+        .filter(|aside| fixed.is_none_or(|axis| aside[axis] == 0))
+        .map(|aside| [0, 1, 2].map(|axis| best[axis] + aside[axis]))
+        .filter(|lanes| {
+            let is_inside = |lane: &i32| (-BLOCK_SIZE / 2..=LAST_LANE).contains(lane);
+            lanes.iter().all(is_inside)
+        })
+        .collect();
+    options.sort_by_key(|lanes| {
+        let away = [0, 1, 2].map(|axis| (lanes[axis] - best[axis]).abs());
+        away.iter().sum::<i32>()
+    });
+    options.into_iter()
+}
+
+/// Plate right beside an element at one end of a line, given by the face of the element and
+/// by the next one of the line, with the ways between them. `lane` is the one of the line
+/// there. There is none if `other`, what is on the next face, leaves no room for it.
+fn plate(
+    (face, mut arm): (Face, Side),
+    (next, back): (Face, Side),
+    end: End,
     lane: i32,
-) -> Line {
+    other: Option<End>,
+) -> Option<Plate> {
+    let half = BLOCK_SIZE / 2;
+    let size = 2 * HALF_SIGN;
+    let ahead = |arm: Side, at: [i32; 3]| {
+        let axis = axis_of(arm);
+        at[axis] * arm.normal()[axis]
+    };
+    let mut near = ahead(arm, end.shift) + end.reach[axis_of(arm)];
+    let mut place = face;
+    let mut inside = None;
+    if near + size > half {
+        // It goes on over the edge, or begins there if there is a corner.
+        let is_flat = next.side == face.side && next.cell == face.cell.neighbor(arm);
+        let taken = if is_flat { near + size - half } else { size };
+        inside = Some(taken);
+        if !is_flat {
+            (place, near) = (next, half - size);
+            arm = back;
+        }
+    }
+    if let (Some(taken), Some(other)) = (inside, other) {
+        let free = half - ahead(back, other.shift) - other.reach[axis_of(back)];
+        if free < taken {
+            return None;
+        }
+    }
+    let axis = axis_of(arm);
+    let across = cross_axis(place, arm);
+    let flat = axis_of(place.side);
+    let middle = [place.cell.x, place.cell.y, place.cell.z].map(|block| block * BLOCK_SIZE + half);
+    let mut min = middle;
+    min[across] += lane + HALF_WIDTH - HALF_SIGN;
+    min[axis] += if arm.normal()[axis] > 0 {
+        near
+    } else {
+        -near - size
+    };
+    let mut max = min.map(|min| min + size);
+    let height = middle[flat] + place.side.normal()[flat] * half;
+    (min[flat], max[flat]) = (height, height);
+    // On floors and ceilings, for who comes along the line.
+    let up = match (place.side, place == face) {
+        (Side::Up | Side::Down, true) => arm.opposite(),
+        (Side::Up | Side::Down, false) => arm,
+        _ => Side::Up,
+    };
+    Some(Plate {
+        place: Light {
+            side: place.side,
+            min,
+            max,
+            axis: None,
+        },
+        up,
+        dots: 1,
+    })
+}
+
+/// Turns the directions on each face into pieces, as long as a section allows.
+///
+/// Where the line needs one lane at an element and has another one on the way, it steps
+/// aside on the next face, or right at the element if it turns there.
+fn pieces(route: &Route, start: End, stop: Stop, lanes: [i32; 3], trace: Trace) -> Line {
     let mut corners = Vec::new();
     let mut sign = None;
     // Ends of the straight pieces, by side, axis and smallest corner on the
     // other two axes. The value on the axis itself is left as zero.
     let mut lines: BTreeMap<(Side, usize, [i32; 3]), Vec<[i32; 2]>> = BTreeMap::new();
-    for (face, arms) in arms {
-        let slot = sign_at
-            .filter(|(place, _)| place == face)
-            .map(|(_, slot)| slot);
-        let start = [face.cell.x, face.cell.y, face.cell.z].map(|block| block * BLOCK_SIZE);
-        // Four units off the middle, so the dots of all pieces are in step.
-        let mut middle = start.map(|start| start + BLOCK_SIZE / 2 + HALF_WIDTH + lane);
-        let flat = axis_of(face.side);
-        let mut min = middle.map(|middle| middle - HALF_WIDTH);
-        min[flat] = start[flat] + face.side.normal()[flat].max(0) * BLOCK_SIZE;
-        // Goes from the element to the lane before anything else.
-        let shift = ends.get(face).copied().filter(|_| slot.is_none());
-        let shift = shift.filter(|shift| lane != 0 || *shift != [0; 3]);
-        let aside = arms.first().zip(shift);
-        if let Some((arm, shift)) = aside {
-            let axis = axis_of(*arm);
-            middle[axis] += shift[axis] - lane;
-            min[axis] += shift[axis] - lane;
-            let across = 3 - flat - axis;
-            let lane = start[across] + BLOCK_SIZE / 2 + lane;
-            let from = start[across] + BLOCK_SIZE / 2 + shift[across];
-            let mut line = min;
-            line[across] = 0;
-            let ends = if lane > from {
-                [from, lane]
+
+    let is_straight = |index: usize| {
+        let arms = &route[index].1;
+        arms.len() == 2 && arms.iter().all(|arm| arms.contains(&arm.opposite()))
+    };
+    let last = route.len() - 1;
+    // The face where the line steps aside for each of its ends, if it has to.
+    let step = |index: usize, beside: usize, end: Option<End>| {
+        let (face, arms) = &route[index];
+        let axis = cross_axis(*face, *arms.first()?);
+        let is_off = end.is_some_and(|end| end.lane(axis) != lanes[axis]);
+        is_off.then_some(if is_straight(beside) { beside } else { index })
+    };
+    let ending = match stop {
+        Stop::Sign(_) => None,
+        Stop::Element(end, _) => Some(end),
+    };
+    let first_step = step(0, 1, Some(start));
+    let last_step = step(last, last - 1, ending)
+        // One step on each face.
+        .map(|place| {
+            if first_step == Some(place) {
+                last
             } else {
-                [lane + 2 * HALF_WIDTH, from + 2 * HALF_WIDTH]
-            };
-            if lane != from {
-                let key = (face.side, across, line);
-                lines.entry(key).or_default().push(ends);
+                place
             }
-        }
-        let straight = arms.len() == 2 && arms.iter().all(|arm| arms.contains(&arm.opposite()));
-        for arm in arms {
-            let axis = axis_of(*arm);
-            let ends = if let Some(slot) = slot {
-                // From the floor to the sign.
-                [start[axis], start[axis] + slot.height]
-            } else if straight {
-                [start[axis], start[axis] + BLOCK_SIZE]
-            } else if arm.normal()[axis] > 0 {
-                [middle[axis] + HALF_WIDTH, start[axis] + BLOCK_SIZE]
-            } else {
-                [start[axis], middle[axis] - HALF_WIDTH]
-            };
-            let mut line = min;
-            line[axis] = 0;
-            lines.entry((face.side, axis, line)).or_default().push(ends);
-        }
-        if let Some(slot) = slot {
-            let mut min = middle.map(|middle| middle - lane + slot.column - HALF_SIGN);
-            min[2] = start[2] + slot.height;
-            let mut max = min.map(|min| min + 2 * HALF_SIGN);
-            min[flat] = start[flat] + face.side.normal()[flat].max(0) * BLOCK_SIZE;
-            max[flat] = min[flat];
-            sign = Some(Light {
+        });
+
+    let mut plates = Vec::new();
+    // What is at an end, seen from the other one.
+    let end_plate = |index: usize, beside: usize, end: End, step: Option<usize>| {
+        let (face, arms) = &route[index];
+        let (next, next_arms) = &route[beside];
+        let arm = *arms.first()?;
+        // The start is behind the next face, and the end is after it.
+        let back = if index == 0 {
+            *next_arms.first()?
+        } else {
+            *next_arms.last()?
+        };
+        let across = cross_axis(*face, arm);
+        let lane = if step == Some(index) {
+            lanes[across]
+        } else {
+            end.lane(across)
+        };
+        let other = match beside {
+            0 => Some(start),
+            _ if beside == last => ending,
+            _ => None,
+        };
+        plate((*face, arm), (*next, back), end, lane, other)
+    };
+    if let Stop::Element(end, true) = stop {
+        plates.extend(end_plate(last, last - 1, end, last_step));
+    }
+    if trace == Trace::Sign {
+        plates.extend(end_plate(0, 1, start, first_step));
+    }
+
+    for (index, (face, arms)) in route.iter().enumerate() {
+        let origin = [face.cell.x, face.cell.y, face.cell.z].map(|block| block * BLOCK_SIZE);
+        let flat = axis_of(face.side);
+        let height = origin[flat] + face.side.normal()[flat].max(0) * BLOCK_SIZE;
+        let middle = origin.map(|origin| origin + BLOCK_SIZE / 2);
+        // Adds a straight piece in a lane.
+        let mut add = |axis: usize, lane: i32, [from, to]: [i32; 2]| {
+            let mut line = middle.map(|middle| middle + lane);
+            (line[axis], line[flat]) = (0, height);
+            let mut area = Light {
                 side: face.side,
-                min,
-                max,
-                axis: None,
+                min: line,
+                max: line.map(|line| line + 2 * HALF_WIDTH),
+                axis: Some(axis),
+            };
+            (area.min[axis], area.max[axis]) = (from, to);
+            area.max[flat] = height;
+            // It stops at the plate.
+            let plate = plates.iter().find(|plate| overlap(&plate.place, &area));
+            let parts = plate.map_or([[from, to], [to, to]], |plate| {
+                [[from, plate.place.min[axis]], [plate.place.max[axis], to]]
             });
-        }
-        if aside.is_some() || arms.len() > 1 && !straight {
-            let mut max = min.map(|min| min + 2 * HALF_WIDTH);
-            max[flat] = min[flat];
+            let parts = parts.into_iter().filter(|[from, to]| from < to);
+            let key = (face.side, axis, line);
+            lines.entry(key).or_default().extend(parts);
+        };
+        // Square where the line turns, by its place on both axes of the face.
+        let mut turn = |places: [i32; 3]| {
+            let mut min = places;
+            let mut max = places.map(|place| place + 2 * HALF_WIDTH);
+            (min[flat], max[flat]) = (height, height);
             corners.push(Light {
                 side: face.side,
                 min,
                 max,
                 axis: None,
             });
+        };
+        let Some(arm) = arms.first() else {
+            continue;
+        };
+        let (axis, across) = (axis_of(*arm), cross_axis(*face, *arm));
+        let edges = [origin[axis], origin[axis] + BLOCK_SIZE];
+        let end = match (index, ending) {
+            (0, _) => Some(start),
+            (index, Some(end)) if index == last => Some(end),
+            _ => None,
+        };
+        // Lanes at the lower and at the higher edge of the face, and the place between them
+        // where the line goes from one to the other.
+        let mut ends = [lanes[across]; 2];
+        let mut place = middle[axis];
+        if let (Stop::Sign(slot), true) = (stop, index == last) {
+            // From the floor to the sign.
+            add(axis, slot.lane, [edges[0], edges[0] + slot.height]);
+            let mut min = middle.map(|middle| middle + HALF_WIDTH + slot.column - HALF_SIGN);
+            min[2] = origin[2] + slot.height;
+            let mut max = min.map(|min| min + 2 * HALF_SIGN);
+            (min[flat], max[flat]) = (height, height);
+            sign = Some(Light {
+                side: face.side,
+                min,
+                max,
+                axis: None,
+            });
+            if trace == Trace::Sign {
+                let lower = |mut corner: [i32; 3]| {
+                    corner[2] += slot.under().height - slot.height;
+                    corner
+                };
+                plates.push(Plate {
+                    place: Light {
+                        side: face.side,
+                        min: lower(min),
+                        max: lower(max),
+                        axis: None,
+                    },
+                    up: Side::Up,
+                    dots: 1,
+                });
+            }
+            continue;
+        } else if let Some(end) = end {
+            let is_off = if index == 0 { first_step } else { last_step } == Some(index);
+            // With a plate, and beside what is large, any lane is good.
+            let has_plate = index > 0 && matches!(stop, Stop::Element(_, true));
+            let steps_here = is_off && end.is_over && !has_plate;
+            let lane = if is_off && !steps_here {
+                lanes[across]
+            } else {
+                end.lane(across)
+            };
+            place += end.shift[axis];
+            let is_up = arm.normal()[axis] > 0;
+            if !steps_here {
+                // Round things do not fill their square, so it goes a bit under them.
+                let reach = end.reach[axis] - if end.is_over { 2 * HALF_WIDTH } else { 0 };
+                let (before, after) = (place - reach, place + reach);
+                let piece = if is_up {
+                    [after, edges[1]]
+                } else {
+                    [edges[0], before]
+                };
+                add(axis, lane, piece);
+                continue;
+            }
+            // From the middle of the element to the lane, and then away.
+            ends = [lane; 2];
+            ends[usize::from(is_up)] = lanes[across];
+            let away = lanes[across];
+            if is_up {
+                add(axis, away, [place + 2 * HALF_WIDTH, edges[1]]);
+            } else {
+                add(axis, away, [edges[0], place]);
+            }
+        } else if is_straight(index) {
+            for (step, end, beside) in [(first_step, Some(start), 0), (last_step, ending, last)] {
+                if step == Some(index)
+                    && let Some(end) = end
+                {
+                    // The way to the element.
+                    let towards = arms[usize::from(beside == last)];
+                    let is_up = towards.normal()[axis] > 0;
+                    ends[usize::from(is_up)] = end.lane(across);
+                }
+            }
+            if ends[0] == ends[1] {
+                add(axis, ends[0], edges);
+                continue;
+            }
+            add(axis, ends[0], [edges[0], place]);
+            add(axis, ends[1], [place + 2 * HALF_WIDTH, edges[1]]);
+        } else {
+            // The lanes of both directions meet here.
+            let corner = [0, 1, 2].map(|axis| middle[axis] + lanes[axis]);
+            turn(corner);
+            for arm in arms {
+                let axis = axis_of(*arm);
+                let lane = lanes[cross_axis(*face, *arm)];
+                let piece = if arm.normal()[axis] > 0 {
+                    [corner[axis] + 2 * HALF_WIDTH, origin[axis] + BLOCK_SIZE]
+                } else {
+                    [origin[axis], corner[axis]]
+                };
+                add(axis, lane, piece);
+            }
+            continue;
         }
+        // The step aside, with its two corners.
+        let mut at = middle;
+        at[axis] = place;
+        for lane in ends {
+            at[across] = middle[across] + lane;
+            turn(at);
+        }
+        let [low, high] = [ends[0].min(ends[1]), ends[0].max(ends[1])];
+        let between = [low + 2 * HALF_WIDTH, high].map(|lane| middle[across] + lane);
+        add(across, place - middle[axis], between);
     }
     for ((side, axis, line), mut ends) in lines {
         ends.sort_unstable();
@@ -566,13 +1013,15 @@ fn pieces(
     Line {
         lights: corners,
         sign,
+        plates,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::{Cell, Facing};
+    use crate::element::Element;
+    use crate::grid::Facing;
 
     /// A room with a button and an exit in the wall.
     fn level() -> (Level, Face, Face) {
@@ -603,7 +1052,7 @@ mod tests {
     #[test]
     fn a_line_turns_once_and_ends_at_a_sign() {
         let (level, button, exit) = level();
-        let Line { lights, sign } = &level.lights()[&line(button, exit)];
+        let Line { lights, sign, .. } = &level.lights()[&line(button, exit)];
         // Two straight pieces, the corner between them, and the way up.
         assert_eq!(lights.len(), 4, "{lights:?}");
         assert_eq!(
@@ -647,7 +1096,7 @@ mod tests {
             };
             level.set_element(button, Some(element));
             let lights = &level.lights()[&line(button, exit)].lights;
-            // Where the button is, and nothing missing between it and the lane.
+            // It touches the button on one side, and nothing is missing up to the lane.
             let [dx, dy, _] = element.shift(button);
             let middle = [2 * 128 + 64 + dx, 128 + 64 + dy];
             let has = |x, y| {
@@ -656,8 +1105,8 @@ mod tests {
                     light.side == Side::Down && inside(0, x) && inside(1, y)
                 })
             };
-            assert!(has(middle[0], middle[1]), "{lights:?}");
-            let step = |x, y| [(8, 0), (-8, 0), (0, 8), (0, -8)].map(|(dx, dy)| (x + dx, y + dy));
+            let step =
+                |x, y| [(12, 0), (-12, 0), (0, 12), (0, -12)].map(|(dx, dy)| (x + dx, y + dy));
             let around = step(middle[0], middle[1]);
             let around = around.iter().filter(|(x, y)| has(*x, *y));
             assert_eq!(around.count(), 1, "{aside:?} {lights:?}");
@@ -700,6 +1149,132 @@ mod tests {
         }
     }
 
+    /// Tells whether two pieces touch.
+    fn touch(a: &Light, b: &Light) -> bool {
+        (0..3).all(|axis| a.min[axis] <= b.max[axis] && b.min[axis] <= a.max[axis])
+    }
+
+    #[test]
+    fn every_line_goes_from_one_element_to_the_other() {
+        let face = |x, y, z, side| Face {
+            cell: Cell::new(x, y, z),
+            side,
+        };
+        let starts = [face(1, 1, 0, Side::Down), face(3, 0, 1, Side::South)];
+        let stops = [
+            face(5, 5, 0, Side::Down),
+            face(3, 4, 0, Side::Down),
+            face(4, 6, 0, Side::North),
+            face(4, 6, 1, Side::North),
+            face(4, 3, 2, Side::Up),
+        ];
+        let mut count = 0;
+        for (from, to) in starts
+            .into_iter()
+            .flat_map(|from| stops.map(|to| (from, to)))
+        {
+            let kinds = ElementKind::ALL.into_iter();
+            let kinds = kinds.filter(|kind| kind.is_activator());
+            let pairs = kinds.flat_map(|a| ElementKind::ALL.map(|b| (a, b)));
+            for ((a, b), trace) in pairs
+                .filter(|(_, b)| b.is_target())
+                .flat_map(|pair| [Trace::Lights, Trace::Sign].map(|trace| (pair, trace)))
+            {
+                let mut level = Level::room("test", [8, 7, 3]);
+                if !level.place(from, level.suited(from, a)) {
+                    continue;
+                }
+                let target = Element {
+                    trace,
+                    ..level.suited(to, b)
+                };
+                // Also beside the middle, if it can be there.
+                let places = level.places(to, target);
+                for target in places.into_iter().chain([target]) {
+                    let mut level = level.clone();
+                    if !level.place(to, target) || !level.toggle_connection(from, to) {
+                        continue;
+                    }
+                    let what = format!("{a:?} {from:?} {target:?} {to:?}");
+                    let line = &level.lights()[&line(from, to)];
+                    let is_door = b == ElementKind::Exit;
+                    assert_eq!(line.sign.is_some(), is_door, "{what}");
+                    if trace == Trace::Sign {
+                        assert!(line.lights.is_empty());
+                        assert!(line.plates.len() <= 2, "{what}");
+                        assert!(line.plates.iter().all(|plate| plate.dots == 1));
+                        continue;
+                    }
+                    count += 1;
+                    // All the pieces are together, and the dots are in step.
+                    let mut rest = line.lights.clone();
+                    let end = line.sign.or(line.plates.first().map(|plate| plate.place));
+                    let mut joined: Vec<Light> = end.or_else(|| rest.pop()).into_iter().collect();
+                    while let Some(index) = rest
+                        .iter()
+                        .position(|light| joined.iter().any(|other| touch(light, other)))
+                    {
+                        joined.push(rest.swap_remove(index));
+                    }
+                    assert!(rest.is_empty(), "{what}: {line:?}");
+                    for light in &line.lights {
+                        assert!(light.min.iter().chain(&light.max).all(|part| part % 8 == 0));
+                    }
+                    assert!(line.plates.len() <= 1);
+                }
+            }
+        }
+        assert!(count > 100, "{count}");
+    }
+
+    #[test]
+    fn plates_have_as_many_dots_at_both_ends() {
+        let mut level = Level::room("test", [8, 8, 3]);
+        let floor = |x, y| Face {
+            cell: Cell::new(x, y, 0),
+            side: Side::Down,
+        };
+        let buttons = [floor(1, 1), floor(1, 5)];
+        let targets = [floor(4, 1), floor(4, 5)];
+        for (kind, faces) in [
+            (ElementKind::FloorButton, buttons),
+            (ElementKind::Lift, targets),
+        ] {
+            for face in faces {
+                let element = Element {
+                    trace: Trace::Sign,
+                    ..Element::new(kind, Facing::East)
+                };
+                assert!(level.place(face, element));
+            }
+        }
+        for (from, to) in [(0, 0), (1, 0), (1, 1)] {
+            assert!(level.toggle_connection(buttons[from], targets[to]));
+        }
+        let lines = level.lights();
+        for (index, button) in buttons.into_iter().enumerate() {
+            let mine = lines
+                .iter()
+                .filter(|(connection, _)| connection.from == button);
+            let plates: Vec<Plate> = mine.flat_map(|(_, line)| line.plates.clone()).collect();
+            assert!(
+                plates
+                    .iter()
+                    .all(|plate| usize::from(plate.dots) == index + 1)
+            );
+        }
+        let plates: Vec<Light> = lines
+            .values()
+            .flat_map(|line| line.plates.iter().map(|plate| plate.place))
+            .collect();
+        for (index, a) in plates.iter().enumerate() {
+            assert!(
+                plates[index + 1..].iter().all(|b| !overlap(a, b)),
+                "{plates:?}"
+            );
+        }
+    }
+
     #[test]
     fn lines_end_at_the_edge_of_the_stairs() {
         let (mut level, button, _) = level();
@@ -710,7 +1285,7 @@ mod tests {
         let element = Element::new(ElementKind::Stairs, Facing::North);
         assert!(level.place(stairs, element));
         assert!(level.toggle_connection(button, stairs));
-        let Line { lights, sign } = &level.lights()[&line(button, stairs)];
+        let Line { lights, sign, .. } = &level.lights()[&line(button, stairs)];
         assert_eq!(*sign, None);
         assert!(!lights.is_empty());
         // The floor of both blocks moves away.

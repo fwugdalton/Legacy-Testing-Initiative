@@ -888,7 +888,7 @@ fn orange(node: Node, [ldr, hdr]: [i32; 2]) -> Node {
 }
 
 /// Direction that is square to two others.
-fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
+pub fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],

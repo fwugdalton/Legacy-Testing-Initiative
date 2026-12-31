@@ -1,0 +1,106 @@
+name: Package
+
+# Builds the installer and the AppImage. They stay in the page of the run, and a tag such as
+# v1.0.0 also puts them in a draft of a release.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/package.yml
+      - crates/lti-package/**
+      - assets/**
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Linux available, because an AppImage only runs where the C library is
+        # at least as new.
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+
+      # Fixed versions, whose content is checked.
+      - name: Get the tools of AppImage
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSLO https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum --check <<'END'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool-x86_64.AppImage
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
+          END
+          chmod +x appimagetool-x86_64.AppImage
+          echo "APPIMAGETOOL=$PWD/appimagetool-x86_64.AppImage" >> "$GITHUB_ENV"
+          echo "APPIMAGE_RUNTIME=$PWD/runtime-x86_64" >> "$GITHUB_ENV"
+          # The runner has no FUSE.
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
+      - name: Find Inno Setup
+        if: runner.os == 'Windows'
+        run: echo "ISCC=${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" >> $env:GITHUB_ENV
+
+      - run: cargo run --locked -p lti-package
+
+      - name: Check that the AppImage opens
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xvfb mesa-vulkan-drivers libxkbcommon-x11-0
+          status=0
+          timeout 20 xvfb-run --auto-servernum target/package/*.AppImage || status=$?
+          # It keeps running until it is stopped, which gives 124.
+          test "$status" -eq 124
+      - name: Check that the installed program opens
+        if: runner.os == 'Windows'
+        run: |
+          $setup = Get-Item target\package\*-setup.exe
+          Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
+          $folder = "$env:LOCALAPPDATA\Programs\Legacy Testing Initiative"
+          $program = Start-Process "$folder\legacy-testing-initiative.exe" -PassThru
+          Start-Sleep 20
+          if ($program.HasExited) { throw "the program ended with $($program.ExitCode)" }
+          Stop-Process $program
+          $program.WaitForExit()
+          Start-Process "$folder\unins000.exe" -ArgumentList "/VERYSILENT" -Wait
+          Start-Sleep 5
+          if (Test-Path "$folder\legacy-testing-initiative.exe") { throw "it is still installed" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ runner.os }}
+          path: |
+            target/package/*.AppImage
+            target/package/*-setup.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: gh release create "$TAG" --draft --generate-notes --title "$TAG" *.AppImage *-setup.exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}

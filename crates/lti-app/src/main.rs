@@ -26,8 +26,10 @@ use eframe::egui;
 /// Opens the window. A level given in the command line is opened at once.
 fn main() -> ExitCode {
     let file = std::env::args_os().nth(1).map(Into::into);
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon.png"));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(icon.unwrap_or_default())
             .with_app_id("legacy-testing-initiative")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([800.0, 500.0]),

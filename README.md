@@ -10,7 +10,7 @@ Testing Initiative editor from the second game.
 
 ## Status
 
-In development. You can shape a room, choose which
+You can shape a room, choose which
 faces accept portals, add the puzzle elements of Portal 1, choose which button
 opens which door, and play the result in Portal. A line of lights goes from each
 button to a sign beside the door it opens. While the button is down, the line
@@ -18,6 +18,9 @@ changes color and the sign changes from a cross to a check mark. At anything
 else, the line ends at a plate with one to four dots. The other mouse button can
 also leave out the line, so that only plates with as many dots at both ends tell
 what belongs together.
+
+A finished level can have a song of the soundtrack, and goes to the bonus maps of the game,
+yours and of whoever you send it to.
 
 ## Requirements
 
@@ -27,13 +30,43 @@ what belongs together.
   does not seem to include the compile tools. The tools run with the Wine that
   comes inside that Proton, or with the Wine of the system.
 - A graphics card with Vulkan, DirectX 12 or OpenGL support.
-- Rust 1.95 or newer, to build from source.
 
-## The editor
+## Installation
+
+On Windows, run `legacy-testing-initiative-<version>-setup.exe`. It needs no administrator.
+The file has no digital signature, so Windows may warn about an unknown publisher.
+
+On Linux, the AppImage needs nothing installed. Allow it to run, and open it:
+
+```sh
+chmod +x legacy-testing-initiative-*.AppImage
+./legacy-testing-initiative-*.AppImage
+```
+
+It needs glibc 2.35 or newer, as in Ubuntu 22.04. To build from source instead, with Rust 1.95
+or newer:
 
 ```sh
 cargo run --release -p lti-app
 ```
+
+The program finds Portal through Steam. If it cannot, choose the folder of the game under
+Settings. Levels stay where you save them. Its own files are in
+`~/.local/share/legacy-testing-initiative` on Linux and in
+`%LOCALAPPDATA%\legacy-testing-initiative` on Windows, and stay there if it is removed.
+
+## The first chamber
+
+1. The window opens with an empty room. Drag from one wall to another to select a volume, and
+   press `+` or `-` to add or remove blocks.
+2. Drag an entrance elevator to a wall, and an exit to another one.
+3. Drag a floor button and a cube dropper to the floor. Select the button, press `K` and click
+   the exit.
+4. Add an observation room or a light hole, because a chamber needs light.
+5. The panel on the right lists what is still missing. When nothing is, press `F9` to play.
+6. When it is good, choose "Finish and export…" in the File menu.
+
+## The editor
 
 | Mouse or key | Effect |
 | --- | --- |
@@ -133,6 +166,7 @@ bonus maps.
 | `lti-render` | Camera, picking, meshes and WGSL shaders |
 | `lti-app` | The desktop editor. Texts are in `crates/lti-app/locales` |
 | `lti-cli` | The `lti` command |
+| `lti-package` | Builds the installer for Windows and the AppImage |
 
 ## Development
 
@@ -145,7 +179,16 @@ cargo test --workspace
 cargo test --workspace -- --ignored
 # After an intended change in the generated VMF. Review the diff.
 UPDATE_GOLDEN=1 cargo test -p lti-vmf
+# Builds the package for this system in target/package. Needs Inno Setup 6 on Windows and
+# appimagetool on Linux.
+cargo run -p lti-package
 ```
+
+The "Package" workflow does the same on GitHub for both systems. A tag such as `v1.0.0` also
+puts the files in a draft of a release, which somebody has to publish.
+
+An AppImage starts with the [runtime of the AppImage project](https://github.com/AppImage/type2-runtime),
+a small program in C that opens the rest. Everything else of this project is Rust.
 
 ## License
 

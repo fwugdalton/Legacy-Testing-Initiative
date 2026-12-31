@@ -68,9 +68,9 @@ stays down.
 
 Doors, lifts, panels, emancipation grids and others can start active, and then their
 buttons turn them off. An emancipation grid goes from wall to wall, and each of its rows
-has its own walls. Its menu can turn it
-into a laser field, which only kills the player, or into a force field, which stops the
-player and objects but not the shots of the portal gun.
+has its own walls. Its menu can turn it into a laser field, which only kills the player,
+or into a force field, which stops the player and objects but not the shots of the portal
+gun.
 
 A cube comes from a dropper, which can drop the first one on its own, replace a cube that
 is destroyed, and drop another one when its buttons are pressed. Without the dropper, only

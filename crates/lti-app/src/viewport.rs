@@ -173,9 +173,9 @@ enum Gesture {
     Orbit,
 }
 
-/// Face of an element, the direction its ends move along, and each of them in the level and
-/// in blocks.
-type Ends = (Face, Vec3, Vec<(Vec3, i32)>);
+/// Face of an element, and for each of its ends the point of the level, the direction it
+/// moves along and where it is in blocks.
+type Ends = (Face, Vec<(Vec3, Vec3, i32)>);
 
 /// A drag along a line of the level.
 struct Pull {
@@ -706,13 +706,13 @@ impl Viewport {
         if let Some(fixed) = self.handle(rect, press) {
             return Gesture::Resize(fixed);
         }
-        if let Some((face, axis, ends)) = self.ends(level) {
+        if let Some((face, ends)) = self.ends(level) {
             let is_near = |point: Vec3| {
                 let point = self.project(rect, point);
                 point.is_some_and(|point| point.distance(press) < END_REACH)
             };
-            if let Some(end) = ends.iter().position(|(point, _)| is_near(*point)) {
-                let (origin, from) = ends[end];
+            if let Some(end) = ends.iter().position(|(point, ..)| is_near(*point)) {
+                let (origin, axis, from) = ends[end];
                 return Gesture::Stretch {
                     face,
                     end,
@@ -1026,8 +1026,18 @@ impl Viewport {
     /// The ends of the selected element that can be dragged.
     fn ends(&self, level: &Level) -> Option<Ends> {
         let (face, element) = self.lone_element(level)?;
-        let (axis, ends) = level.ends(face)?;
-        let along = IVec3::from_array(axis.normal());
+        let ends = level.ends(face)?.into_iter();
+        let mut ends = ends.map(|(side, end)| (IVec3::from_array(side.normal()), end));
+        if element.kind.is_pane() {
+            // The middle of each edge.
+            let [min, max] = lti_render::element_box(face, element);
+            let ends = ends.map(|(along, end)| {
+                let axis = along.as_vec3();
+                ((min + max) / 2.0 + axis * (max - min) / 2.0, axis, end)
+            });
+            return Some((face, ends.collect()));
+        }
+        let (along, first) = ends.next()?;
         let origin = if element.kind == ElementKind::EmancipationGrid {
             // The middle of its first row, half a block before the first end.
             let place = |cell: Cell| IVec3::new(cell.x, cell.y, cell.z);
@@ -1041,9 +1051,10 @@ impl Viewport {
             lti_render::center(face)
         };
         let axis = along.as_vec3();
-        let ends = ends.into_iter();
-        let ends = ends.map(|end| (origin + axis * end as f32, end));
-        Some((face, axis, ends.collect()))
+        // The others move along the same line.
+        let ends = std::iter::once(first).chain(ends.map(|(_, end)| end));
+        let ends = ends.map(|end| (origin + axis * end as f32, axis, end));
+        Some((face, ends.collect()))
     }
 
     /// The face of the selected element and the point in the window that takes it to other
@@ -1239,26 +1250,30 @@ impl Viewport {
     }
 
     /// Draws the ends of the selected element that can be dragged. What moves has a ball
-    /// where it starts and an arrow where it goes, and a grid has two arrows.
+    /// where it starts and an arrow where it goes. A grid and a pane only have arrows.
     fn paint_ends(&self, ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect, level: &Level) {
-        let Some((face, axis, ends)) = self.ends(level) else {
+        let Some((face, ends)) = self.ends(level) else {
             return;
         };
         let Some(element) = level.element(face) else {
             return;
         };
-        let is_grid = element.kind == ElementKind::EmancipationGrid;
-        let points = ends.iter().map(|(point, _)| self.project(rect, *point));
+        let (is_grid, is_pane) = (
+            element.kind == ElementKind::EmancipationGrid,
+            element.kind.is_pane(),
+        );
+        let points = ends.iter().map(|(point, ..)| self.project(rect, *point));
         let Some(points) = points.collect::<Option<Vec<Pos2>>>() else {
             return;
         };
         let white = Stroke::new(3.0, egui::Color32::WHITE);
         if is_grid {
             // Down to its floor if there is nothing to drag there.
-            let last = ends[0].0 - axis * ends[0].1 as f32;
+            let (first, axis, end) = ends[0];
+            let last = first - axis * end as f32;
             let last = points.get(1).copied().or_else(|| self.project(rect, last));
             painter.extend(last.map(|last| egui::Shape::line_segment([points[0], last], white)));
-        } else {
+        } else if !is_pane {
             painter.line_segment([points[0], points[1]], white);
             // The other end of the way of what is drawn.
             let low = Element {
@@ -1279,26 +1294,26 @@ impl Viewport {
             }
         }
         let mouse = ui.input(|input| input.pointer.hover_pos());
-        for (index, ((origin, _), point)) in ends.iter().zip(&points).enumerate() {
+        for (index, ((origin, axis, at), point)) in ends.iter().zip(&points).enumerate() {
             let grabbed = match &self.gesture {
                 Some(Gesture::Stretch { end, .. }) => *end == index,
                 Some(_) => false,
                 None => mouse.is_some_and(|pos| pos.distance(*point) < END_REACH),
             };
             // Out of the element.
-            let is_first = if is_grid {
+            let is_ahead = if is_grid {
                 index == 0
             } else {
-                ends[index].1 > ends[1 - index].1
+                is_pane || *at > ends[1 - index].2
             };
-            let out = if is_first { axis } else { -axis };
+            let out = if is_ahead { *axis } else { -*axis };
             let direction = self.direction(rect, *origin, out).unwrap_or_default();
             if grabbed {
                 ui.set_cursor_icon(resize_cursor(direction));
             }
             let size = if grabbed { 12.0 } else { 9.0 };
             let edge = Stroke::new(1.5, egui::Color32::BLACK);
-            if !is_grid && index == 0 {
+            if !is_grid && !is_pane && index == 0 {
                 painter.circle(*point, size * 0.8, END_COLOR, edge);
                 continue;
             }

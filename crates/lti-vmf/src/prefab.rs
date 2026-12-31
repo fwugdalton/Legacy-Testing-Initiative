@@ -310,7 +310,7 @@ pub fn build(level: &Level, ids: &mut Ids) -> Parts {
             parts: &mut parts,
             origin: origin(face, element),
             side: face.side,
-            edge: element.edge(face),
+            edge: element.top(face),
             reach: reach(level, face),
             yaw: yaw(face, element),
             wall: level.surface(face),
@@ -378,7 +378,7 @@ pub fn look(level: &Level, face: Face, element: Element) -> Look {
         parts: &mut parts,
         origin: origin(face, element),
         side: face.side,
-        edge: element.edge(face),
+        edge: element.top(face),
         reach: reach(level, face),
         yaw: yaw(face, element),
         wall: level.surface(face),
@@ -478,7 +478,7 @@ type Place = (ElementKind, Side, Cell, bool);
 #[must_use]
 pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
     let elements = level.elements().filter(|(_, e)| e.kind.is_pane());
-    let all: BTreeSet<Place> = elements
+    let mut all: BTreeSet<Place> = elements
         .flat_map(|(face, element)| {
             let is_aside = element.aside.is_some();
             // In the middle, both ways to look are the same.
@@ -492,6 +492,12 @@ pub fn panes(level: &Level) -> Vec<Vec<Pane>> {
             blocks.map(move |cell| (element.kind, edge, cell, is_aside))
         })
         .collect();
+    // Two of them do not fit in the same place.
+    let glass = all.clone();
+    all.retain(|(kind, edge, cell, is_aside)| {
+        *kind == ElementKind::Glass
+            || !glass.contains(&(ElementKind::Glass, *edge, *cell, *is_aside))
+    });
     // Where the same glass or grate may continue.
     let around = |(kind, edge, cell, is_aside): Place| {
         Side::ALL
@@ -2336,16 +2342,15 @@ impl Builder<'_> {
     /// Portal that is already there, between two metal plates. It starts closed, as
     /// in the original maps.
     fn portal(&mut self, is_orange: bool) {
-        let angles = self.outwards();
+        let mut angles = self.outwards();
+        if !matches!(self.side, Side::Up | Side::Down) {
+            [_, _, angles[2]] = angles_of(self.side.opposite(), self.edge);
+        }
         let frame = "models/props/autoportal_frame/autoportal_frame.mdl";
         let plates = self.model("prop_static", frame, 0, self.off(12, 0, 0), angles);
         self.add(plates);
-        // On walls it is close to the floor, so that one can walk through it.
-        let lower = if matches!(self.side, Side::Up | Side::Down) {
-            0
-        } else {
-            8
-        };
+        // Upright, it is close to the floor, so that one can walk through it.
+        let lower = if self.edge == Side::Up { 8 } else { 0 };
         let node = self
             .point("prop_portal", self.off(0, 0, -lower))
             .with("targetname", self.name("portal"))

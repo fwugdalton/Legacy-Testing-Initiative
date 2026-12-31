@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use eframe::egui::{self, Key, PointerButton, Pos2, Sense, Stroke};
 use eframe::egui_wgpu;
 use lti_level::{
-    Cell, Connection, Document, Element, ElementKind, Face, Facing, Level, Line, MAX_COORDINATE,
-    Side,
+    Cell, Connection, Document, Element, ElementKind, Face, Facing, Hazard, Level, Line,
+    MAX_COORDINATE, Side,
 };
 use lti_render::glam::{IVec3, Vec2, Vec3};
 use lti_render::{Camera, ColorVertex, Ray, Renderer};
@@ -40,6 +40,10 @@ const ELEMENT_COLOR: [f32; 4] = [0.35, 0.4, 0.45, 1.0];
 
 /// Color of an emancipation grid.
 const GRID_COLOR: [f32; 4] = [0.45, 0.8, 1.0, 0.3];
+
+/// Colors of the laser field and of the force field.
+const LASER_COLOR: [f32; 4] = [1.0, 0.12, 0.08, 0.4];
+const FORCE_COLOR: [f32; 4] = [0.1, 0.85, 0.6, 0.35];
 
 /// Glass of a platform, without the part that is inside the frame. `top` is the
 /// highest corner of the platform.
@@ -1694,7 +1698,11 @@ fn markers(level: &Level, has_models: bool, faulty: &BTreeSet<Face>) -> Vec<Colo
 fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<ColorVertex> {
     let mut vertices = Vec::new();
     if element.kind == ElementKind::EmancipationGrid {
-        let [r, g, b, opacity] = GRID_COLOR;
+        let [r, g, b, opacity] = match element.hazard {
+            Hazard::Emancipation => GRID_COLOR,
+            Hazard::Laser => LASER_COLOR,
+            Hazard::Force => FORCE_COLOR,
+        };
         // Weaker if it is off when the level starts.
         let share = if level.starts_active(face) { 1.0 } else { 0.3 };
         for cell in level.grid(face, element).unwrap_or_default() {

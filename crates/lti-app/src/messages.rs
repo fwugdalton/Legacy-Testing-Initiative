@@ -1,7 +1,7 @@
 //! Turns the errors of the other crates into translated texts.
 
 use lti_compile::{CompileError, Diagnostic, InstallError, RunnerError, Tool};
-use lti_level::{CubeType, ElementKind, Problem, ProjectError};
+use lti_level::{CubeType, ElementKind, Hazard, Problem, ProjectError};
 
 use crate::play::Failure;
 use crate::texts::Texts;
@@ -116,6 +116,15 @@ pub const fn cube(cube: CubeType) -> &'static str {
         CubeType::Storage => "cube-storage",
         CubeType::Companion => "cube-companion",
         CubeType::Sphere => "cube-sphere",
+    }
+}
+
+/// Message with the name of what an emancipation grid does.
+pub const fn hazard(hazard: Hazard) -> &'static str {
+    match hazard {
+        Hazard::Emancipation => element(ElementKind::EmancipationGrid),
+        Hazard::Laser => "hazard-laser",
+        Hazard::Force => "hazard-force",
     }
 }
 

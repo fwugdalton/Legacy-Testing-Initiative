@@ -1073,3 +1073,15 @@ fn the_diamond_takes_an_element_to_the_edges_of_its_block() {
         [0; 3]
     );
 }
+
+#[test]
+fn grids_have_types_of_hazard() {
+    let mut session = start(Language::English);
+    let floor = face(2, 2, 0, Side::Down);
+    session.bring("Emancipation grid", floor);
+    session.open_menu(floor);
+    session.option("Hazard type");
+    session.option("Force field");
+    let grid = session.level().element(floor).unwrap();
+    assert_eq!(grid.hazard, lti_level::Hazard::Force);
+}

@@ -121,6 +121,19 @@ pub enum CubeType {
     Sphere,
 }
 
+/// What the field of an emancipation grid does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hazard {
+    /// Destroys cubes and closes portals. People can go through.
+    #[default]
+    Emancipation,
+    /// Kills people. Cubes and portals can go through.
+    Laser,
+    /// Stops people and cubes. Portals can be fired through.
+    Force,
+}
+
 /// How the game shows a connection. The last ones show less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -194,6 +207,9 @@ pub struct Element {
     /// How its connections are shown.
     #[serde(default)]
     pub trace: Trace,
+    /// What an emancipation grid does. Ignored by the other elements.
+    #[serde(default)]
+    pub hazard: Hazard,
 }
 
 /// Slope of an angled panel or a ramp in files that say nothing about it.
@@ -209,6 +225,11 @@ pub(crate) const fn always() -> bool {
 /// Height of a lift in files that say nothing about it.
 pub(crate) const fn one() -> u8 {
     1
+}
+
+impl Hazard {
+    /// Every one of them, in the order of the menu.
+    pub const ALL: [Self; 3] = [Self::Emancipation, Self::Laser, Self::Force];
 }
 
 impl CubeType {
@@ -244,6 +265,7 @@ impl Element {
                 _ => None,
             },
             trace: Trace::Lights,
+            hazard: Hazard::Emancipation,
         }
     }
 

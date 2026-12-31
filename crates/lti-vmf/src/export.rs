@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lti_level::{BLOCK_SIZE, Cell, Connection, ElementKind, Level, Problem, Side};
+use lti_level::{BLOCK_SIZE, Cell, Connection, Element, ElementKind, Hazard, Level, Problem, Side};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
@@ -129,8 +129,10 @@ fn cubemaps(level: &Level, ids: &mut Ids) -> Vec<Node> {
 }
 
 /// Background sound the original maps have around an element, if any.
-const fn element_sound(kind: ElementKind) -> Option<&'static str> {
-    match kind {
+fn element_sound(element: Element) -> Option<&'static str> {
+    match element.kind {
+        // The other fields have a sound of their own.
+        ElementKind::EmancipationGrid if element.hazard != Hazard::Emancipation => None,
         ElementKind::Turret | ElementKind::RocketTurret => Some("turret_danger"),
         ElementKind::BallLauncher | ElementKind::BallCatcher => Some("energy_ball"),
         ElementKind::EmancipationGrid => Some("cleanser"),
@@ -146,7 +148,7 @@ fn soundscapes(level: &Level, ids: &mut Ids) -> Vec<Node> {
     let (reach, apart) = ELEMENT_SOUND;
     let mut places: BTreeMap<Cell, (&str, i32)> = BTreeMap::new();
     let sources = level.elements().filter_map(|(face, element)| {
-        let sound = element_sound(element.kind)?;
+        let sound = element_sound(element)?;
         Some((face.cell, sound))
     });
     // The sound of toxic goo comes from right over its surface.
@@ -376,7 +378,7 @@ pub const fn side_points(brush: &Brush, side: Side) -> [[i32; 3]; 3] {
 
 #[cfg(test)]
 mod tests {
-    use lti_level::{Element, Face, Facing};
+    use lti_level::{Face, Facing};
 
     use super::*;
 

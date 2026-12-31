@@ -18,8 +18,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lti_level::{
-    BLOCK_SIZE, Cell, CubeType, Element, ElementKind, Face, Facing, GOO_DEPTH, Level, Light,
-    MAX_BUTTONS, MAX_NUMBER, Side, StartingGun, Surface,
+    BLOCK_SIZE, Cell, CubeType, Element, ElementKind, Face, Facing, GOO_DEPTH, Hazard, Level,
+    Light, MAX_BUTTONS, MAX_NUMBER, Side, StartingGun, Surface,
 };
 
 use crate::brush::Brush;
@@ -419,6 +419,59 @@ fn tiles(level: &Level, face: Face, element: Element) -> Vec<[i32; 3]> {
     cells.map(middle).collect()
 }
 
+/// Joins the blocks side by side of a field: the middles of the first and of the last one of
+/// each row that goes `across`.
+fn rows(tiles: &[[i32; 3]], across: Side) -> Vec<[[i32; 3]; 2]> {
+    let next = |at: [i32; 3], by: i32| {
+        [0, 1, 2].map(|axis| at[axis] + across.normal()[axis] * by * BLOCK_SIZE)
+    };
+    let firsts = tiles.iter().filter(|at| !tiles.contains(&next(**at, -1)));
+    let row = |first: &[i32; 3]| {
+        let mut last = *first;
+        while tiles.contains(&next(last, 1)) {
+            last = next(last, 1);
+        }
+        [*first, last]
+    };
+    firsts.map(row).collect()
+}
+
+/// What one sees of a row of a laser field or of a force field, from [`rows`].
+fn sheet(row: [[i32; 3]; 2], across: Side, next: Side, hazard: Hazard, ids: &mut Ids) -> Node {
+    let is_flat = |axis: usize| across.normal()[axis] == 0 && next.normal()[axis] == 0;
+    let half = |axis: usize| if is_flat(axis) { 1 } else { BLOCK_SIZE / 2 };
+    let [first, last] = row;
+    let min = [0, 1, 2].map(|axis| first[axis].min(last[axis]) - half(axis));
+    let max = [0, 1, 2].map(|axis| first[axis].max(last[axis]) + half(axis));
+    let brush = Brush::plain(min, max, material::NODRAW);
+    let id = ids.next();
+    let sides = Side::ALL.map(|side| {
+        let points = side_points(&brush, side);
+        let axis = side.normal().iter().position(|part| *part != 0);
+        if !axis.is_some_and(is_flat) {
+            return side_node(points, side, material::NODRAW, ids);
+        }
+        if hazard == Hazard::Force {
+            return side_node(points, side, material::FORCE_FIELD, ids);
+        }
+        // The picture has 128 pixels and goes once from post to post. Up, it has a block.
+        let along = |[x, y, z]: [i32; 3]| {
+            let [a, b, c] = across.normal();
+            a * x + b * y + c * z
+        };
+        let ends = [along(min), along(max)];
+        let start = ends[0].min(ends[1]);
+        let scale = f64::from((ends[1] - ends[0]).abs()) / 128.0;
+        let shift = -f64::from(start) / scale;
+        let axis =
+            |[x, y, z]: [i32; 3], shift: f64, scale: f64| format!("[{x} {y} {z} {shift}] {scale}");
+        side_node(points, side, material::LASER_FIELD, ids)
+            .replace("uaxis", axis(across.normal(), shift, scale))
+            .replace("vaxis", axis(next.normal(), 0.0, 1.0))
+    });
+    Node::new("solid").with("id", id).with_children(sides)
+}
+
 /// Distance from a face to the one across from it, in Source units.
 fn reach(level: &Level, face: Face) -> i32 {
     let (from, to) = (face.cell, level.across_from(face).cell);
@@ -753,6 +806,9 @@ fn yaw(face: Face, element: Element) -> i32 {
     }
 }
 
+/// Names of the parts of a field: what it does, what one sees and what one hears.
+const FIELD: [&str; 3] = ["field", "haze", "hum"];
+
 /// Color of the beam of a platform that does not move.
 const DIM_BEAM: &str = "38 50 68";
 
@@ -919,14 +975,17 @@ impl Builder<'_> {
             }
         } else if element.kind == ElementKind::EmancipationGrid {
             if !buttons.is_empty() {
-                let [field, haze] = ["field", "haze"].map(|part| self.name(part));
-                let turn = |trigger: &str, particles: &str| {
-                    [
-                        format!("{field},{trigger},,0,-1"),
-                        format!("{haze},{particles},,0,-1"),
-                    ]
+                let [field, haze, hum] = FIELD.map(|part| self.name(part));
+                let turn = |state: &str, particles: &str, sound: &str| {
+                    let field = format!("{field},{state},,0,-1");
+                    if element.hazard == Hazard::Emancipation {
+                        return vec![field, format!("{haze},{particles},,0,-1")];
+                    }
+                    let haze = format!("{haze},{state},,0,-1");
+                    vec![field, haze, format!("{hum},{sound},,0,-1")]
                 };
-                self.listen(buttons, &turn("Enable", "Start"), &turn("Disable", "Stop"));
+                let on = turn("Enable", "Start", "PlaySound");
+                self.listen(buttons, &on, &turn("Disable", "Stop", "StopSound"));
             }
         } else if element.kind == ElementKind::CubeDropper {
             // How it starts is only about the first cube.
@@ -950,7 +1009,7 @@ impl Builder<'_> {
             ElementKind::CubeDropper => self.dropper(element),
             ElementKind::BlueGunPedestal => self.pedestal(false),
             ElementKind::FullGunPedestal => self.pedestal(true),
-            ElementKind::EmancipationGrid => self.grid(!buttons.is_empty()),
+            ElementKind::EmancipationGrid => self.grid(element.hazard, !buttons.is_empty()),
             ElementKind::BallLauncher => self.launcher(),
             ElementKind::BallCatcher => self.catcher(),
             ElementKind::Stairs => self.stairs(),
@@ -2369,26 +2428,26 @@ impl Builder<'_> {
     }
     /// Field that destroys cubes and portals, with a post at each end of every row. It has
     /// buttons if something turns it on and off.
-    fn grid(&mut self, has_buttons: bool) {
+    fn grid(&mut self, hazard: Hazard, has_buttons: bool) {
         let tiles = std::mem::take(&mut self.tiles);
-        let names = (has_buttons || !self.active).then_some(["field", "haze"]);
-        self.cleanser(&tiles, self.weave, names);
+        let is_named = has_buttons || !self.active;
+        self.barrier(&tiles, self.weave, hazard, is_named);
     }
 
     /// Emancipation grid across a corridor, at `x`.
     fn field(&mut self, x: i32) {
         let weave = [self.towards([0, 1, 0]), Side::Up];
-        self.cleanser(&[self.at([x, 0, 64])], weave, None);
+        self.barrier(&[self.at([x, 0, 64])], weave, Hazard::Emancipation, false);
         self.parts.look.glass = Some(self.area([x - 1, -54, 0], [x + 1, 54, 128]));
     }
 
-    /// Field of an emancipation grid that fills the blocks around some points of the
-    /// world. The directions are the ones of [`Element::weave`], and the names the ones of
-    /// what destroys and of what one sees.
-    fn cleanser(&mut self, tiles: &[[i32; 3]], weave: [Side; 2], names: Option<[&str; 2]>) {
+    /// Field that fills the blocks around some points of the world, with a post at both ends
+    /// of each row. The directions are the ones of [`Element::weave`]. What can be turned on
+    /// and off has the names of [`FIELD`].
+    fn barrier(&mut self, tiles: &[[i32; 3]], weave: [Side; 2], hazard: Hazard, is_named: bool) {
         let [across, next] = weave;
         // The ones in a corridor are always on.
-        let is_on = self.active || names.is_none();
+        let is_on = self.active || !is_named;
         let through = cross(across.normal(), next.normal());
         let is = |side: &Side| side.normal() == through;
         let through = Side::ALL.into_iter().find(is).unwrap_or(self.edge);
@@ -2399,7 +2458,11 @@ impl Builder<'_> {
             Some(name) => node.with("targetname", name),
             None => node,
         };
-        let [field, haze] = [0, 1].map(|part| names.map(|names| self.name(names[part])));
+        let [field, haze, hum] = FIELD.map(|part| is_named.then(|| self.name(part)));
+        let inside = match hazard {
+            Hazard::Force => material::INVISIBLE,
+            _ => material::TRIGGER,
+        };
         let mut solids = Vec::new();
         for at in tiles {
             let half = through
@@ -2407,13 +2470,15 @@ impl Builder<'_> {
                 .map(|part| if part == 0 { BLOCK_SIZE / 2 } else { 1 });
             let min = [0, 1, 2].map(|axis| at[axis] - half[axis]);
             let max = [0, 1, 2].map(|axis| at[axis] + half[axis]);
-            solids.push(solid(&Brush::plain(min, max, material::TRIGGER), self.ids));
-            let [pitch, yaw, roll] = angles_of(across.opposite(), next);
-            let node = entity("info_particle_system", *at, self.ids)
-                .with("angles", format_args!("{pitch} {yaw} {roll}"))
-                .with("effect_name", "portal_cleanser")
-                .with("start_active", i32::from(is_on));
-            self.add(named(node, haze.clone()));
+            solids.push(solid(&Brush::plain(min, max, inside), self.ids));
+            if hazard == Hazard::Emancipation {
+                let [pitch, yaw, roll] = angles_of(across.opposite(), next);
+                let node = entity("info_particle_system", *at, self.ids)
+                    .with("angles", format_args!("{pitch} {yaw} {roll}"))
+                    .with("effect_name", "portal_cleanser")
+                    .with("start_active", i32::from(is_on));
+                self.add(named(node, haze.clone()));
+            }
             for (side, forward) in [(across.opposite(), through), (across, through.opposite())] {
                 if tiles.contains(&moved(*at, side, BLOCK_SIZE)) {
                     continue;
@@ -2437,11 +2502,69 @@ impl Builder<'_> {
         let Some(first) = tiles.first() else {
             return;
         };
-        let node = entity("trigger_portal_cleanser", *first, self.ids)
-            // Players and everything else, except debris.
-            .with("spawnflags", 65)
-            .with("StartDisabled", i32::from(!is_on));
+        let node = match hazard {
+            Hazard::Emancipation => entity("trigger_portal_cleanser", *first, self.ids)
+                // Players and everything else, except debris.
+                .with("spawnflags", 65),
+            Hazard::Laser => entity("trigger_hurt", *first, self.ids)
+                // Only players.
+                .with("spawnflags", 1)
+                .with("damage", 900)
+                .with("damagecap", 20)
+                .with("damagemodel", 0)
+                // Energy beam.
+                .with("damagetype", 1024)
+                .with("nodmgforce", 0),
+            // The shots of the portal gun go through this material.
+            Hazard::Force => entity("func_brush", *first, self.ids)
+                .with("spawnflags", 2)
+                .with("Solidity", 0),
+        };
+        let node = node.with("StartDisabled", i32::from(!is_on));
         self.add(named(node, field).with_children(solids));
+        if hazard == Hazard::Emancipation {
+            return;
+        }
+
+        let sheets = rows(tiles, across)
+            .into_iter()
+            .map(|row| sheet(row, across, next, hazard, self.ids))
+            .collect::<Vec<_>>();
+        let node = entity("func_brush", *first, self.ids)
+            .with("spawnflags", 2)
+            .with("StartDisabled", i32::from(!is_on))
+            // Never solid.
+            .with("Solidity", 1)
+            .with("vrad_brush_cast_shadows", 0)
+            // The beams tremble.
+            .with("renderfx", if hazard == Hazard::Laser { 15 } else { 0 });
+        self.add(named(node, haze).with_children(sheets));
+
+        let middle = [0, 1, 2].map(|axis| {
+            let places = tiles.iter().map(|at| at[axis]);
+            let ends = places.clone().min().zip(places.max());
+            ends.map_or(first[axis], |(min, max)| i32::midpoint(min, max))
+        });
+        let node = entity("ambient_generic", middle, self.ids)
+            .with("message", "ambient/machines/combine_shield_touch_loop1.wav")
+            .with("health", 10)
+            .with("pitch", 100)
+            .with("pitchstart", 100)
+            .with("radius", 354)
+            // Starts silent if it is off.
+            .with("spawnflags", if is_on { 0 } else { 16 });
+        self.add(named(node, hum));
+        // shortcut: lasers that buttons turn off shine on nothing, because there are few
+        // lights that can change. Give them a named light if that is missed.
+        if hazard == Hazard::Laser && !is_named {
+            let node = entity("light", middle, self.ids)
+                .with("_light", "255 70 70 100")
+                .with("_lightHDR", "172 95 83 150")
+                .with("_lightscaleHDR", 1);
+            let attenuation = EVEN_ATTENUATION.into_iter();
+            let node = attenuation.fold(node, |node, (key, value)| node.with(key, value));
+            self.add(node);
+        }
     }
 
     /// Keeps portals from opening behind a machine.
@@ -3781,6 +3904,53 @@ mod tests {
                     assert_eq!(max - min + 2 * half[axis], size[axis], "{facing:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn fields_do_what_their_type_says() {
+        let mut level = Level::room("test", [3, 3, 3]);
+        let face = Face {
+            cell: Cell::new(1, 1, 0),
+            side: Side::Down,
+        };
+        for (hazard, class, looks) in [
+            (Hazard::Emancipation, "trigger_portal_cleanser", None),
+            (Hazard::Laser, "trigger_hurt", Some(material::LASER_FIELD)),
+            (Hazard::Force, "func_brush", Some(material::FORCE_FIELD)),
+        ] {
+            let grid = Element {
+                height: 2,
+                active: Some(false),
+                hazard,
+                ..Element::new(ElementKind::EmancipationGrid, Facing::East)
+            };
+            level.set_element(face, Some(grid));
+            let parts = build(&level, &mut Ids::default());
+            let count = |key, value| {
+                let nodes = parts.entities.iter();
+                nodes.filter(|node| node.has(key, value)).count()
+            };
+            assert_eq!(
+                count("effect_name", "portal_cleanser") == 0,
+                looks.is_some()
+            );
+            // One for what it does, and one for what one sees.
+            assert_eq!(count("Solidity", "1"), usize::from(looks.is_some()));
+            assert_eq!(
+                count("StartDisabled", "1"),
+                1 + usize::from(looks.is_some())
+            );
+            assert!(count("classname", class) > 0, "{hazard:?}");
+            let mut text = String::new();
+            for node in &parts.entities {
+                node.write(&mut text);
+            }
+            // Both sides of its two rows, each of which goes from post to post.
+            let sides = looks.map_or(0, |looks| text.matches(looks).count());
+            assert_eq!(sides, if looks.is_some() { 4 } else { 0 });
+            let stretched = text.matches("] 3\"").count();
+            assert_eq!(stretched, if hazard == Hazard::Laser { 4 } else { 0 });
         }
     }
 

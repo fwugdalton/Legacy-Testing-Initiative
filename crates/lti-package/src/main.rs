@@ -1,4 +1,4 @@
-//! Builds what users download: the installer on Windows, the AppImage on Linux.
+//! Builds what users download: the installer on Windows, the AppImage and a `.tar.gz` on Linux.
 //!
 //! `cargo run -p lti-package` compiles the editor and leaves the result in `target/package`.
 //! The last step belongs to a program that must be installed: the compiler of Inno Setup
@@ -51,6 +51,7 @@ fn package() -> Result<(), Box<dyn Error>> {
     if cfg!(windows) {
         installer(root, &program, &output)?;
     } else {
+        archive(root, &program, &output)?;
         app_image(root, &program, &output)?;
     }
     println!("the package is in {}", output.display());
@@ -98,20 +99,37 @@ fn icon_file(png: &[u8]) -> io::Result<Vec<u8>> {
     Ok(file)
 }
 
-/// Builds the AppImage for Linux.
-fn app_image(root: &Path, program: &Path, output: &Path) -> io::Result<()> {
+/// Puts the program in a folder as `name`, with its icon, its license and the file that
+/// describes it to the desktop.
+fn fill(folder: &Path, root: &Path, program: &Path, name: &str) -> io::Result<()> {
     // Everything is written again each time, so files of an earlier run do no harm.
-    let folder = output.join("AppDir");
-    std::fs::create_dir_all(&folder)?;
-    // What the AppImage starts. The program needs nothing prepared around it.
-    std::fs::copy(program, folder.join("AppRun"))?;
+    std::fs::create_dir_all(folder)?;
+    std::fs::copy(program, folder.join(name))?;
     std::fs::copy(root.join("LICENSE"), folder.join("LICENSE"))?;
     std::fs::write(folder.join(format!("{NAME}.png")), ICON)?;
     std::fs::write(
         folder.join(format!("{NAME}.desktop")),
         include_str!("legacy-testing-initiative.desktop"),
-    )?;
+    )
+}
 
+/// Builds the `.tar.gz` for Linux, with a single folder inside.
+fn archive(root: &Path, program: &Path, output: &Path) -> io::Result<()> {
+    let name = format!("{NAME}-{VERSION}-{}", std::env::consts::ARCH);
+    fill(&output.join(&name), root, program, NAME)?;
+    run(Command::new("tar")
+        .current_dir(output)
+        // Without the name of who built it.
+        .args(["--owner=0", "--group=0", "-czf"])
+        .arg(format!("{name}.tar.gz"))
+        .arg(name))
+}
+
+/// Builds the AppImage for Linux.
+fn app_image(root: &Path, program: &Path, output: &Path) -> io::Result<()> {
+    let folder = output.join("AppDir");
+    // The program needs nothing prepared around it, so it is what the AppImage starts.
+    fill(&folder, root, program, "AppRun")?;
     let mut command = Command::new(tool("APPIMAGETOOL", "appimagetool"));
     if let Some(runtime) = std::env::var_os("APPIMAGE_RUNTIME") {
         command.arg("--runtime-file").arg(runtime);

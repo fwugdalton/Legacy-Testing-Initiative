@@ -390,13 +390,13 @@ impl ElementKind {
     #[must_use]
     pub const fn turns_on(self, side: Side) -> bool {
         match self {
-            Self::Turret | Self::RocketTurret | Self::Goo | Self::Door => false,
-            Self::Glass
-            | Self::Grate
-            | Self::AngledPanel
-            | Self::Ramp
+            Self::Turret
+            | Self::RocketTurret
+            | Self::Goo
+            | Self::Door
             | Self::WhiteLight
-            | Self::OrangeLight => true,
+            | Self::OrangeLight => false,
+            Self::Glass | Self::Grate | Self::AngledPanel | Self::Ramp => true,
             _ => matches!(side, Side::Up | Side::Down),
         }
     }

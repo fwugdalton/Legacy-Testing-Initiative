@@ -22,7 +22,7 @@ pub const BLOCK_LIGHT: &str = "TOOLS/TOOLSBLOCKLIGHT";
 pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
 
 /// Lamp at the bottom of the holes in walls. The tools make it shine.
-pub const WHITE_LAMP: &str = "LIGHTS/WHITE001";
+pub const WHITE_LAMP: &str = "LIGHTS/WHITE007";
 
 /// Cold light hidden in the edges of a ceiling or of a floor. The tools make it light
 /// what is around.

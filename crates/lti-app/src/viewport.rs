@@ -445,12 +445,10 @@ impl Viewport {
             ctx.input(|input| input.modifiers.shift),
             ctx.text_edit_focused() || ctx.memory(|memory| memory.top_modal_layer().is_some()),
         );
-        let other = [PointerButton::Middle, PointerButton::Secondary]
-            .into_iter()
-            .any(|button| response.dragged_by(button));
-        if other && shift {
+        let secondary = response.dragged_by(PointerButton::Secondary);
+        if response.dragged_by(PointerButton::Middle) || (secondary && shift) {
             self.camera.pan(delta, response.rect.height());
-        } else if other
+        } else if secondary
             || (response.dragged_by(PointerButton::Primary)
                 && matches!(self.gesture, Some(Gesture::Orbit)))
         {

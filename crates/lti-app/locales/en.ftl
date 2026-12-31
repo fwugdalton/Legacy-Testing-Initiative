@@ -181,8 +181,8 @@ control-connect = K, then click: connect or disconnect a button and a door
 control-keys = Delete: remove the element. Ctrl + R: turn it
 control-copy = Ctrl + C, Ctrl + V: copy and paste on the selected face
 control-style = Right click: actions of the selection or element. On a lift: choose glass or concrete. On an angled panel: turn it into a ramp. On an observation room: choose its size. On a light hole: choose its color
-control-orbit = Drag the background, right or middle button, or Q, E, R and F: turn the camera
-control-pan = Shift + right or middle button, or W, A, S and D: move the camera
+control-orbit = Drag the background, right button, or Q, E, R and F: turn the camera
+control-pan = Middle button, Shift + right button, or W, A, S and D: move the camera
 control-zoom = Wheel: zoom. Home: reset the camera
 disclaimer = Fan project, not affiliated with Valve.
 

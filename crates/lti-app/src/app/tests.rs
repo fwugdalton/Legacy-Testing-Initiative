@@ -342,6 +342,26 @@ fn camera_keys_turn_and_slide_the_view() {
         session.frames(1);
         assert_eq!(session.at(corner), after);
     }
+    // The middle button slides the view too: every point follows the mouse alike.
+    let points = [corner, Vec3::ZERO];
+    let before = points.map(|point| session.at(point));
+    let start = session.on(face(3, 3, 0, Side::Down));
+    let end = start + egui::vec2(60.0, 0.0);
+    for (pos, pressed) in [(start, true), (end, false)] {
+        session.harness.hover_at(pos);
+        session.frames(1);
+        session.harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Middle,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        session.frames(40);
+    }
+    for (point, before) in points.into_iter().zip(before) {
+        let moved = session.at(point) - before;
+        assert!(moved.x > 40.0 && moved.y.abs() < 5.0, "{moved:?}");
+    }
     let moved = session.at(corner);
     session.key(Modifiers::NONE, Key::Home);
     assert!(session.at(corner).distance(moved) > 5.0);

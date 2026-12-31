@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use eframe::egui;
 use lti_compile::{
     Cancel, CompileError, Compiler, Diagnostic, Event, MapName, PortalInstall, Profile, Runner,
-    RunnerError, Tool, launch,
+    RunnerError, Tool, bonus, launch,
 };
 
 use crate::messages;
@@ -23,6 +23,8 @@ pub enum Failure {
     Compile(CompileError),
     /// The map could not be copied to the game.
     InstallMap(io::Error),
+    /// The file to share could not be written.
+    Export(io::Error),
     /// Steam could not be started.
     Launch(io::Error),
 }
@@ -35,6 +37,8 @@ enum Message {
 
 /// Everything the background thread needs.
 pub struct Request {
+    /// Name of the level, for the list of bonus maps.
+    pub title: String,
     /// Text of the map.
     pub vmf: String,
     /// Name of the map in the game.
@@ -47,6 +51,8 @@ pub struct Request {
     pub profile: Profile,
     /// Open the game at the end. Tests turn this off.
     pub launch: bool,
+    /// File to share, if the level is being exported.
+    pub export: Option<PathBuf>,
 }
 
 impl Request {
@@ -61,9 +67,14 @@ impl Request {
         }
         .compile_text(&self.vmf, &self.map, cancel, on_event)
         .map_err(Failure::Compile)?;
-        self.install
-            .install_map(&build.compiled.bsp, &self.map)
-            .map_err(Failure::InstallMap)?;
+        let bsp = &build.compiled.bsp;
+        if let Some(file) = &self.export {
+            bonus::write_package(bsp, &self.title, &self.map, file).map_err(Failure::Export)?;
+            self.install.install_bonus_map(bsp, &self.title, &self.map)
+        } else {
+            self.install.install_map(bsp, &self.map)
+        }
+        .map_err(Failure::InstallMap)?;
         if self.launch {
             launch::play(&self.install, self.map.as_str()).map_err(Failure::Launch)?;
         }
@@ -74,6 +85,8 @@ impl Request {
 /// A compilation in progress or finished, shown in a dialog.
 pub struct Job {
     map: MapName,
+    /// File to share, if the level is being exported.
+    export: Option<PathBuf>,
     cancel: Cancel,
     messages: Receiver<Message>,
     /// The background thread, until it is waited for.
@@ -90,7 +103,7 @@ impl Job {
     pub fn start(request: Request, ctx: &egui::Context) -> Self {
         let (sender, messages) = mpsc::channel();
         let cancel = Cancel::default();
-        let map = request.map.clone();
+        let (map, export) = (request.map.clone(), request.export.clone());
         let (thread_cancel, ctx) = (cancel.clone(), ctx.clone());
         let thread = std::thread::spawn(move || {
             // Sending only fails after the dialog is gone, when nobody is
@@ -104,6 +117,7 @@ impl Job {
         });
         Self {
             map,
+            export,
             cancel,
             messages,
             thread: Some(thread),
@@ -162,7 +176,10 @@ impl Job {
         let mut open = true;
         egui::Modal::new(egui::Id::unique("play")).show(ctx, |ui| {
             ui.set_width(420.0);
-            ui.heading(texts.get("build-title"));
+            ui.heading(texts.get(match self.export {
+                Some(_) => "export-title",
+                None => "build-title",
+            }));
             ui.add_space(6.0);
             match &self.result {
                 None => {
@@ -188,13 +205,22 @@ impl Job {
                 Some(result) => {
                     match result {
                         Ok(warnings) => {
-                            ui.label(texts.get("build-done"));
+                            ui.label(texts.get(match self.export {
+                                Some(_) => "export-done",
+                                None => "build-done",
+                            }));
+                            if let Some(file) = &self.export {
+                                ui.code(file.display().to_string());
+                                ui.label(texts.get("export-hint"));
+                            }
                             for line in messages::warnings(texts, warnings) {
                                 ui.colored_label(ui.visuals().warn_fg_color, line);
                             }
-                            ui.add_space(6.0);
-                            ui.weak(texts.get("build-hint"));
-                            ui.code(format!("map {}", self.map));
+                            if self.export.is_none() {
+                                ui.add_space(6.0);
+                                ui.weak(texts.get("build-hint"));
+                                ui.code(format!("map {}", self.map));
+                            }
                         }
                         Err(Failure::Compile(CompileError::Cancelled)) => {
                             ui.label(texts.get("build-cancelled"));

@@ -813,7 +813,24 @@ fn linked_portal(root: &Path) {
 #[test]
 #[cfg(unix)]
 #[ignore = "needs Portal"]
-fn the_play_button_compiles_a_chamber() {
+fn chambers_are_played_and_exported() {
+    /// Waits for the end of a compilation without warnings.
+    fn finish(session: &mut Session) {
+        let started = Instant::now();
+        loop {
+            session.frames(1);
+            let job = session.app().job.as_ref().unwrap();
+            if let Some(result) = job.result() {
+                // Any leak would be an error, and a missing texture a warning.
+                assert_eq!(result.as_ref().unwrap(), &[]);
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(180));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The dialog takes a moment to settle at its new size.
+        session.frames(10);
+    }
     let portal = tempfile::tempdir().unwrap();
     linked_portal(portal.path());
     let mut session = start(Language::English);
@@ -821,25 +838,22 @@ fn the_play_button_compiles_a_chamber() {
     session.build_chamber();
     session.harness.state_mut().install = PortalInstall::at(portal.path());
     session.button("Play");
-
-    let started = Instant::now();
-    loop {
-        session.frames(1);
-        let job = session.app().job.as_ref().unwrap();
-        if let Some(result) = job.result() {
-            // Any leak would be an error, and a missing texture a warning.
-            assert_eq!(result.as_ref().unwrap(), &[]);
-            break;
-        }
-        assert!(started.elapsed() < Duration::from_secs(90));
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(portal.path().join("portal/maps/lti_untitled.bsp").is_file());
-    // The dialog takes a moment to settle at its new size.
-    session.frames(10);
+    finish(&mut session);
+    let maps = portal.path().join("portal/maps");
+    assert!(maps.join("lti_untitled.bsp").is_file());
     session.harness.get_by_label("map lti_untitled");
     session.button("Close");
     assert!(session.app().job.is_none());
+
+    assert!(!maps.join("lti_untitled.bns").exists());
+    let package = portal.path().join("chamber.bmz");
+    session.harness.state_mut().build(Some(package.clone()));
+    finish(&mut session);
+    assert!(maps.join("lti_untitled.bns").is_file());
+    assert!(package.is_file());
+    session.harness.get_by_label(package.to_str().unwrap());
+    let picture = session.harness.render().unwrap();
+    picture.save(pictures().join("export.png")).unwrap();
 }
 
 #[test]

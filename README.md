@@ -92,6 +92,11 @@ entrance door. It is chosen below the palette, after the portal gun of the start
 At the end of a compilation, Portal opens for some seconds in a small window. It takes the
 pictures that metal and glass reflect, and closes on its own.
 
+"Finish and export…", in the File menu, compiles with full quality, puts the map under "Bonus
+maps" in your Portal and writes a `.bmz` file wherever you choose. Other people only need
+that file: in Portal, they choose "Bonus maps", then "Import Bonus Maps...", and open it. It
+is a zip, so who prefers can also unpack it into `portal/maps`.
+
 `examples/elements.lti.json` is a chamber with one of each element,
 `examples/element-menu.lti.json` tries out the options of the right click,
 `examples/pillars-and-droppers.lti.json` has pillars, panels and droppers,
@@ -114,7 +119,8 @@ cargo run -p lti-cli -- play lti_my_room
 
 `build` accepts `--final` for full quality lighting, `--portal <folder>` when the
 game is not found, `--system-wine` to skip Proton and `--output <file>` to leave
-the game folder untouched.
+the game folder untouched. With an output that ends in `.bmz`, it writes the file for the
+bonus maps.
 
 ## Workspace
 

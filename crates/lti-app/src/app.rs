@@ -10,7 +10,8 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, 
 use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
     Cell, CubeType, Document, Element, ElementKind, Face, Facing, Hazard, Level, MAX_LIFT,
-    MAX_NUMBER, MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface, Trace,
+    MAX_NUMBER, MAX_PANE, MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, StartingGun, Surface,
+    Trace,
 };
 
 use crate::autosave::{Autosave, INTERVAL, Recovered};
@@ -600,11 +601,7 @@ impl App {
                 let faces = self.viewport.selection().clone();
                 self.edit(|level| {
                     for face in faces {
-                        let surface = match level.surface(face) {
-                            Surface::Portal => Surface::NoPortal,
-                            Surface::NoPortal => Surface::Portal,
-                        };
-                        level.set_surface(face, surface);
+                        level.set_surface(face, level.surface(face).opposite());
                     }
                 });
             }
@@ -937,6 +934,7 @@ impl App {
             ElementKind::Ramp,
             ElementKind::OrangeLight,
             ElementKind::HoledMetal,
+            ElementKind::DiagonalMetal,
             ElementKind::Panel,
             ElementKind::Cube,
         ];
@@ -1076,6 +1074,9 @@ impl App {
                 .choose(ui, "window-size", height, 0..=MAX_WINDOW, name)
                 .map(Action::Height);
         }
+        if kind.is_diagonal() {
+            return self.blocks(ui, "wall-height", height, MAX_PANE);
+        }
         if !kind.is_target() && !kind.is_activator() {
             return None;
         }
@@ -1131,6 +1132,7 @@ impl App {
                 (ElementKind::Panel | ElementKind::Pillar, _) => "panel-all",
                 (ElementKind::AngledPanel, 0) => "angled-panel-up",
                 (ElementKind::AngledPanel, _) => "angled-panel-all",
+                (ElementKind::FlipPanel, _) => "flip-panel-all",
                 (ElementKind::Incinerator, 0) => "incinerator-open",
                 (ElementKind::Incinerator, _) => "incinerator-all",
                 (ElementKind::RocketTurret, 0) => "rocket-turret-on",
@@ -1299,8 +1301,8 @@ impl App {
                 }
             }
         }
-        // A countdown always waits.
-        if obeys && kind != ElementKind::Countdown {
+        // A countdown always waits, and a flip panel starts with the surface of its face.
+        if obeys && !matches!(kind, ElementKind::Countdown | ElementKind::FlipPanel) {
             let mut active = level.starts_active(face);
             if ui
                 .checkbox(&mut active, texts.get(messages::start(kind)))
@@ -1358,7 +1360,7 @@ impl App {
 
     /// Styles of an element, with what chooses each one and whether it is the current one.
     fn choices(element: Element) -> Vec<(&'static str, Action, bool)> {
-        const STYLES: [[ElementKind; 2]; 7] = [
+        const STYLES: [[ElementKind; 2]; 8] = [
             [ElementKind::AngledPanel, ElementKind::Ramp],
             [ElementKind::WhiteLight, ElementKind::OrangeLight],
             [ElementKind::Pillar, ElementKind::Panel],
@@ -1366,6 +1368,7 @@ impl App {
             [ElementKind::BluePortal, ElementKind::OrangePortal],
             [ElementKind::Glass, ElementKind::Grate],
             [ElementKind::HoledConcrete, ElementKind::HoledMetal],
+            [ElementKind::DiagonalConcrete, ElementKind::DiagonalMetal],
         ];
         match element.kind {
             ElementKind::ObservationRoom => {
@@ -1381,8 +1384,10 @@ impl App {
                     let text = match other {
                         ElementKind::WhiteLight => "light-white",
                         ElementKind::OrangeLight => "light-orange",
-                        ElementKind::HoledConcrete => "wall-concrete",
-                        ElementKind::HoledMetal => "wall-metal",
+                        ElementKind::HoledConcrete | ElementKind::DiagonalConcrete => {
+                            "wall-concrete"
+                        }
+                        ElementKind::HoledMetal | ElementKind::DiagonalMetal => "wall-metal",
                         ElementKind::Pillar => "piston-pillar",
                         ElementKind::Panel => "piston-panel",
                         _ => messages::element(other),

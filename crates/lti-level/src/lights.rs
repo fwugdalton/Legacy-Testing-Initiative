@@ -370,6 +370,7 @@ impl Level {
                         | ElementKind::Pillar
                         | ElementKind::CubeDropper
                         | ElementKind::AngledPanel
+                        | ElementKind::FlipPanel
                         | ElementKind::RocketTurret
                         | ElementKind::Countdown
                         | ElementKind::EmancipationGrid

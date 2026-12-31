@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lti_level::{BLOCK_SIZE, Cell, Connection, Element, ElementKind, Hazard, Level, Problem, Side};
+use lti_level::{
+    BLOCK_SIZE, Cell, Connection, Element, ElementKind, Face, Hazard, Level, Problem, Side,
+};
 
 use crate::brush::{self, Brush};
 use crate::keyvalues::Node;
@@ -194,6 +196,16 @@ fn spread(level: &Level) -> BTreeSet<Cell> {
     let goo = level.goo();
     for cell in level.open_cells() {
         let below = cell.neighbor(Side::Down);
+        // It would be inside these.
+        let floor = Face {
+            cell,
+            side: Side::Down,
+        };
+        let is_solid =
+            |element: Element| element.kind.is_diagonal() || element.kind == ElementKind::Ramp;
+        if level.element(floor).is_some_and(is_solid) {
+            continue;
+        }
         if goo.contains_key(&cell) || (level.is_open(below) && !goo.contains_key(&below)) {
             continue;
         }

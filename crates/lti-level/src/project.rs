@@ -28,7 +28,8 @@ const OLD_FORMAT_NAME: &str = "super-glados-maker";
 /// to version 6, portals on walls were always upright, whatever `facing` said. Up to version
 /// 7, toxic goo was in a hole of its own under each floor that had it. Version 9 added the
 /// walls with a hole, and version 10 the other fields of emancipation grids.
-pub const FORMAT_VERSION: u32 = 10;
+/// Version 11 added flip panels and diagonal walls.
+pub const FORMAT_VERSION: u32 = 11;
 
 /// Reasons why a project cannot be read or written.
 #[derive(Debug, thiserror::Error)]

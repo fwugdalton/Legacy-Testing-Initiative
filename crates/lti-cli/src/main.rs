@@ -243,6 +243,7 @@ fn build(options: &Build) -> Result<(), Failure> {
         } else {
             Profile::Fast
         },
+        data: &data,
     };
     let build = compiler
         .compile_text(&vmf_text, &map, &cancel, |event| {
@@ -304,6 +305,7 @@ fn report(diagnostics: &[Diagnostic]) {
             ),
             Diagnostic::MissingMaterial(name) => eprintln!("missing material: {name}"),
             Diagnostic::BadBrush { id, reason } => eprintln!("invalid brush {id}: {reason}"),
+            Diagnostic::NoReflections => eprintln!("the game could not make the reflections"),
             Diagnostic::LimitExceeded(message) => eprintln!("engine limit exceeded: {message}"),
             Diagnostic::Other(message) => eprintln!("tool message: {message}"),
         }

@@ -1119,6 +1119,13 @@ impl Viewport {
                     kind,
                     ElementKind::Stairs | ElementKind::AngledPanel | ElementKind::Ramp
                 );
+                if kind.is_diagonal() {
+                    // The way its slope looks.
+                    let [a, b] = turned
+                        .corner(face)
+                        .map(|side| IVec3::from_array(side.normal()));
+                    return (turned, -(a + b).as_vec3().normalize());
+                }
                 (turned, if is_slope { -edge } else { edge })
             });
             directions.into()
@@ -1310,7 +1317,7 @@ impl Viewport {
     }
 
     /// Draws the ends of the selected element that can be dragged. What moves has a ball
-    /// where it starts and an arrow where it goes. A grid and a pane only have arrows.
+    /// where it starts and an arrow where it goes. A grid and a wall only have arrows.
     fn paint_ends(&self, ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect, level: &Level) {
         let Some((face, ends)) = self.ends(level) else {
             return;
@@ -1318,9 +1325,9 @@ impl Viewport {
         let Some(element) = level.element(face) else {
             return;
         };
-        let (is_grid, is_pane) = (
+        let (is_grid, is_wall) = (
             element.kind == ElementKind::EmancipationGrid,
-            element.kind.is_pane(),
+            element.kind.is_pane() || element.kind.is_diagonal(),
         );
         let points = ends.iter().map(|(point, ..)| self.project(rect, *point));
         let Some(points) = points.collect::<Option<Vec<Pos2>>>() else {
@@ -1333,7 +1340,7 @@ impl Viewport {
             let last = first - axis * end as f32;
             let last = points.get(1).copied().or_else(|| self.project(rect, last));
             painter.extend(last.map(|last| egui::Shape::line_segment([points[0], last], white)));
-        } else if !is_pane {
+        } else if !is_wall {
             painter.line_segment([points[0], points[1]], white);
             // The other end of the way of what is drawn.
             let low = Element {
@@ -1364,7 +1371,7 @@ impl Viewport {
             let is_ahead = if is_grid {
                 index == 0
             } else {
-                is_pane || *at > ends[1 - index].2
+                is_wall || *at > ends[1 - index].2
             };
             let out = if is_ahead { *axis } else { -*axis };
             let direction = self.direction(rect, *origin, out).unwrap_or_default();
@@ -1373,7 +1380,7 @@ impl Viewport {
             }
             let size = if grabbed { 12.0 } else { 9.0 };
             let edge = Stroke::new(1.5, egui::Color32::BLACK);
-            if !is_grid && !is_pane && index == 0 {
+            if !is_grid && !is_wall && index == 0 {
                 painter.circle(*point, size * 0.8, END_COLOR, edge);
                 continue;
             }
@@ -1745,9 +1752,13 @@ fn marker(level: &Level, face: Face, element: Element, has_models: bool) -> Vec<
         let out = -IVec3::from_array(face.side.normal()).as_vec3();
         let foot = lti_render::center(face);
         let end = foot + out * (f32::from(element.height) - 0.06);
-        let half = (Vec3::ONE - out.abs()) * 0.125;
-        let pillar = [foot.min(end) - half, foot.max(end) + half];
-        vertices.extend(lti_render::solid_box(pillar, PILLAR_COLOR));
+        // Its three sections, from the widest one.
+        for (part, radius) in [0.156, 0.125, 0.094].into_iter().enumerate() {
+            let [a, b] = [part, part + 1].map(|part| foot.lerp(end, part as f32 / 3.0));
+            let half = (Vec3::ONE - out.abs()) * radius;
+            let section = [a.min(b) - half, a.max(b) + half];
+            vertices.extend(lti_render::solid_box(section, PILLAR_COLOR));
+        }
     }
     if element.kind == ElementKind::Goo {
         return lti_render::swimmer(face.cell, SWIMMER_COLORS[0]);

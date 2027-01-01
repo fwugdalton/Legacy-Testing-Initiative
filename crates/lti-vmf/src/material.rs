@@ -18,6 +18,9 @@ pub const INVISIBLE: &str = "TOOLS/TOOLSINVISIBLE";
 /// Stops the light, and nothing else.
 pub const BLOCK_LIGHT: &str = "TOOLS/TOOLSBLOCKLIGHT";
 
+/// Stops only people.
+pub const PLAYER_CLIP: &str = "TOOLS/TOOLSPLAYERCLIP";
+
 /// Lamp at the bottom of pits and of holes in walls. The tools make it shine.
 pub const ORANGE_LAMP: &str = "LIGHTS/LIGHT_ORANGE001";
 

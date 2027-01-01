@@ -549,7 +549,7 @@ fn a_dropper_has_the_options_of_its_cube() {
     session.open_menu(floor);
     session.option("Cube type");
     session.option("Sphere");
-    session.option("Drop the first cube automatically");
+    session.option("Drop the first cube when the player enters");
     session.option("Replace the cube automatically");
     let dropper = session.level().element(ceiling).unwrap();
     assert_eq!(dropper.cube, CubeType::Sphere);
@@ -862,7 +862,13 @@ fn chambers_are_played_and_exported() {
     session.build_chamber();
     session.harness.state_mut().install = PortalInstall::at(portal.path());
     session.button("Play");
+    // Before the window of the game, whose images flash.
+    session.frames(5);
+    session.harness.get_by_label("Epilepsy warning");
+    let picture = session.harness.render().unwrap();
+    picture.save(pictures().join("compiling.png")).unwrap();
     finish(&mut session);
+    assert!(session.harness.query_by_label("Epilepsy warning").is_none());
     let maps = portal.path().join("portal/maps");
     assert!(maps.join("lti_untitled.bsp").is_file());
     session.harness.get_by_label("map lti_untitled");

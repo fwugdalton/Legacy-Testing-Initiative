@@ -64,6 +64,7 @@ impl Compiler<'_> {
             Profile::Final => &["0", "2"],
         };
         let mut is_done = true;
+        let mut before = std::fs::read(bsp)?;
         for level in levels {
             let program = self.install.root().join(Tool::Cubemaps.file_name());
             let mut command = self.runner.command(&program);
@@ -85,10 +86,12 @@ impl Compiler<'_> {
                 clear(&folder)?;
                 return Ok(None);
             };
-            is_done &= code == Some(0);
+            // The game may end well without having opened the map. It may also fail after the
+            // work, while it closes: some names of maps always end with code 5.
+            let after = std::fs::read(&copy)?;
+            is_done &= code.is_some() && after != before;
+            before = after;
         }
-        // The game may end well without having opened the map.
-        is_done = is_done && std::fs::read(&copy)? != std::fs::read(bsp)?;
         if is_done {
             std::fs::copy(&copy, bsp)?;
         }

@@ -219,7 +219,7 @@ Settings. Levels stay where you save them. Its own files are in
 | `F9` | Compile and play |
 
 Walls between the camera and the room are hidden. Elements with a problem are red. The interface is available in
-Portuguese (Portugal), English, Russian and Spanish, under Settings, which also has a
+Portuguese, English, Russian and Spanish, under Settings, which also has a
 light mode. Unsaved work
 is copied every 20 seconds and offered again after a crash.
 

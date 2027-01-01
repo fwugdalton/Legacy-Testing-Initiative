@@ -8,6 +8,128 @@ Testing Initiative editor from the second game.
 > This repository contains no Valve files: the program reads everything it needs
 > from your own copy of the game.
 
+![The editor, with a chamber that has buttons, cubes, ramps, toxic goo and an exit](docs/images/editor.png)
+
+## Test elements
+
+Every picture was taken inside Portal, in levels compiled by this program. A level can also begin
+without an elevator: the element "Start" is only the place where the player appears.
+
+### Start and end
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/entrance-elevator.jpg" alt="Entrance elevator in the game"><br><b>Entrance elevator</b><br>Brings the player in, through a corridor with the sign of the chamber.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/exit.jpg" alt="Exit in the game"><br><b>Exit</b><br>A door and the elevator that ends the level. It can wait for buttons.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/door.jpg" alt="Door in the game"><br><b>Door</b><br>Closes a corridor. It opens while all of its buttons are active.</td>
+</tr>
+</table>
+
+### Portals
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/blue-portal-pedestal.jpg" alt="Pedestal: blue portal in the game"><br><b>Pedestal: blue portal</b><br>Gives a portal gun that only fires blue portals.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/dual-portal-pedestal.jpg" alt="Pedestal: both portals in the game"><br><b>Pedestal: both portals</b><br>Gives a portal gun that fires both portals.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/fixed-portal-blue.jpg" alt="Fixed portal: blue in the game"><br><b>Fixed portal: blue</b><br>A portal that is already there, or that buttons open.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/fixed-portal-orange.jpg" alt="Fixed portal: orange in the game"><br><b>Fixed portal: orange</b><br>The other end. Both can stand or lie on a wall.</td>
+<td width="33%"></td>
+<td width="33%"></td>
+</tr>
+</table>
+
+### Buttons, cubes and pellets
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/floor-button.jpg" alt="Floor button in the game"><br><b>Floor button</b><br>Stays down while a cube or the player is on it.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/pedestal-button.jpg" alt="Pedestal button in the game"><br><b>Pedestal button</b><br>Pressed by hand. It stays down for the time you choose, or forever.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/cube-dropper.jpg" alt="Cube dropper in the game"><br><b>Cube dropper</b><br>Drops a cube of any type, and can replace it when it is destroyed.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/storage-cube.jpg" alt="Weighted storage cube in the game"><br><b>Weighted storage cube</b><br>Holds down buttons. It can also start on the floor, without a dropper.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/companion-cube.jpg" alt="Weighted companion cube in the game"><br><b>Weighted companion cube</b><br>The same, with a heart.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/sphere.jpg" alt="Sphere in the game"><br><b>Sphere</b><br>The same, but it rolls.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/pellet-launcher.jpg" alt="High energy pellet launcher in the game"><br><b>High energy pellet launcher</b><br>Fires pellets that bounce off the walls.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/pellet-catcher.jpg" alt="High energy pellet catcher in the game"><br><b>High energy pellet catcher</b><br>Takes a pellet, and activates what it is connected to.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/countdown.jpg" alt="Countdown in the game"><br><b>Countdown</b><br>A clock that activates what it is connected to when it gets to zero.</td>
+</tr>
+</table>
+
+### Moving parts
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/moving-platform.jpg" alt="Moving platform in the game"><br><b>Moving platform</b><br>Goes back and forth between two walls.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/lift.jpg" alt="Lift in the game"><br><b>Lift</b><br>A glass platform that takes the player to a higher floor.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/pillar.jpg" alt="Moving pillar in the game"><br><b>Moving pillar</b><br>A solid block that comes out of a floor, a wall or a ceiling.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/panel.jpg" alt="Moving panel in the game"><br><b>Moving panel</b><br>A piece of any surface, pushed out by a piston.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/flip-panel.jpg" alt="Flip panel in the game"><br><b>Flip panel</b><br>Turns around to show a surface that accepts portals, or one that rejects them.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/angled-panel.jpg" alt="Angled panel in the game"><br><b>Angled panel</b><br>Rises around one of its edges, with the slope you choose.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/rising-stairs.jpg" alt="Rising stairs in the game"><br><b>Rising stairs</b><br>Steps that come out of the floor.</td>
+<td width="33%"></td>
+<td width="33%"></td>
+</tr>
+</table>
+
+### Fields
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/emancipation-grid.jpg" alt="Emancipation grid in the game"><br><b>Emancipation grid</b><br>Destroys cubes and closes portals, but lets the player through.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/laser-field.jpg" alt="Laser field in the game"><br><b>Laser field</b><br>Kills the player, but lets cubes and portal shots through.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/force-field.jpg" alt="Force field in the game"><br><b>Force field</b><br>Stops the player and objects, but not portal shots.</td>
+</tr>
+</table>
+
+### Hazards
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/toxic-goo.jpg" alt="Toxic goo in the game"><br><b>Toxic goo</b><br>Fills everything around it, at its height and below.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/incinerator.jpg" alt="Incinerator in the game"><br><b>Incinerator</b><br>Burns what falls in. The first cube activates what it is connected to.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/turret.jpg" alt="Turret in the game"><br><b>Turret</b><br>Shoots at whoever it sees in front of it.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/rocket-turret.jpg" alt="Rocket turret in the game"><br><b>Rocket turret</b><br>Follows the player with a laser and fires rockets, which also break glass.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/security-camera.jpg" alt="Security camera in the game"><br><b>Security camera</b><br>Follows the player, and falls when a portal opens behind it.</td>
+<td width="33%"></td>
+</tr>
+</table>
+
+### Structure
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/glass.jpg" alt="Glass in the game"><br><b>Glass</b><br>Stops everything, until a rocket breaks it.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/grate.jpg" alt="Grate in the game"><br><b>Grate</b><br>Stops the player, but not portal shots.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/ramp.jpg" alt="Ramp in the game"><br><b>Ramp</b><br>A solid slope, on a floor or a wall.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/wall-with-hole.jpg" alt="Wall with a hole in the game"><br><b>Wall with a hole</b><br>A thin wall with an opening to fire portals through, of metal or concrete.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/diagonal-wall.jpg" alt="Diagonal wall in the game"><br><b>Diagonal wall</b><br>Cuts a block from corner to corner. It is of metal or concrete.</td>
+<td width="33%"></td>
+</tr>
+</table>
+
+### Light and signs
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/elements/observation-room.jpg" alt="Observation room in the game"><br><b>Observation room</b><br>The main light of a chamber, with three sizes of window.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/light-hole.jpg" alt="Light hole in the game"><br><b>Light hole</b><br>A lamp inside a wall or a ceiling, white or orange.</td>
+<td width="33%" valign="top"><img src="docs/images/elements/signage.jpg" alt="Lines and signs in the game"><br><b>Lines and signs</b><br>Made for you: they show what each button is connected to.</td>
+</tr>
+</table>
+
 ## Status
 
 You can shape a room, choose which

@@ -256,6 +256,23 @@ impl Job {
                 }
             }
         });
+        if self.result.is_none() {
+            // From the beginning, because the images flash as soon as the window of the game
+            // opens. Over the dialog, which darkens the rest.
+            egui::Area::new(egui::Id::unique("flashes"))
+                .order(egui::Order::Tooltip)
+                .anchor(egui::Align2::RIGHT_TOP, [-16.0, 16.0])
+                .interactable(false)
+                .show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.set_max_width(300.0);
+                        let color = ui.visuals().warn_fg_color;
+                        let title = egui::RichText::new(texts.get("flashes-title")).color(color);
+                        ui.label(title.heading().strong());
+                        ui.label(texts.get("flashes-text"));
+                    });
+                });
+        }
         open
     }
 }

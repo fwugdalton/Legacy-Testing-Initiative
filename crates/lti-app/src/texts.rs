@@ -43,7 +43,7 @@ impl Language {
     /// Name of the language in the language itself.
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Portuguese => "Português (Portugal)",
+            Self::Portuguese => "Português",
             Self::English => "English",
             Self::Russian => "Русский",
             Self::Spanish => "Español",

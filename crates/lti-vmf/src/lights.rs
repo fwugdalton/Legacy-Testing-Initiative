@@ -260,7 +260,9 @@ pub fn plate(plate: &Plate, brushes: &[(Brush, u32)], ids: &mut Ids) -> Node {
         half: [HALF_PLATE; 2],
         repetitions: 1.0,
     };
-    picture.node(&plate.place, None, brushes, ids)
+    let node = picture.node(&plate.place, None, brushes, ids);
+    // Over the line of lights that ends under it.
+    node.replace("RenderOrder", 1)
 }
 
 /// Writes the spot of light a catcher makes on the face across from it, where a

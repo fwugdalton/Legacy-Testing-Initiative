@@ -8318,6 +8318,7 @@ entity
 	{
 		"OnStartTouch" "e0_left,Close,,0,-1"
 		"OnStartTouch" "e0_right,Close,,0,-1"
+		"OnStartTouch" "chamber_entered,Trigger,,0,-1"
 	}
 }
 entity

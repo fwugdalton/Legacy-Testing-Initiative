@@ -46,6 +46,10 @@ const APART_FILTERS: [&str; 2] = ["filter_cubes", "filter_turrets"];
 /// Name of the filter that only lets energy balls through.
 const BALL_FILTER: &str = "filter_balls";
 
+/// Name of what the start of the level triggers when the player is in the chamber. Each
+/// element that waits for it has one of its own.
+const ENTERED: &str = "chamber_entered";
+
 /// End of the name of the lights that go from a button to what it opens.
 pub const LIGHTS: &str = "lights";
 
@@ -1013,11 +1017,11 @@ impl Builder<'_> {
         match element.kind {
             ElementKind::Start => {
                 self.player([0, 0, 1], 0, gun);
-                if self.music.is_some() {
-                    let play = self.music("OnMapSpawn");
-                    let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
-                    self.add(connect(node, play));
-                }
+                let play = self.music("OnMapSpawn");
+                // Once the player can see it.
+                let entered = output("OnMapSpawn", ENTERED, "Trigger", 3);
+                let node = self.point("logic_auto", [0, 0, 8]).with("spawnflags", 1);
+                self.add(connect(node, play.into_iter().chain([entered])));
             }
             ElementKind::Entrance => self.entrance(element, gun),
             ElementKind::Exit => self.exit(),
@@ -1355,6 +1359,7 @@ impl Builder<'_> {
             .map(|leaf| output("OnStartTouch", &self.name(leaf), "Close", 0))
             .into();
         outputs.extend(self.music("OnStartTouch"));
+        outputs.push(output("OnStartTouch", ENTERED, "Trigger", 0));
         // Who touches this is already past the door, even along the wall.
         let past = [[-64, -64, 0], [-24, 64, 104]];
         self.trigger("trigger_once", past, 1, |node| node, outputs);
@@ -2429,11 +2434,16 @@ impl Builder<'_> {
             .with("spawnflags", 0);
         self.add(node);
         let node = self.point("logic_auto", [0, 0, -72]).with("spawnflags", 1);
-        let first = self
-            .active
-            .then(|| output("OnMapSpawn", &relay, "Trigger", 3));
-        let outputs = [output("OnMapSpawn", &maker, "ForceSpawn", 0)];
-        self.add(connect(node, outputs.into_iter().chain(first)));
+        self.add(connect(
+            node,
+            [output("OnMapSpawn", &maker, "ForceSpawn", 0)],
+        ));
+        if self.active {
+            let node = self
+                .point("logic_relay", [0, 0, -64])
+                .with("targetname", ENTERED);
+            self.add(connect(node, [output("OnTrigger", &relay, "Trigger", 0)]));
+        }
     }
 
     /// Pedestal that offers a portal gun.
@@ -2450,7 +2460,9 @@ impl Builder<'_> {
                 .replace("solid", if solid { 6 } else { 0 })
                 .with("targetname", name)
                 // The origin is under the floor, where there is no light.
-                .with("lightingorigin", &lamp);
+                .with("lightingorigin", &lamp)
+                // The base has parts under the floor, whose shadows would be over it.
+                .with("disableshadows", i32::from(solid));
             self.add(node);
         }
         let node = self
@@ -2639,6 +2651,20 @@ impl Builder<'_> {
             .with("disableshadows", 1);
         self.add(node);
         self.no_portals();
+        // As in the original maps, people collide with a box and not with the arms.
+        let [a, b] = self.block(0, 40, 32);
+        let [min, max] = self.area(a, b);
+        let clip = solid(&Brush::plain(min, max, material::PLAYER_CLIP), self.ids);
+        self.detail(vec![clip]);
+        // The shape of the model is a ring, and balls that come back would go into it. New
+        // ones appear right ahead of this.
+        let plug = self.tube([0; 2], [0, 28], [20; 2], material::INVISIBLE);
+        let node = self
+            .point("func_brush", self.off(14, 0, 0))
+            .with("Solidity", 2)
+            .with("disableshadows", 1)
+            .with_children([plug]);
+        self.add(node);
         let node = self
             .point("point_energy_ball_launcher", self.off(44, 0, 0))
             .with("targetname", &launcher)

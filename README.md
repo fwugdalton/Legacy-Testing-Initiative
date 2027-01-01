@@ -12,18 +12,9 @@ Testing Initiative editor from the second game.
 
 ## Test elements
 
-Every picture was taken inside Portal, in levels compiled by this program. A level can also begin
-without an elevator: the element "Start" is only the place where the player appears.
-
-### Start and end
-
-<table>
-<tr>
-<td width="33%" valign="top"><img src="docs/images/elements/entrance-elevator.jpg" alt="Entrance elevator in the game"><br><b>Entrance elevator</b><br>Brings the player in, through a corridor with the sign of the chamber.</td>
-<td width="33%" valign="top"><img src="docs/images/elements/exit.jpg" alt="Exit in the game"><br><b>Exit</b><br>A door and the elevator that ends the level. It can wait for buttons.</td>
-<td width="33%" valign="top"><img src="docs/images/elements/door.jpg" alt="Door in the game"><br><b>Door</b><br>Closes a corridor. It opens while all of its buttons are active.</td>
-</tr>
-</table>
+Every picture was taken inside Portal, in levels compiled by this program. Besides these, a level
+has an entrance and an exit, each with its elevator. It can also begin without one: the element
+"Start" is only the place where the player appears.
 
 ### Portals
 
@@ -75,7 +66,7 @@ without an elevator: the element "Start" is only the place where the player appe
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/images/elements/rising-stairs.jpg" alt="Rising stairs in the game"><br><b>Rising stairs</b><br>Steps that come out of the floor.</td>
-<td width="33%"></td>
+<td width="33%" valign="top"><img src="docs/images/elements/door.jpg" alt="Door in the game"><br><b>Door</b><br>Closes a corridor. It opens while all of its buttons are active.</td>
 <td width="33%"></td>
 </tr>
 </table>
@@ -233,8 +224,8 @@ has its own walls. Its menu can turn it into a laser field, which only kills the
 or into a force field, which stops the player and objects but not the shots of the portal
 gun.
 
-A cube comes from a dropper, which can drop the first one on its own, replace a cube that
-is destroyed, and drop another one when its buttons are pressed. Without the dropper, only
+A cube comes from a dropper, which can drop the first one when the player enters the chamber,
+replace a cube that is destroyed, and drop another one when its buttons are pressed. Without the dropper, only
 the cube is there. A pillar or a panel comes out of any surface, and no portal opens on it
 while it moves. A flip panel starts with the surface of its face and turns around to show the
 other one while its buttons are pressed. A diagonal wall cuts its blocks from corner to

@@ -1,7 +1,9 @@
 # Legacy Testing Initiative
 
-A simple and intuitive level maker for Portal 1 that resembles the Perpetual
+A simple and intuitive level maker for Portal 1 written in Rust that resembles the Perpetual
 Testing Initiative editor from the second game.
+
+This project was 100% assisted with the help of Anthropic's Claude Code agent.
 
 > Legacy Testing Initiative is a fan project. It is not affiliated with, endorsed by or
 > sponsored by Valve. Portal and Source are trademarks of Valve Corporation.

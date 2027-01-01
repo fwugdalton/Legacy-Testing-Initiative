@@ -8,8 +8,8 @@ use lti_level::{
     Cell, Connection, Document, Element, ElementKind, Face, Facing, Hazard, Level, Line,
     MAX_COORDINATE, Side,
 };
-use lti_render::glam::{IVec3, Vec2, Vec3};
-use lti_render::{Camera, ColorVertex, Ray, Renderer};
+use lti_render::glam::{IVec3, UVec2, Vec2, Vec3};
+use lti_render::{Camera, ColorVertex, Ray, Renderer, SurfaceVertex};
 
 use crate::library::Library;
 
@@ -410,57 +410,92 @@ impl Viewport {
 
     /// Rebuilds the faces and the models on screen.
     fn upload_surfaces(&mut self, level: &Level) {
-        let faulty = self.faulty(level);
-        if let Some(screen) = &mut self.screen {
-            // These open a hole in their faces.
-            let has_hole = |element: &Element| {
-                matches!(
-                    element.kind,
-                    ElementKind::Entrance
-                        | ElementKind::Exit
-                        | ElementKind::CubeDropper
-                        | ElementKind::BallCatcher
-                        | ElementKind::ObservationRoom
-                        | ElementKind::WhiteLight
-                        | ElementKind::OrangeLight
-                )
-            };
-            let holes: BTreeSet<Face> = level
-                .elements()
-                .filter(|(_, element)| has_hole(element))
-                .flat_map(|(face, element)| element.floors(face))
-                .collect();
-            let whole = self.faces.iter().copied();
-            let whole: Vec<Face> = whole.filter(|face| !holes.contains(face)).collect();
-            let mut vertices = lti_render::surfaces(level, &whole);
-            if let Some(library) = &self.library {
-                for (face, element) in level.elements() {
-                    let first = vertices.len();
-                    vertices.extend(library.element(level, face, element));
-                    if faulty.contains(&face) {
-                        for vertex in &mut vertices[first..] {
-                            vertex.light = -vertex.light;
-                        }
+        if self.screen.is_some() {
+            let vertices = self.surfaces(level, &self.faulty(level));
+            if let Some(screen) = &mut self.screen {
+                screen.renderer.set_surfaces(&vertices);
+            }
+        }
+    }
+
+    /// The faces and the models of a level, with the `faulty` elements in red.
+    fn surfaces(&self, level: &Level, faulty: &BTreeSet<Face>) -> Vec<SurfaceVertex> {
+        // These open a hole in their faces.
+        let has_hole = |element: &Element| {
+            matches!(
+                element.kind,
+                ElementKind::Entrance
+                    | ElementKind::Exit
+                    | ElementKind::CubeDropper
+                    | ElementKind::BallCatcher
+                    | ElementKind::ObservationRoom
+                    | ElementKind::WhiteLight
+                    | ElementKind::OrangeLight
+            )
+        };
+        let holes: BTreeSet<Face> = level
+            .elements()
+            .filter(|(_, element)| has_hole(element))
+            .flat_map(|(face, element)| element.floors(face))
+            .collect();
+        let whole = self.faces.iter().copied();
+        let whole: Vec<Face> = whole.filter(|face| !holes.contains(face)).collect();
+        let mut vertices = lti_render::surfaces(level, &whole);
+        if let Some(library) = &self.library {
+            for (face, element) in level.elements() {
+                let first = vertices.len();
+                vertices.extend(library.element(level, face, element));
+                if faulty.contains(&face) {
+                    for vertex in &mut vertices[first..] {
+                        vertex.light = -vertex.light;
                     }
                 }
-                for sign in self.lights.values().filter_map(|line| line.sign.as_ref()) {
-                    vertices.extend(library.sign(sign));
-                }
-                for plate in self.lights.values().flat_map(|line| &line.plates) {
-                    vertices.extend(library.plate(plate));
-                }
             }
-            screen.renderer.set_surfaces(&vertices);
+            for sign in self.lights.values().filter_map(|line| line.sign.as_ref()) {
+                vertices.extend(library.sign(sign));
+            }
+            for plate in self.lights.values().flat_map(|line| &line.plates) {
+                vertices.extend(library.plate(plate));
+            }
         }
+        vertices
+    }
+
+    /// Takes a picture of the whole level, from the side that is on screen and with nothing
+    /// selected. Returns its pixels as RGBA, or `None` without a graphics card.
+    pub fn photo(&self, level: &Level, size: [u32; 2]) -> Option<Vec<u8>> {
+        let screen = self.screen.as_ref()?;
+        let nothing = BTreeSet::new();
+        let surfaces = self.surfaces(level, &nothing);
+        let mut overlay = markers(level, self.library.is_some(), &nothing);
+        overlay.extend(self.lines(&nothing));
+        // As close as possible with the whole chamber in sight. What is outside of it, such as
+        // the elevators, may be cut.
+        let walls = lti_render::surfaces(level, &level.faces().collect::<Vec<_>>());
+        let points = || walls.iter().map(|vertex| vertex.position);
+        let (min, max) = limits(points())?;
+        let mut camera = self.camera;
+        camera.frame(min, max);
+        let area = UVec2::from(size).as_vec2();
+        let fits = |camera: &Camera| {
+            let inside = |point: Vec2| point.cmpge(Vec2::ZERO).all() && point.cmple(area).all();
+            points().all(|point| camera.project(point, area).is_some_and(inside))
+        };
+        for _ in 0..30 {
+            let mut closer = camera;
+            closer.zoom(0.95);
+            if !fits(&closer) {
+                break;
+            }
+            camera = closer;
+        }
+        screen.renderer.photo(size, &camera, &surfaces, &overlay)
     }
 
     /// Resets the camera, far enough for the whole level to be visible.
     pub fn frame(&mut self, level: &Level) {
         let corner = |cell: Cell| Vec3::new(cell.x as f32, cell.y as f32, cell.z as f32);
-        let limits = level.open_cells().map(corner).fold(None, |limits, point| {
-            let (min, max) = limits.unwrap_or((point, point));
-            Some((min.min(point), max.max(point)))
-        });
+        let limits = limits(level.open_cells().map(corner));
         self.camera = Camera::default();
         if let Some((min, max)) = limits {
             self.camera.frame(min, max + Vec3::ONE);
@@ -1161,10 +1196,10 @@ impl Viewport {
     }
 
     /// Lines of lights, with the ones of the selected elements in another color.
-    fn lines(&self) -> Vec<ColorVertex> {
+    fn lines(&self, selection: &BTreeSet<Face>) -> Vec<ColorVertex> {
         let mut vertices = Vec::new();
         for (Connection { from, to }, line) in &self.lights {
-            let selected = self.selection.contains(from) || self.selection.contains(to);
+            let selected = selection.contains(from) || selection.contains(to);
             let color = LIGHT_COLORS[usize::from(selected)];
             // Without the game, the signs are plain squares.
             let signs = line.sign.iter();
@@ -1201,7 +1236,7 @@ impl Viewport {
             ) => level,
             _ => self.pouring.as_ref().unwrap_or_else(|| document.level()),
         };
-        let lines = self.lines();
+        let lines = self.lines(&self.selection);
         let faulty = self.faulty(level);
         if let Some(screen) = &mut self.screen {
             let mut overlay = markers(level, self.library.is_some(), &faulty);
@@ -1595,6 +1630,14 @@ impl Wheel {
         let outside = (0..=ARC_PIECES).rev().map(|index| point(index, outer));
         inside.chain(outside).collect()
     }
+}
+
+/// Smallest box with all of the points, if there are any.
+fn limits(points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
+    points.fold(None, |limits, point| {
+        let (min, max) = limits.unwrap_or((point, point));
+        Some((min.min(point), max.max(point)))
+    })
 }
 
 /// Draws an element on its own, seen from inside the room it would be in.

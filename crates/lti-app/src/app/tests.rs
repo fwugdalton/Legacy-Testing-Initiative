@@ -789,6 +789,29 @@ fn pictures_of_the_window() {
     }
 }
 
+#[test]
+#[ignore = "needs a graphics card"]
+fn pictures_for_the_bonus_maps() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut session = start_in(tempfile::tempdir().unwrap(), Language::English, true);
+    for name in ["elements", "connections", "toxic-goo"] {
+        let file = examples.join(name).with_extension("lti.json");
+        session.harness.state_mut().open(file);
+        session.frames(1);
+        let app = session.app();
+        let [width, height] = bonus::PICTURE_SIZE;
+        let pixels = app.viewport.photo(app.document.level(), [width, height]);
+        let picture = image::RgbaImage::from_raw(width, height, pixels.unwrap()).unwrap();
+        // The corners show what is behind the level, and the middle something else.
+        assert_ne!(
+            picture.get_pixel(0, 0),
+            picture.get_pixel(width / 2, height / 2)
+        );
+        let file = pictures().join(format!("bonus-{name}.png"));
+        picture.save(file).unwrap();
+    }
+}
+
 /// Copy of the Portal folder made of links to the real files, except for the
 /// maps folder, so the test does not touch the game.
 #[cfg(unix)]
@@ -833,7 +856,8 @@ fn chambers_are_played_and_exported() {
     }
     let portal = tempfile::tempdir().unwrap();
     linked_portal(portal.path());
-    let mut session = start(Language::English);
+    let folder = tempfile::tempdir().unwrap();
+    let mut session = start_in(folder, Language::English, true);
     session.build_l_shape();
     session.build_chamber();
     session.harness.state_mut().install = PortalInstall::at(portal.path());
@@ -846,10 +870,11 @@ fn chambers_are_played_and_exported() {
     assert!(session.app().job.is_none());
 
     assert!(!maps.join("lti_untitled.bns").exists());
-    let package = portal.path().join("chamber.bmz");
+    let package = pictures().join("chamber.bmz");
     session.harness.state_mut().build(Some(package.clone()));
     finish(&mut session);
     assert!(maps.join("lti_untitled.bns").is_file());
+    assert!(maps.join("lti_untitled.tga").is_file());
     assert!(package.is_file());
     session.harness.get_by_label(package.to_str().unwrap());
     let picture = session.harness.render().unwrap();

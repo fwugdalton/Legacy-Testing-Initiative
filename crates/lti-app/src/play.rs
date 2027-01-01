@@ -6,9 +6,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread::JoinHandle;
 
 use eframe::egui;
+use lti_compile::bonus::{self, Listing};
 use lti_compile::{
     Cancel, CompileError, Compiler, Diagnostic, Event, MapName, PortalInstall, Profile, Runner,
-    RunnerError, Tool, bonus, launch,
+    RunnerError, Tool, launch,
 };
 
 use crate::messages;
@@ -37,8 +38,8 @@ enum Message {
 
 /// Everything the background thread needs.
 pub struct Request {
-    /// Name of the level, for the list of bonus maps.
-    pub title: String,
+    /// How the level appears in the list of bonus maps.
+    pub listing: Listing,
     /// Text of the map.
     pub vmf: String,
     /// Name of the map in the game.
@@ -69,8 +70,9 @@ impl Request {
         .map_err(Failure::Compile)?;
         let bsp = &build.compiled.bsp;
         if let Some(file) = &self.export {
-            bonus::write_package(bsp, &self.title, &self.map, file).map_err(Failure::Export)?;
-            self.install.install_bonus_map(bsp, &self.title, &self.map)
+            bonus::write_package(bsp, &self.listing, &self.map, file).map_err(Failure::Export)?;
+            self.install
+                .install_bonus_map(bsp, &self.listing, &self.map)
         } else {
             self.install.install_map(bsp, &self.map)
         }

@@ -12,7 +12,7 @@ Testing Initiative editor from the second game.
 
 ## Test elements
 
-Every picture was taken inside Portal, in levels made with the editor. A level can also begin
+Every picture was taken inside Portal, in levels compiled by this program. A level can also begin
 without an elevator: the element "Start" is only the place where the player appears.
 
 ### Start and end

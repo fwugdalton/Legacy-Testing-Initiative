@@ -11,12 +11,41 @@ use crate::install::{MapName, PortalInstall};
 /// Extension of the files that the game imports.
 pub const PACKAGE_EXTENSION: &str = "bmz";
 
+/// Size of the pictures of the list, in pixels. The game does not resize them.
+pub const PICTURE_SIZE: [u32; 2] = [180, 100];
+
+/// How a map appears in the list.
+#[derive(Debug, Clone)]
+pub struct Listing {
+    /// Name that people see.
+    pub title: String,
+    /// Pixels of its picture of [`PICTURE_SIZE`] as RGBA, from the top left. Without it, the
+    /// game shows an icon of its own.
+    pub picture: Option<Vec<u8>>,
+}
+
+/// Puts a picture in the format TGA, which has to be of 32 bits for the game.
+fn tga(pixels: &[u8]) -> Vec<u8> {
+    let [width, height] = PICTURE_SIZE.map(|size| (size as u16).to_le_bytes());
+    // Without palette or compression.
+    let mut file = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    file.extend(width);
+    file.extend(height);
+    // Bits per pixel, and then eight of transparency and the first row at the top.
+    file.extend([32, 0x28]);
+    let (pixels, _) = pixels.as_chunks();
+    file.extend(pixels.iter().flat_map(|[r, g, b, a]| [b, g, r, a]));
+    file
+}
+
 /// Text of the file that describes a map, or a folder of maps, for the list.
-fn description(title: &str, map: Option<&MapName>) -> String {
+fn description(title: &str, map: Option<&MapName>, image: &str) -> String {
     // The format has no way to write these inside a text.
     let title = title.replace(|c: char| c == '"' || c.is_control(), " ");
     let map = map.map_or_else(String::new, |map| format!("\t\"map\"\t\"{map}\"\n"));
-    format!("\"{title}\"\n{{\n{map}\t\"image\"\t\"\"\n\t\"comment\"\t\"\"\n\t\"lock\"\t\"0\"\n}}\n")
+    format!(
+        "\"{title}\"\n{{\n{map}\t\"image\"\t\"{image}\"\n\t\"comment\"\t\"\"\n\t\"lock\"\t\"0\"\n}}\n"
+    )
 }
 
 /// Where a package chosen by the user is written.
@@ -37,20 +66,27 @@ pub fn package_path(chosen: &Path) -> PathBuf {
 /// # Errors
 ///
 /// Fails if the map cannot be read or the file cannot be written.
-pub fn write_package(bsp: &Path, title: &str, map: &MapName, to: &Path) -> io::Result<()> {
-    let zip = zip(&[
+pub fn write_package(bsp: &Path, list: &Listing, map: &MapName, to: &Path) -> io::Result<()> {
+    // Beside the description, in the folder that the game chooses.
+    let image = format!("./{map}.tga");
+    let mut files = vec![
         // Without this one, the game does not show the folder it creates.
         (
             "folderinfo.bns".to_owned(),
-            description(title, None).into_bytes(),
+            description(&list.title, None, "").into_bytes(),
         ),
         (
             format!("{map}.bns"),
-            description(title, Some(map)).into_bytes(),
+            description(&list.title, Some(map), &image).into_bytes(),
         ),
         (format!("{map}.bsp"), std::fs::read(bsp)?),
-    ])?;
-    std::fs::write(to, zip)
+    ];
+    if let Some(picture) = &list.picture {
+        files.push((format!("{map}.tga"), tga(picture)));
+        // The game looks for this name by itself.
+        files.push(("foldericon.tga".to_owned(), tga(picture)));
+    }
+    std::fs::write(to, zip(&files)?)
 }
 
 impl PortalInstall {
@@ -59,10 +95,15 @@ impl PortalInstall {
     /// # Errors
     ///
     /// Fails if the maps folder is not writable.
-    pub fn install_bonus_map(&self, bsp: &Path, title: &str, map: &MapName) -> io::Result<()> {
+    pub fn install_bonus_map(&self, bsp: &Path, list: &Listing, map: &MapName) -> io::Result<()> {
         self.install_map(bsp, map)?;
-        let file = self.game_dir().join("maps").join(format!("{map}.bns"));
-        std::fs::write(file, description(title, Some(map)))
+        let file = self.game_dir().join("maps").join(map.as_str());
+        if let Some(picture) = &list.picture {
+            std::fs::write(file.with_extension("tga"), tga(picture))?;
+        }
+        let image = format!("maps/{map}.tga");
+        let text = description(&list.title, Some(map), &image);
+        std::fs::write(file.with_extension("bns"), text)
     }
 }
 
@@ -127,7 +168,12 @@ mod tests {
         let title = "My \"best\" level";
         let map = MapName::from_level(title);
         let package = folder.path().join("map.bmz");
-        write_package(&bsp, title, &map, &package).unwrap();
+        let picture = vec![0; (4 * PICTURE_SIZE[0] * PICTURE_SIZE[1]) as usize];
+        let list = Listing {
+            title: title.to_owned(),
+            picture: Some(picture),
+        };
+        write_package(&bsp, &list, &map, &package).unwrap();
 
         let zip = std::fs::read(package).unwrap();
         let number = |at: usize| u32::from_le_bytes(zip[at..at + 4].try_into().unwrap()) as usize;
@@ -145,6 +191,9 @@ mod tests {
                     (content, number(entry + 16)),
                     (&b"123456789"[..], 0xCBF4_3926)
                 );
+            } else if names.len() > 3 {
+                // Its header, and 32 bits per pixel.
+                assert_eq!(content.len(), 18 + 180 * 100 * 4);
             } else {
                 assert!(content.starts_with(b"\"My  best  level\"\n{"));
             }
@@ -156,7 +205,9 @@ mod tests {
             [
                 "folderinfo.bns",
                 "lti_my_best_level.bns",
-                "lti_my_best_level.bsp"
+                "lti_my_best_level.bsp",
+                "lti_my_best_level.tga",
+                "foldericon.tga",
             ]
         );
     }

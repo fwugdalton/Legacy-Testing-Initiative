@@ -7,7 +7,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::containers::menu::MenuConfig;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, UiKind, UiStackInfo, ViewportCommand};
-use lti_compile::{InstallError, MapName, PortalInstall, Profile, bonus};
+use lti_compile::bonus::{self, Listing};
+use lti_compile::{InstallError, MapName, PortalInstall, Profile};
 use lti_level::{
     Cell, CubeType, Document, Element, ElementKind, Face, Facing, Hazard, Level, MAX_LIFT,
     MAX_NUMBER, MAX_PANE, MAX_SECONDS, MAX_WINDOW, MIN_TILT, Problem, Side, Song, StartingGun,
@@ -769,10 +770,13 @@ impl App {
                 return;
             }
         };
-        let title = self.document.level().name.clone();
+        let level = self.document.level();
+        let title = level.name.clone();
+        let picture =
+            (export.as_ref()).and_then(|_| self.viewport.photo(level, bonus::PICTURE_SIZE));
         let request = Request {
             map: MapName::from_level(&title),
-            title,
+            listing: Listing { title, picture },
             vmf,
             install,
             data: self.data.clone().unwrap_or_else(std::env::temp_dir),

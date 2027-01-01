@@ -225,7 +225,7 @@ impl Renderer {
         let resolved = texture(
             COLOR_FORMAT,
             1,
-            attachment | wgpu::TextureUsages::TEXTURE_BINDING,
+            attachment | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
         );
         let output = resolved.create_view(&wgpu::TextureViewDescriptor {
             format: Some(OUTPUT_FORMAT),
@@ -260,6 +260,58 @@ impl Renderer {
             wgpu::Color::TRANSPARENT,
         );
         output
+    }
+
+    /// Draws something else with the usual background, and returns its pixels as RGBA, from
+    /// the top left. Returns `None` if the graphics card fails.
+    #[must_use]
+    pub fn photo(
+        &self,
+        size: [u32; 2],
+        camera: &Camera,
+        surfaces: &[SurfaceVertex],
+        overlay: &[ColorVertex],
+    ) -> Option<Vec<u8>> {
+        let (target, output) = self.target(size);
+        let surfaces = Mesh::new(&self.device, surfaces);
+        self.paint(&target, camera, &surfaces, overlay, BACKGROUNDS[0]);
+
+        let row = 4 * size[0];
+        let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("lti photo"),
+            size: u64::from(padded * size[1]),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            output.texture().as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: None,
+                },
+            },
+            output.texture().size(),
+        );
+        self.queue.submit([encoder.finish()]);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+            // Fails only if this function is not waiting anymore.
+            let _ = sender.send(result);
+        });
+        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+        receiver.recv().ok()?.ok()?;
+        let bytes = buffer.get_mapped_range(..).ok()?;
+        let rows = bytes.chunks(padded as usize);
+        Some(
+            rows.flat_map(|line| &line[..row as usize])
+                .copied()
+                .collect(),
+        )
     }
 
     /// Draws the level and then `overlay` on top of its faces.

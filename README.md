@@ -131,7 +131,8 @@ pictures that metal and glass reflect, and closes on its own.
 "Finish and export…", in the File menu, compiles with full quality, puts the map under "Bonus
 maps" in your Portal and writes a `.bmz` file wherever you choose. Other people only need
 that file: in Portal, they choose "Bonus maps", then "Import Bonus Maps...", and open it. It
-is a zip, so who prefers can also unpack it into `portal/maps`.
+is a zip, so who prefers can also unpack it into a folder of its own in `portal/maps`. The
+picture of the chamber in the list is taken from the side that the editor shows.
 
 `examples/elements.lti.json` is a chamber with one of each element,
 `examples/element-menu.lti.json` tries out the options of the right click,

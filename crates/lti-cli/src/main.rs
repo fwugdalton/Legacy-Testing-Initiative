@@ -262,7 +262,12 @@ fn build(options: &Build) -> Result<(), Failure> {
             .extension()
             .is_some_and(|name| name == bonus::PACKAGE_EXTENSION)
         {
-            bonus::write_package(&build.compiled.bsp, &level.name, &map, output)?;
+            // The pictures are drawn by the editor.
+            let listing = bonus::Listing {
+                title: level.name.clone(),
+                picture: None,
+            };
+            bonus::write_package(&build.compiled.bsp, &listing, &map, output)?;
         } else {
             std::fs::copy(&build.compiled.bsp, output)?;
         }
